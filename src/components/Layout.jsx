@@ -21,7 +21,7 @@ const PARENT = { key: 'dm-all', title: '📚 Danh mục & thiết lập' };
 const isSub = (k) => k === 'thiet-lap' || k === 'quan-tri' || k.startsWith('dm:');
 
 export default function Layout() {
-  const { name, email, role, isAdmin, isSuper, can3PL, canDesign, hasRole, logout, settings, fmtKey } = useApp();
+  const { name, email, role, isAdmin, isSuper, can3PL, canDesign, hasRole, isSale: isSaleMe, logout, settings, fmtKey } = useApp();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
   const orderTab = (k) => ({ isActive }) => (isActive && (new URLSearchParams(loc.search).get('tab') || 'SO') === k ? 'active' : '');
@@ -213,7 +213,7 @@ export default function Layout() {
     { key: 'c:nhap', title: '📥 Nhập kho', items: ['/don-hang?tab=cho-nhap', '/kho/nhan-hang', '/don-hang?tab=cho-nhap&loai=STO'] },
     { key: 'c:kho', title: '🏭 Kho', items: ['/kho/ton', '/kho/phieu', '/kho/move', '/kho/kiem-ke'] },
   ] : [
-    ...(role === 'kinh_doanh' ? [{ key: 'c:sale', title: '💼 Sale control', items: ['/sale/khach-hang?tab=tiep-can', '/sale/khach-hang?tab=da-chot', '/sale/hoat-dong', '/bao-cao/phan-tich-ban-hang'] }] : []),
+    ...(isSaleMe ? [{ key: 'c:sale', title: '💼 Sale control', items: ['/sale/khach-hang?tab=tiep-can', '/sale/khach-hang?tab=da-chot', '/sale/hoat-dong', '/bao-cao/phan-tich-ban-hang'] }] : []),
     { key: 'c:ban', title: '🧾 Bán hàng', items: ['/don-hang?tab=SO&new=1', '/don-hang?tab=SO&scan=1', '/du-kien-xuat?new=1', '/don-hang?tab=DO', '/du-kien-xuat', '/don-hang?tab=SO'] },
     { key: 'c:mua', title: '🛒 Mua hàng', items: ['/don-hang?tab=PO&new=1', '/don-hang?tab=PO&scan=1', '/don-hang?tab=PO', '/phan-bo', '/don-hang?tab=cho-nhap'] },
     { key: 'c:sto', title: '🔁 Chuyển kho', items: ['/don-hang?tab=STO&new=1', '/don-hang?tab=STO', '/don-hang?tab=cho-nhap&loai=STO'] },

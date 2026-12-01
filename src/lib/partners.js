@@ -228,7 +228,7 @@ export function readPartnerSales(sheet, codeLabel, users) {
       const u = find(raw);
       if (u === 'many') return notes.push(`Dòng ${idx + 2}: ${c.label} "${raw}" trùng tên nhiều tài khoản, hãy ghi email`);
       if (!u) return notes.push(`Dòng ${idx + 2}: ${c.label} "${raw}" không có trong Phân quyền (chưa gán)`);
-      if (u.role !== 'kinh_doanh') notes.push(`Dòng ${idx + 2}: ${c.label} "${raw}" không phải vai trò Kinh doanh (vẫn gán)`);
+      if (u.role !== 'kinh_doanh' && u.isSale !== true) notes.push(`Dòng ${idx + 2}: ${c.label} "${raw}" không phải Sale (vai trò Kinh doanh / Cũng là Sale) (vẫn gán)`);
       o[c.key] = String(u.email || u._id).toLowerCase();
     });
     if (Object.keys(o).length) byCode.set(code, o);
