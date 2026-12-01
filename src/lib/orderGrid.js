@@ -2,7 +2,7 @@
 // Các ô sửa liên tiếp của cùng 1 đơn được gom lại và ghi trong 1 giao dịch (dán nhiều ô từ Excel cũng chỉ 1 lần ghi / đơn).
 import { doc, runTransaction, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
-import { OPEN_STATUSES, createOrder, statusOf, summarizeLines } from './orders';
+import { EDITABLE_STATUSES, ORDER_STATUS, OPEN_STATUSES, createOrder, statusOf, summarizeLines } from './orders';
 import { secretId, splitSecrets } from './orderSecrets';
 import { toNumber, toYmd } from './excel';
 
@@ -39,18 +39,22 @@ export async function saveGridEdits(order, edits, user) {
   const id = order.id;
   const pub = edits.filter((e) => !e.secret);
   const sec = edits.filter((e) => e.secret);
-  if (pub.length) {
+  if (pub.length || sec.length) {
     await runTransaction(db, async (tx) => {
       const ref = doc(db, 'orders', id);
       const snap = await tx.get(ref);
       if (!snap.exists()) throw new Error(`Không tìm thấy đơn ${id}.`);
       const cur = snap.data();
-      if (!OPEN_STATUSES.includes(cur.status)) throw new Error(`Đơn ${id} đã hoàn tất / đóng / hủy: bấm ✏ Sửa để sửa có ghi lý do.`);
+      // Đơn đã hoàn tất / đã đóng vẫn sửa được thông tin (thông tin có thể nhập sai); mọi thay đổi ghi lịch sử. Đơn hủy thì không.
+      if (!EDITABLE_STATUSES.includes(cur.status)) throw new Error(`Đơn ${id} đã hủy: mở lại đơn trước khi sửa.`);
+      const action = OPEN_STATUSES.includes(cur.status) ? GRID_ACTION : `${GRID_ACTION} (đơn ${ORDER_STATUS[cur.status]?.label?.toLowerCase() || cur.status})`;
       const patch = {};
       const changes = [];
       const lines = (cur.lines || []).map((l) => ({ ...l }));
       let linesChanged = false;
       let next = n(cur.nextLineNo) || lines.length + 1;
+      // Trường riêng tư (vd. giá): lịch sử chỉ ghi là đã sửa, không ghi giá trị (lịch sử ai xem đơn cũng thấy)
+      for (const e of sec) changes.push(`${e.level === 'head' ? '' : `Dòng ${e.no} `}${e.label}: đã sửa (trường riêng tư)`);
       for (const e of pub) {
         if (e.level === 'head') {
           if (show(cur[e.key]) !== show(e.value)) changes.push(`${e.label}: ${show(cur[e.key])} → ${show(e.value)}`);
@@ -80,9 +84,9 @@ export async function saveGridEdits(order, edits, user) {
       const hist = [...(cur.history || [])];
       const last = hist[hist.length - 1];
       if (changes.length) {
-        if (last && last.action === GRID_ACTION && last.by === user.email && Date.now() - Date.parse(last.at) < MERGE_MS && (last.changes || []).length < 80)
+        if (last && last.action === action && last.by === user.email && Date.now() - Date.parse(last.at) < MERGE_MS && (last.changes || []).length < 80)
           hist[hist.length - 1] = { ...last, at, changes: [...(last.changes || []), ...changes] };
-        else hist.push({ at, by: user.email, byName: user.name || user.email, action: GRID_ACTION, changes });
+        else hist.push({ at, by: user.email, byName: user.name || user.email, action, changes });
       }
       tx.update(ref, { ...patch, history: hist, updatedAt: at, updatedBy: user.email });
     });
