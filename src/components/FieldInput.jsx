@@ -10,14 +10,14 @@ import { locWh } from '../lib/whGroups';
 
 // Ô nhập cho 1 trường theo kiểu dữ liệu
 // unit: đơn vị tiền của trường kiểu Tiền ('đ' mặc định, 'USD' trên đơn USD)
-export default function FieldInput({ field: f, value, onChange, disabled, onPickRef, unit }) {
+export default function FieldInput({ field: f, value, onChange, disabled, onPickRef, unit, autoOpen }) {
   if (f.type === 'formula') return <div className="readonly-val" title="Tự tính theo công thức">{displayValue(f, value, false, unit) || '–'}</div>;
   if (f.type === 'ref') return <RefInput field={f} value={value} onChange={onChange} disabled={disabled} onPick={onPickRef} />;
   if (f.type === 'multiref') return <MultiRefInput field={f} value={value} onChange={onChange} disabled={disabled} />;
   if (f.type === 'select')
     return (
       <ChoiceAdd field={f} disabled={disabled} onAdded={onChange} value={value}>
-        <Select value={value ?? ''} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
+        <Select value={value ?? ''} onChange={(e) => onChange(e.target.value)} disabled={disabled} autoOpen={autoOpen}>
           <option value="">-- Chọn --</option>
           {(f.options || []).map((o) => <option key={o} value={o}>{f.labels?.[o] || o}</option>)}
         </Select>
@@ -27,7 +27,7 @@ export default function FieldInput({ field: f, value, onChange, disabled, onPick
   if (f.options?.length && ['number', 'percent', 'currency', 'text'].includes(f.type))
     return (
       <ChoiceAdd field={f} disabled={disabled} onAdded={onChange} value={value}>
-        <Select value={value ?? ''} onChange={(e) => onChange(f.type === 'text' || e.target.value === '' ? e.target.value : Number(e.target.value))} disabled={disabled}>
+        <Select value={value ?? ''} onChange={(e) => onChange(f.type === 'text' || e.target.value === '' ? e.target.value : Number(e.target.value))} disabled={disabled} autoOpen={autoOpen}>
           <option value="">-- Chọn --</option>
           {f.options.map((o) => <option key={o} value={o}>{f.type === 'percent' ? `${o}%` : f.type === 'currency' ? fmtNum(o) : o}</option>)}
         </Select>

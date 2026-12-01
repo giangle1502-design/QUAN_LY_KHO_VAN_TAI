@@ -17,6 +17,7 @@ import { Empty, ErrorBox, Modal, RowOpen } from '../../components/ui';
 import Balance from './Balance';
 import SlipList from './Slips';
 import SOForm from './SOForm';
+import OrderGrid from './OrderGrid';
 import { ScanButton } from '../../components/ScanSlip';
 import DrtList, { DrtButton } from './Returns';
 import RtvList, { RtvButton } from './VendorReturns';
@@ -294,6 +295,9 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
   // Sắp xếp nhiều cấp + lọc kiểu Excel từng cột (riêng từng người, từng loại đơn)
   const tools = useTableTools(`orders:${type}`, cols, list);
   const view = tools.rows;
+  // PO: xem dạng danh sách (mỗi đơn 1 dòng) hoặc Dạng bảng nhập kiểu sheet MUA (mỗi dòng hàng 1 dòng, sửa thẳng từng ô)
+  const [viewMode, setViewMode] = usePref(`orderView:${type}`, 'list');
+  const grid = type === 'PO' && viewMode === 'grid';
 
   // Đơn cũ chưa có Sale phụ trách: gán = người lập đơn nếu người đó là kinh doanh
   const users = useCollection(isAdmin && !sto ? 'users' : '').rows;
@@ -341,11 +345,17 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
         </Select>
         <input type="search" placeholder={`Tìm số đơn, ${meta.partyLabel.toLowerCase()}, mã hàng…`} value={q} onChange={(e) => setQ(e.target.value)} />
         <AdvButton open={advOpen} n={advN} onClick={() => setAdvOpen(!advOpen)} />
+        {type === 'PO' && (
+          <div className="seg" title="Dạng bảng nhập: sửa trực tiếp từng ô như sheet MUA, lưu ngay">
+            <button type="button" className={grid ? '' : 'on'} onClick={() => setViewMode('list')}>☰ Danh sách</button>
+            <button type="button" className={grid ? 'on' : ''} onClick={() => setViewMode('grid')}>▦ Dạng bảng nhập</button>
+          </div>
+        )}
         {!advOpen && advN > 0 && <button type="button" className="btn sm ghost" onClick={() => setAdv(EMPTY_FILTER)}>✕ Bỏ lọc nâng cao</button>}
         <div className="actions" style={{ marginLeft: 'auto' }}>
           <SortButton cols={cols} sorts={tools.sorts} setSorts={tools.setSorts} />
           {tools.filtered && <button type="button" className="btn sm ghost" onClick={() => tools.setColFilters({})}>✕ Bỏ lọc cột</button>}
-          <ColumnPicker cols={cols.map((c) => ({ key: c.key, label: c.extra ? `➕ ${c.label}` : c.label, locked: c.locked }))} hidden={hidden} setHidden={setHidden} order={colOrder} setOrder={setColOrder} />
+          {!grid && <ColumnPicker cols={cols.map((c) => ({ key: c.key, label: c.extra ? `➕ ${c.label}` : c.label, locked: c.locked }))} hidden={hidden} setHidden={setHidden} order={colOrder} setOrder={setColOrder} />}
           <ViewPresets pid={`orders:${type}`} snapshot={() => ({ ...tools.snapshot(), hiddenBase, shownExtra, colOrder, adv })}
             restore={(v) => { tools.restore(v); setHiddenBase(v?.hiddenBase || []); setShownExtra(v?.shownExtra || []); setColOrder(v?.colOrder || []); setAdv(v?.adv || EMPTY_FILTER); }} />
           <button className="btn" onClick={exportExcel}>⬇ Excel</button>
@@ -367,7 +377,10 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
           <button type="button" className="btn sm" onClick={showAll}>Hiện tất cả đơn</button>
         </div>
       )}
-      <div className="table-wrap">
+      {grid ? (
+        <OrderGrid type={type} view={view} allOrders={rows} headSeen={headSeen} lineSeen={lineSeen} fxLists={fxLists} canManage={canManage}
+          onOpen={setOpen} onEdit={(o) => setEdit(o)} />
+      ) : <div className="table-wrap">
         {!list.length ? <Empty /> : (
           <table>
             <thead><tr><th className="row-act"></th>{shownCols.map((c) => <th key={c.key} className={(c.num ? 'num ' : '') + 'col-drag'} {...dragHeadProps(c.key, colKeys, setColOrder)} {...tools.headProps(c)}>{c.label}{tools.headMark(c)}</th>)}<th></th></tr></thead>
@@ -388,7 +401,7 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
             </tbody>
           </table>
         )}
-      </div>
+      </div>}
       {current && !edit && <OrderDetail o={current} onClose={() => setOpen(null)} onEdit={() => setEdit(current)} />}
       {edit && <SOForm type={type} order={edit === 'new' ? null : edit} onClose={(id) => { if (id && edit === 'new') setMade(id); setEdit(null); if (id) setOpen(id); if (startNew) onNewDone?.(); }} />}
       {draft && <SOForm key={draft.scan.slipNo + draft.type} type={draft.type} draft={draft} onClose={(id) => {

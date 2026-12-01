@@ -551,6 +551,34 @@ export const FORM_DEFS = [
     ],
   },
 ];
+// Trường thông tin nhập khẩu của PO (cột sheet MUA): hidden = ẩn trên form lập đơn; grid = hiện sẵn ở Dạng bảng
+const muaF = (key, label, type, more = {}) => ({ key, label, type, hidden: true, grid: true, ...more });
+export const PO_IMPORT_FIELDS = [
+  muaF('importKind', 'Hình thức', 'select', { options: ['Nhập khẩu', 'Nội địa'], addable: true }),
+  muaF('contractDate', 'Ngày hợp đồng', 'date'),
+  muaF('contractNo', 'Số hợp đồng (Mã HĐ)', 'text'),
+  muaF('origin', 'Xuất xứ (ORIG)', 'text'),
+  muaF('bank', 'Ngân hàng giao dịch', 'select', { options: [], addable: true }),
+  muaF('lcDate', 'Ngày mở LC', 'date'),
+  muaF('lcNo', 'Số LC', 'text'),
+  muaF('lcStatus', 'Tình trạng LC', 'select', { options: ['Chưa mở', 'Đã mở', 'Đã thanh toán'], addable: true }),
+  muaF('customsDate', 'Ngày khai HQ', 'date'),
+  muaF('customsNo', 'Số tờ khai', 'text'),
+  muaF('customsStatus', 'Tình trạng tờ khai', 'select', { options: ['Chưa khai', 'Đã khai', 'Đã thông quan'], addable: true }),
+  muaF('customsLane', 'Luồng tờ khai', 'select', { options: ['Xanh', 'Vàng', 'Đỏ'], addable: true }),
+  muaF('port', 'Cảng nhập', 'select', { options: [], addable: true }),
+  muaF('shippingLine', 'Hãng tàu', 'select', { options: [], addable: true }),
+  muaF('bookingNo', 'Số Booking / Bill', 'text'),
+  muaF('bctNote', 'Ghi chú BCT', 'text'),
+  muaF('paymentDue', 'Hạn thanh toán', 'date'),
+  muaF('paymentTerm', 'Điều kiện thanh toán (Payment term)', 'select', { options: ['LC AT SIGHT', 'LC30', 'LC60', 'LC90', 'TT', 'DP'], addable: true }),
+  muaF('incoterm', 'Incoterm', 'select', { options: ['CIF', 'CFR', 'FOB', 'EXW', 'DAP', 'DAT', 'DDP'], addable: true }),
+  muaF('pledge', 'Cầm hàng', 'select', { options: ['Cầm hàng', 'Không'], addable: true }),
+  muaF('localFee', 'Phí local', 'currency'),
+  muaF('localFeeInvoice', 'Hóa đơn phí local', 'text'),
+  muaF('insuranceFee', 'Phí bảo hiểm', 'currency'),
+  muaF('insuranceInvoice', 'Hóa đơn phí bảo hiểm', 'text'),
+];
 FORM_DEFS.push(
   {
     key: 'poHead', group: 'Biểu mẫu đơn hàng', icon: '🧾', title: 'Đơn mua (PO) – phần chung', short: 'PO phần chung', form: true,
@@ -565,6 +593,9 @@ FORM_DEFS.push(
       { key: 'currency', label: 'Đơn vị tiền tệ', type: 'select', options: ['VNĐ', 'USD'], labels: { 'VNĐ': 'VNĐ', USD: 'USD' }, default: 'VNĐ', fx: true, help: 'Đơn USD: đơn giá nhập theo USD, hiện thêm ô Tỷ giá' },
       { key: 'fxRate', label: 'Tỷ giá (VNĐ/USD)', type: 'number', fx: true, help: 'Chỉ hiện khi đơn là USD. Công thức Thành tiền nhân với trường này (đơn VNĐ tự = 1)' },
       { key: 'note', label: 'Ghi chú', type: 'textarea' },
+      // Thông tin nhập khẩu theo sheet MUA (MUA 2026.xlsm): mặc định ẩn trên form lập đơn, nhập ở "Dạng bảng" của danh sách PO
+      // (quản trị bỏ ẩn ở Quản lý trường nếu muốn nhập trên form)
+      ...PO_IMPORT_FIELDS,
     ],
   },
   {
