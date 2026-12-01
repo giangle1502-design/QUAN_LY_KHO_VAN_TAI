@@ -2,7 +2,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useCollection, useOpCompany } from '../../lib/hooks';
 import { refLabel, refValue } from '../../catalogs';
-import { ORDER_STATUS, OPEN_STATUSES, leftKg } from '../../lib/orders';
+import { EDITABLE_STATUSES, ORDER_STATUS, OPEN_STATUSES, leftKg } from '../../lib/orders';
+import { fmtTime } from '../../lib/trips';
 import { DRAFT_REQUIRED, createFromDraft, draftMissing, parseCell, saveGridEdits } from '../../lib/orderGrid';
 import { addChoice, canChoose, defaultsOf, isPrivate } from '../../lib/fields';
 import { moneyUnit } from '../../lib/currency';
@@ -13,7 +14,7 @@ import { fmtNum, today } from '../../lib/utils';
 import FieldInput, { displayValue } from '../../components/FieldInput';
 import { ColumnPicker, WithAdd } from '../../components/FormTools';
 import Select from '../../components/Select';
-import { RowOpen } from '../../components/ui';
+import { Modal, RowOpen } from '../../components/ui';
 
 // ============================================================================
 // Dạng bảng nhập của danh sách PO (giống sheet MUA trong file MUA 2026.xlsm)
@@ -109,7 +110,9 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
     return out;
   }, [stableView, drafts, pinned, orderById]);
 
-  const canEditOrder = useCallback((o) => canManage && OPEN_STATUSES.includes(o.status) && (!salesOnly || o.sales === email), [canManage, salesOnly, email]);
+  // Đơn đã hoàn tất / đã đóng vẫn nhập được (ghi lịch sử từng thay đổi); chỉ đơn đã hủy là khóa
+  const canEditOrder = useCallback((o) => canManage && EDITABLE_STATUSES.includes(o.status) && (!salesOnly || o.sales === email), [canManage, salesOnly, email]);
+  const [histOf, setHistOf] = useState(null);
   const cellEditable = useCallback((row, col) => {
     if (col.ro || col.level === 'calc') return false;
     if (row.d) return row.d.st !== 'saving' && !row.d.createdId && !(row.d.oid && col.level === 'head');
@@ -378,6 +381,7 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
                 missing={row.d ? draftMissing(row.d, headFields, lineFields) : null}
                 onPick={(c, ev) => clickCell(r, c, ev)} onDone={done}
                 onBlockPaste={(txt) => { const e = edit; setEdit(null); setAct({ r: e.r, c: e.c }); pasteAt(txt, e.r, e.c); setTimeout(focusGrid, 0); }}
+                onHistory={() => setHistOf(row.o.id)}
                 onOpen={() => row.o && onOpen(row.o.id)} onEdit={() => row.o && onEdit(row.o)}
                 canEditOrder={row.o ? canEditOrder(row.o) : false}
                 onAddLine={() => { setDrafts((ds) => [...ds, blankDraft(row.o)]); setAct({ r: rows.length, c: shown.findIndex((c) => c.key === 'l:item') }); setTimeout(focusGrid, 0); }}
@@ -388,13 +392,14 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
           </tbody>
         </table>
       </div>
-      <p className="small" style={{ marginTop: 6 }}>Cột có nhãn <span className="og-tag">PO</span> là thông tin chung của cả PO (sửa ở 1 dòng là đổi ở mọi dòng cùng PO). Dòng mới tự lập PO khi đủ <b>Công ty, Nhà cung cấp, Mã hàng, Số lượng</b> và bạn chuyển sang dòng khác; trùng <b>Số Ecount / Số CT</b> + công ty + NCC với PO đang mở thì thêm thành dòng của PO đó. PO đã hoàn tất / đóng chỉ xem: bấm ✏ để sửa có ghi lý do.</p>
+      <p className="small" style={{ marginTop: 6 }}>Cột có nhãn <span className="og-tag">PO</span> là thông tin chung của cả PO (sửa ở 1 dòng là đổi ở mọi dòng cùng PO). Dòng mới tự lập PO khi đủ <b>Công ty, Nhà cung cấp, Mã hàng, Số lượng</b> và bạn chuyển sang dòng khác; trùng <b>Số Ecount / Số CT</b> + công ty + NCC với PO đang mở thì thêm thành dòng của PO đó. PO đã hoàn tất / đã đóng vẫn sửa được (PO đã hủy thì không); mọi thay đổi được ghi lại, bấm 🕘 ở đầu dòng PO để xem ai sửa, lúc nào, giá trị cũ → mới.</p>
+      {histOf && orderById.get(histOf) && <HistoryModal o={orderById.get(histOf)} onClose={() => setHistOf(null)} />}
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-const GridRow = memo(function GridRow({ row, r, shown, act, edit, rawOf, textOf, stateOf, unitOf, cellEditable, firstOfOrder, missing, onPick, onDone, onBlockPaste, onOpen, onEdit, canEditOrder, onAddLine, onDropDraft, onRetry }) {
+const GridRow = memo(function GridRow({ row, r, shown, act, edit, rawOf, textOf, stateOf, unitOf, cellEditable, firstOfOrder, missing, onPick, onDone, onBlockPaste, onHistory, onOpen, onEdit, canEditOrder, onAddLine, onDropDraft, onRetry }) {
   const d = row.d;
   return (
     <tr className={(d ? 'og-draft' : '') + (firstOfOrder ? ' og-first' : '') + (row.pin ? ' og-pin' : '')} style={row.o && ['closed', 'cancelled'].includes(row.o.status) ? { opacity: 0.6 } : undefined}>
@@ -408,7 +413,8 @@ const GridRow = memo(function GridRow({ row, r, shown, act, edit, rawOf, textOf,
           <>
             {firstOfOrder && <RowOpen edit={false} onClick={onOpen} />}
             {firstOfOrder && row.o.status !== 'cancelled' && onEdit && <RowOpen onClick={onEdit} title="Mở form sửa PO" />}
-            {firstOfOrder && canEditOrder && <button type="button" className="btn sm ghost" title="Thêm dòng hàng cho PO này" onClick={onAddLine}>＋</button>}
+            {firstOfOrder && <button type="button" className="btn sm ghost" title="Lịch sử sửa của PO (ai sửa, lúc nào, giá trị cũ → mới)" onClick={onHistory}>🕘</button>}
+            {firstOfOrder && canEditOrder && OPEN_STATUSES.includes(row.o.status) && <button type="button" className="btn sm ghost" title="Thêm dòng hàng cho PO này" onClick={onAddLine}>＋</button>}
           </>
         )}
       </td>
@@ -450,7 +456,13 @@ function CellEditor({ col, value, init, unit, onDone, onBlockPaste }) {
   if (f.type === 'select' || f.options?.length) {
     return (
       <div onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); end(undefined); } }}>
-        <FieldInput field={f} value={value} autoOpen unit={unit} onChange={(v) => end(v, null)} />
+        {!f.fixedChoices && canChoose(f) && f.form ? (
+          // Danh sách cho thêm lựa chọn (Hãng tàu, Cảng…): gõ giá trị mới rồi Enter là lưu + thêm vào danh sách
+          <Select autoOpen value={value ?? ''} allowNew={(t) => end(parseCell(f, t), null)} onChange={(e) => end(parseCell(f, e.target.value), null)}>
+            <option value="">-- Trống --</option>
+            {(f.options || []).map((o) => <option key={o} value={o}>{f.labels?.[o] || o}</option>)}
+          </Select>
+        ) : <FieldInput field={f} value={value} autoOpen unit={unit} onChange={(v) => end(v, null)} />}
       </div>
     );
   }
@@ -487,5 +499,23 @@ function RefEditor({ f, value, onDone }) {
         </Select>
       </WithAdd>
     </div>
+  );
+}
+
+// Lịch sử sửa của 1 PO: mới nhất trên cùng, mỗi lần sửa liệt kê giá trị cũ → mới
+function HistoryModal({ o, onClose }) {
+  const list = [...(o.history || [])].reverse();
+  return (
+    <Modal title={`🕘 Lịch sử ${o.id}`} onClose={onClose} wide>
+      {!list.length ? <p className="small">Chưa có lịch sử.</p> : (
+        <div className="table-wrap"><table>
+          <thead><tr><th>Thời gian</th><th>Người sửa</th><th>Nội dung</th></tr></thead>
+          <tbody>{list.map((h, i) => (
+            <tr key={i}><td className="nowrap">{fmtTime(h.at)}</td><td className="small">{h.byName || h.by}</td>
+              <td>{h.action}{h.changes?.length ? <ul className="small" style={{ margin: '2px 0 0', paddingLeft: 18 }}>{h.changes.map((c, j) => <li key={j}>{c}</li>)}</ul> : null}</td></tr>
+          ))}</tbody>
+        </table></div>
+      )}
+    </Modal>
   );
 }

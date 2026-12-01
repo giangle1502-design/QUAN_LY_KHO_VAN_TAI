@@ -30,16 +30,17 @@ function collect(children, out = [], group = '') {
 }
 
 // autoOpen: mở ngay bảng chọn khi hiện ô (sửa ô trong Dạng bảng nhập)
-export default function Select({ children, value, onChange, disabled, className, style, title, searchable, placeholder, autoOpen, ...rest }) {
+export default function Select({ children, value, onChange, disabled, className, style, title, searchable, placeholder, autoOpen, allowNew, ...rest }) {
   const opts = useMemo(() => collect(children), [children]);
   const real = opts.filter((o) => o.value !== '').length;
-  const useSearch = autoOpen || (searchable ?? real > SHORT);
+  const useSearch = autoOpen || allowNew || (searchable ?? real > SHORT);
   if (!useSearch)
     return <select value={value} onChange={onChange} disabled={disabled} className={className} style={style} title={title} {...rest}>{children}</select>;
-  return <SearchSelect opts={opts} value={value} onChange={onChange} disabled={disabled} className={className} style={style} title={title} placeholder={placeholder} autoOpen={autoOpen} />;
+  return <SearchSelect opts={opts} value={value} onChange={onChange} disabled={disabled} className={className} style={style} title={title} placeholder={placeholder} autoOpen={autoOpen} allowNew={allowNew} />;
 }
 
-function SearchSelect({ opts, value, onChange, disabled, className, style, title, placeholder, autoOpen }) {
+// allowNew(text): gõ giá trị chưa có trong danh sách rồi Enter → dùng luôn giá trị đó (danh sách cho thêm lựa chọn)
+function SearchSelect({ opts, value, onChange, disabled, className, style, title, placeholder, autoOpen, allowNew }) {
   const cur = String(value ?? '');
   const sel = opts.find((o) => o.value === cur);
   const [open, setOpen] = useState(false);
@@ -94,7 +95,12 @@ function SearchSelect({ opts, value, onChange, disabled, className, style, title
   const key = (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(shown.length - 1, h + 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(0, h - 1)); }
-    else if (e.key === 'Enter') { e.preventDefault(); pick(shown[hi]); }
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      const exact = shown.find((o) => norm(o.label) === norm(q) || norm(o.value) === norm(q));
+      if (allowNew && q.trim() && !exact && !shown.length) { setOpen(false); allowNew(q.trim()); box.current?.focus(); }
+      else pick(exact || shown[hi]);
+    }
     else if (e.key === 'Escape') { e.preventDefault(); e.nativeEvent.stopPropagation(); close(); }
     else if (e.key === 'Tab') setOpen(false);
   };
@@ -122,7 +128,9 @@ function SearchSelect({ opts, value, onChange, disabled, className, style, title
                 {o.group && <small className="ss-group">{o.group}</small>}{o.label || ' '}
               </div>
             ))}
-            {!shown.length && <div className="ss-empty">Không tìm thấy “{q}”</div>}
+            {allowNew && q.trim() && !shown.some((o) => norm(o.label) === norm(q) || norm(o.value) === norm(q)) && (
+              <div className="ss-opt" onMouseDown={(e) => { e.preventDefault(); setOpen(false); allowNew(q.trim()); }}>➕ Dùng giá trị mới “{q.trim()}”</div>)}
+            {!shown.length && !allowNew && <div className="ss-empty">Không tìm thấy “{q}”</div>}
           </div>
           <div className="ss-foot">{words.length ? `${shown.length}/${opts.length} kết quả` : `${opts.length} lựa chọn`} · ↑↓ Enter để chọn, Esc để đóng</div>
         </div>,
