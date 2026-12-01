@@ -90,16 +90,24 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
   draftsRef.current = drafts;
   const orderById = useMemo(() => new Map(allOrders.map((o) => [o.id, o])), [allOrders]);
   const pinned = useMemo(() => new Set(drafts.map((d) => d.createdId).filter(Boolean)), [drafts]);
+  // Thứ tự dòng giữ nguyên khi sửa (vd. sửa ETA không làm dòng nhảy chỗ); chỉ xếp lại khi danh sách đơn đổi (lọc, thêm / bớt đơn)
+  const seq = useRef({ ids: '', pos: new Map() });
+  const stableView = useMemo(() => {
+    const ids = view.map((o) => o.id).slice().sort().join(',');
+    if (ids !== seq.current.ids) seq.current = { ids, pos: new Map(view.map((o, i) => [o.id, i])) };
+    const pos = seq.current.pos;
+    return view.slice().sort((a, b) => (pos.get(a.id) ?? 1e9) - (pos.get(b.id) ?? 1e9));
+  }, [view]);
   const rows = useMemo(() => {
     const out = [];
-    for (const o of view) if (!pinned.has(o.id)) for (const l of o.lines || []) out.push({ rk: `${o.id}#${l.no}`, o, l });
+    for (const o of stableView) if (!pinned.has(o.id)) for (const l of o.lines || []) out.push({ rk: `${o.id}#${l.no}`, o, l });
     for (const d of drafts) {
       const o = d.createdId && orderById.get(d.createdId);
       if (o) for (const l of o.lines || []) out.push({ rk: `${o.id}#${l.no}`, o, l, pin: true });
       else out.push({ rk: `d${d.did}`, d });
     }
     return out;
-  }, [view, drafts, pinned, orderById]);
+  }, [stableView, drafts, pinned, orderById]);
 
   const canEditOrder = useCallback((o) => canManage && OPEN_STATUSES.includes(o.status) && (!salesOnly || o.sales === email), [canManage, salesOnly, email]);
   const cellEditable = useCallback((row, col) => {
@@ -179,6 +187,8 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
     // Danh sách chọn cho thêm lựa chọn: giá trị mới gõ / dán → tự thêm vào danh sách
     if (value !== '' && value != null && canChoose(f) && !f.fixedChoices && f.form && (f.type === 'select' || f.options?.length)
       && !(f.options || []).some((o) => String(o) === String(value)) && (isAdmin || canDesign || ['kinh_doanh', 'ke_toan'].includes(role))) addChoice(f, value).catch(() => {});
+    const badDate = f.type === 'date' && value && !/^\d{4}-\d{2}-\d{2}$/.test(String(value));
+    if (badDate && row.d) value = '';
     if (row.d) {
       setDrafts((ds) => ds.map((d) => (d.did !== row.d.did ? d : { ...d, st: 'draft', msg: '', [col.level]: { ...d[col.level], [f.key]: value } })));
       return;
@@ -187,6 +197,10 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
     if (same(cur, value)) return;
     if ((f.required || ['company', 'partyCode', 'item', 'qtyKg'].includes(f.key)) && (value === '' || value == null)) {
       setOver((m) => ({ ...m, [keyOf(row.o.id, col.level === 'head' ? null : row.l.no, f.key)]: { v: cur, st: 'err', msg: `${f.label} là trường bắt buộc, không để trống được.` } }));
+      return;
+    }
+    if (badDate) {
+      setOver((m) => ({ ...m, [keyOf(row.o.id, col.level === 'head' ? null : row.l.no, f.key)]: { v: value, st: 'err', msg: `"${value}" không phải ngày (nhập dd/mm/yyyy).` } }));
       return;
     }
     const extra = f.key === 'partyCode' ? { partyName: names.party(value) } : f.key === 'item' ? { itemName: names.item(value) } : undefined;
@@ -254,12 +268,25 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
     if (col.f.type === 'checkbox') { commit(row, col, !rawOf(row, col)); return; }
     setEdit({ r, c, init });
   };
-  const done = (val, mv) => {
-    const e = edit;
-    setEdit(null);
-    if (e && val !== undefined) commit(rows[e.r], shown[e.c], val);
+  // e = ô vừa sửa (bấm sang ô khác thì ô cũ tự lưu khi đóng, không làm mất ô mới đang mở)
+  const done = (e, val, mv) => {
+    setEdit((cur) => (cur && cur.r === e.r && cur.c === e.c ? null : cur));
+    if (val !== undefined) commit(rows[e.r], shown[e.c], val);
+    if (!mv) return;
     if (mv === 'down') move(1, 0); else if (mv === 'right') move(0, 1); else if (mv === 'left') move(0, -1);
     setTimeout(focusGrid, 0);
+  };
+  // Bấm 1 lần vào ô được sửa là mở ô nhập ngay (nhập trực tiếp như bảng tính); ô chỉ xem thì chỉ chọn ô
+  const clickCell = (r, c, ev) => {
+    setAct({ r, c });
+    const row = rows[r]; const col = shown[c];
+    if (row && col && cellEditable(row, col)) {
+      ev.preventDefault();
+      if (col.f.type === 'checkbox') { commit(row, col, !rawOf(row, col)); return; }
+      setEdit({ r, c });
+      return;
+    }
+    if (edit && ['ref', 'select'].includes(shown[edit.c]?.f?.type)) setEdit(null);
   };
   const onKey = (e) => {
     if (edit || e.target !== gridRef.current) return;
@@ -287,6 +314,9 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
     const txt = e.clipboardData.getData('text/plain');
     if (!txt) return;
     e.preventDefault();
+    pasteAt(txt, r0, c0);
+  };
+  const pasteAt = (txt, r0, c0) => {
     const grid = txt.replace(/\r/g, '').replace(/\n$/, '').split('\n').map((line) => line.split('\t'));
     const need = r0 + grid.length - rows.length;
     let list = rows;
@@ -346,8 +376,8 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
                 rawOf={rawOf} textOf={textOf} stateOf={stateOf} unitOf={unitOf} cellEditable={cellEditable}
                 firstOfOrder={!row.d && (r === 0 || rows[r - 1].o?.id !== row.o.id)}
                 missing={row.d ? draftMissing(row.d, headFields, lineFields) : null}
-                onPick={(c) => { setAct({ r, c }); if (edit && ['ref', 'select'].includes(shown[edit.c]?.f?.type)) setEdit(null); if (!edit) focusGrid(); }}
-                onDbl={(c) => startEdit(r, c)} onDone={done}
+                onPick={(c, ev) => clickCell(r, c, ev)} onDone={done}
+                onBlockPaste={(txt) => { const e = edit; setEdit(null); setAct({ r: e.r, c: e.c }); pasteAt(txt, e.r, e.c); setTimeout(focusGrid, 0); }}
                 onOpen={() => row.o && onOpen(row.o.id)} onEdit={() => row.o && onEdit(row.o)}
                 canEditOrder={row.o ? canEditOrder(row.o) : false}
                 onAddLine={() => { setDrafts((ds) => [...ds, blankDraft(row.o)]); setAct({ r: rows.length, c: shown.findIndex((c) => c.key === 'l:item') }); setTimeout(focusGrid, 0); }}
@@ -364,7 +394,7 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
 }
 
 // ---------------------------------------------------------------------------
-const GridRow = memo(function GridRow({ row, r, shown, act, edit, rawOf, textOf, stateOf, unitOf, cellEditable, firstOfOrder, missing, onPick, onDbl, onDone, onOpen, onEdit, canEditOrder, onAddLine, onDropDraft, onRetry }) {
+const GridRow = memo(function GridRow({ row, r, shown, act, edit, rawOf, textOf, stateOf, unitOf, cellEditable, firstOfOrder, missing, onPick, onDone, onBlockPaste, onOpen, onEdit, canEditOrder, onAddLine, onDropDraft, onRetry }) {
   const d = row.d;
   return (
     <tr className={(d ? 'og-draft' : '') + (firstOfOrder ? ' og-first' : '') + (row.pin ? ' og-pin' : '')} style={row.o && ['closed', 'cancelled'].includes(row.o.status) ? { opacity: 0.6 } : undefined}>
@@ -388,7 +418,7 @@ const GridRow = memo(function GridRow({ row, r, shown, act, edit, rawOf, textOf,
         const ed = cellEditable(row, col);
         if (edit && edit.c === c) {
           return <td key={col.key} className={'og-cell og-editing' + (col.num ? ' num' : '')} data-cell={`${r}:${c}`}>
-            <CellEditor col={col} value={rawOf(row, col)} init={edit.init} unit={unitOf(row, col)} onDone={onDone} /></td>;
+            <CellEditor col={col} value={rawOf(row, col)} init={edit.init} unit={unitOf(row, col)} onDone={(v, mv) => onDone(edit, v, mv)} onBlockPaste={onBlockPaste} /></td>;
         }
         let text = textOf(row, col);
         if (d && col.key === 'x:id') text = d.oid ? `→ ${d.oid}` : d.st === 'err' ? '⚠ chưa lập được' : missing?.length ? '(PO mới)' : '(PO mới · đủ)';
@@ -397,7 +427,7 @@ const GridRow = memo(function GridRow({ row, r, shown, act, edit, rawOf, textOf,
           <td key={col.key} data-cell={`${r}:${c}`} title={title}
             className={'og-cell' + (col.num ? ' num' : '') + (isAct ? ' og-act' : '') + (ed ? '' : ' og-ro') + (st ? ` og-${st.st}` : '') + (col.key === 'x:id' ? ' og-sticky1 mono' : '')
               + (d && col.f && (DRAFT_REQUIRED.includes(col.f.key) || col.f.required) && (rawOf(row, col) === '' || rawOf(row, col) == null) && !(d.oid && col.level === 'head') ? ' og-need' : '')}
-            onMouseDown={(e) => { if (e.detail === 1) onPick(c); }} onDoubleClick={() => onDbl(c)}>
+            onMouseDown={(e) => { if (e.button === 0) onPick(c, e); }}>
             {col.f?.type === 'checkbox' ? (rawOf(row, col) ? '✓' : '') : text}
           </td>
         );
@@ -407,9 +437,14 @@ const GridRow = memo(function GridRow({ row, r, shown, act, edit, rawOf, textOf,
 });
 
 // Ô đang sửa: chữ / số / ngày gõ thẳng; danh sách chọn và mã danh mục mở bảng tìm (+ thêm nhanh)
-function CellEditor({ col, value, init, unit, onDone }) {
+function CellEditor({ col, value, init, unit, onDone, onBlockPaste }) {
   const f = col.f;
   const fin = useRef(false);
+  const box = useRef(null);
+  const done0 = useRef(onDone);
+  // Bấm sang ô khác (ô này đóng mà chưa Enter / Tab): vẫn lưu giá trị đang gõ
+  const typed = useRef(null);
+  useEffect(() => () => { if (!fin.current && typed.current != null) { fin.current = true; done0.current(parseCell(f, typed.current), null); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const end = (v, mv) => { if (fin.current) return; fin.current = true; onDone(v, mv); };
   if (f.type === 'ref') return <RefEditor f={f} value={value} onDone={end} />;
   if (f.type === 'select' || f.options?.length) {
@@ -423,15 +458,17 @@ function CellEditor({ col, value, init, unit, onDone }) {
   const start = init != null && !date ? init : value === '' || value == null ? '' : String(value);
   const read = (el) => parseCell(f, el.value);
   return (
-    <input autoFocus className="og-input" type={date ? 'date' : f.type === 'datetime' ? 'datetime-local' : 'text'} inputMode={NUMERIC.includes(f.type) ? 'decimal' : undefined}
-      defaultValue={start}
+    <input ref={box} autoFocus className="og-input" type={date ? 'date' : f.type === 'datetime' ? 'datetime-local' : 'text'} inputMode={NUMERIC.includes(f.type) ? 'decimal' : undefined}
+      defaultValue={start} onChange={(e) => { typed.current = e.target.value; }}
       onFocus={(e) => { if (init == null && !date) e.target.select(); }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') { e.preventDefault(); end(read(e.target), 'down'); }
         else if (e.key === 'Tab') { e.preventDefault(); end(read(e.target), e.shiftKey ? 'left' : 'right'); }
         else if (e.key === 'Escape') { e.preventDefault(); end(undefined); }
       }}
-      onBlur={(e) => end(read(e.target), null)} />
+      onBlur={(e) => end(read(e.target), null)}
+      // Dán khối nhiều ô từ Excel khi đang ở ô nhập: dán ra cả bảng từ ô này
+      onPaste={(e) => { const t = e.clipboardData.getData('text/plain'); if (/[\t\n]/.test(t.replace(/\r?\n$/, ''))) { e.preventDefault(); fin.current = true; onBlockPaste(t); } }} />
   );
 }
 

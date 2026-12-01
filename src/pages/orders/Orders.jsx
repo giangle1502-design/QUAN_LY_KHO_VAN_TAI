@@ -166,7 +166,11 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
     const stale = secMap.docs.filter((d) => salesOf.has(d.orderId) && (d.sales || '') !== salesOf.get(d.orderId));
     stale.forEach((d) => updateDoc(doc(db, 'orderSecrets', d._id), { sales: salesOf.get(d.orderId) }).catch(() => {}));
   }, [isAdmin, secMap, rawRows]);
-  const [status, setStatus] = useState(initialQ ? '' : 'opening');
+  // Trạng thái lọc: nhớ theo người dùng, từng loại đơn (mở từ link tìm 1 đơn thì tạm xem mọi trạng thái)
+  const [savedStatus, setSavedStatus] = usePref(`orderListStatus:${type}`, 'opening');
+  const [tmpStatus, setTmpStatus] = useState(initialQ ? '' : null);
+  const status = tmpStatus ?? savedStatus;
+  const setStatus = (v) => { setTmpStatus(null); setSavedStatus(v); };
   // Chọn nhiều kho / công ty (đơn có ít nhất 1 dòng thuộc kho đang chọn)
   const scope = useOpScope();
   const { co } = scope;
