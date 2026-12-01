@@ -374,7 +374,7 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
       {tools.popup}
       {type === 'SO' && <ShortBanner co={co} />}
       <ErrorBox error={error} />
-      {hiddenN > 0 && (justMade || !list.length || scope.cos.length || scope.whs.length) && (
+      {hiddenN > 0 && !!(justMade || !list.length || scope.cos.length || scope.whs.length) && (
         <div className={justMade ? 'warn-box' : 'small'} style={{ margin: '0 0 8px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           {justMade ? <span>Đơn <b>{made}</b> vừa lưu nhưng đang bị bộ lọc ẩn khỏi danh sách ({scope.text()}{status ? ` · ${status === 'opening' ? 'Đang mở' : ORDER_STATUS[status]?.label || status}` : ''}{q ? ` · tìm "${q}"` : ''}).</span>
             : <span>{hiddenN} đơn đang bị bộ lọc ẩn ({scope.text()}).</span>}

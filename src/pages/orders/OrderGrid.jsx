@@ -11,7 +11,7 @@ import { usePref } from '../../lib/prefs';
 import { dragHeadProps, orderCols } from '../../lib/colOrder';
 import { exportSheets } from '../../lib/excel';
 import { fmtNum, today } from '../../lib/utils';
-import FieldInput, { displayValue } from '../../components/FieldInput';
+import FieldInput, { ChoiceAdd, displayValue } from '../../components/FieldInput';
 import { ColumnPicker, WithAdd } from '../../components/FormTools';
 import Select from '../../components/Select';
 import { Modal, RowOpen } from '../../components/ui';
@@ -458,10 +458,13 @@ function CellEditor({ col, value, init, unit, onDone, onBlockPaste }) {
       <div onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); end(undefined); } }}>
         {!f.fixedChoices && canChoose(f) && f.form ? (
           // Danh sách cho thêm lựa chọn (Hãng tàu, Cảng…): gõ giá trị mới rồi Enter là lưu + thêm vào danh sách
-          <Select autoOpen value={value ?? ''} allowNew={(t) => end(parseCell(f, t), null)} onChange={(e) => end(parseCell(f, e.target.value), null)}>
-            <option value="">-- Trống --</option>
-            {(f.options || []).map((o) => <option key={o} value={o}>{f.labels?.[o] || o}</option>)}
-          </Select>
+          // Nút "+" luôn hiện cạnh ô (quy tắc: mọi danh sách chọn có nút thêm mới)
+          <ChoiceAdd field={f} value={value} onAdded={(v) => end(parseCell(f, v), null)}>
+            <Select autoOpen value={value ?? ''} allowNew={(t) => end(parseCell(f, t), null)} onChange={(e) => end(parseCell(f, e.target.value), null)}>
+              <option value="">-- Trống --</option>
+              {(f.options || []).map((o) => <option key={o} value={o}>{f.labels?.[o] || o}</option>)}
+            </Select>
+          </ChoiceAdd>
         ) : <FieldInput field={f} value={value} autoOpen unit={unit} onChange={(v) => end(v, null)} />}
       </div>
     );

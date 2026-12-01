@@ -56,7 +56,7 @@ export default function FieldInput({ field: f, value, onChange, disabled, onPick
 }
 
 // Ô danh sách chọn + nút (+) thêm lựa chọn mới ngay trên form (vd. Hãng tàu chưa có trong danh sách)
-function ChoiceAdd({ field: f, disabled, onAdded, children, value }) {
+export function ChoiceAdd({ field: f, disabled, onAdded, children, value }) {
   const { role, canDesign } = useApp();
   const [busy, setBusy] = useState(false);
   const can = !disabled && f.form && !f.fixedChoices && canChoose(f) && (canDesign || ['admin', 'kinh_doanh', 'ke_toan', 'thu_kho'].includes(role));

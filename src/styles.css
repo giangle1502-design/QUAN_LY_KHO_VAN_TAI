@@ -1192,3 +1192,6 @@ table.out-table select.need, table.out-table .need { border-color: var(--amber);
 .og-table .og-sticky1 { position: sticky; left: 0; z-index: 1; background: #fff; }
 .og-table thead .og-sticky1 { z-index: 5; background: var(--th-bg); }
 .og-tag { display: inline-block; margin-left: 4px; padding: 0 4px; border-radius: 4px; font-size: 10px; font-weight: 700; background: #1e3a8a; color: #fff; vertical-align: middle; }
+.ss-opt.ss-new { color: var(--primary, #1a73e8); font-weight: 600; }
+.og-table .cell-add { min-width: 180px; }
+.og-table .cell-add .quick-add { padding: 1px 7px; }
