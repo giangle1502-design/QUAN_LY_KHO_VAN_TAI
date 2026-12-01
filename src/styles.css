@@ -1195,3 +1195,4 @@ table.out-table select.need, table.out-table .need { border-color: var(--amber);
 .ss-opt.ss-new { color: var(--primary, #1a73e8); font-weight: 600; }
 .og-table .cell-add { min-width: 180px; }
 .og-table .cell-add .quick-add { padding: 1px 7px; }
+.badge.grey { background: #eceff1; color: #546e7a; }
