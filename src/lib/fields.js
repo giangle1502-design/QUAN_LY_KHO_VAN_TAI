@@ -1,5 +1,26 @@
 import { catalogByKey } from '../catalogs';
 import { computeFormulas, fieldResolver, parseFormula, refsOf } from './formula';
+import { norm } from './utils';
+
+// "Hình thức giao hàng" (trường tự thêm ở dòng đơn) trùng nghĩa với trường có sẵn Kiện / Xá (packing): gộp làm một.
+// Trường tự thêm đó bị bỏ khỏi form / bảng / Excel; giá trị đã nhập được đọc sang Kiện / Xá (packOf).
+export const PACK_ALIAS_KEY = /^c_(hinh_thuc_giao(_hang)?|kien_?xa)(_[a-z0-9]{1,6})?$/;
+export const PACK_ALIAS_LABEL = /^(hinh thuc giao( hang)?|kien ?\/? ?xa)$/;
+export const isPackAlias = (f) => !!f && (PACK_ALIAS_KEY.test(f.key || '') || PACK_ALIAS_LABEL.test(norm(f.label)));
+// Giá trị tự do → 'Kiện' | 'Xá' | ''
+export function packOf(v) {
+  const t = norm(v);
+  if (!t) return '';
+  if (/^(xa|hang xa|roi|hang roi|bulk|bao|jumbo)\b/.test(t) || t === 'xa') return 'Xá';
+  if (/^(kien|hang kien|pallet|pl)\b/.test(t)) return 'Kiện';
+  return '';
+}
+// Dòng đơn cũ chỉ có giá trị ở trường trùng: điền Kiện / Xá từ đó (không đè giá trị Kiện / Xá đã có)
+export function withPacking(l) {
+  if (!l || l.packing) return l;
+  for (const k of Object.keys(l)) if (PACK_ALIAS_KEY.test(k)) { const p = packOf(l[k]); if (p) return { ...l, packing: p }; }
+  return l;
+}
 
 // Trường khóa (tạo mã bản ghi) không được ẩn hay bỏ bắt buộc
 export function keyFieldsOf(cat) {
@@ -32,6 +53,7 @@ export function mergeFields(catKey, stored = [], extra = {}) {
       });
       seen.add(s.key);
     } else if (s.custom) {
+      if (sys.has('packing') && isPackAlias(s)) continue;
       out.push({ ...s, builtin: false });
       seen.add(s.key);
     }

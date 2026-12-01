@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { stockId } from './stock';
 import { listenShared, useShared } from './live';
 import { yardWh } from './trips';
+import { withPacking } from './fields';
 
 // Nghe realtime toàn bộ 1 collection danh mục (danh mục thường nhỏ, vài nghìn dòng)
 // (dùng chung 1 kết nối cho mọi trang, xem lib/live.js)
@@ -137,7 +138,7 @@ export function useOrders(type, onlyOpen = false) {
   return useMemo(() => {
     const docs = [...(st.snap?.docs || []), ...(st2.snap?.docs || [])];
     return {
-      rows: docs.map((d) => ({ ...d.data(), id: d.id })).filter((o) => !onlyOpen || ['open', 'partial'].includes(o.status)),
+      rows: docs.map((d) => { const o = { ...d.data(), id: d.id }; return o.lines?.some((l) => !l.packing) ? { ...o, lines: o.lines.map(withPacking) } : o; }).filter((o) => !onlyOpen || ['open', 'partial'].includes(o.status)),
       loading: st.loading || st2.loading, error: st.error || st2.error,
     };
   }, [st, st2, onlyOpen]);

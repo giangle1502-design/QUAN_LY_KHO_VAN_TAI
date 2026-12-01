@@ -5,7 +5,7 @@ import { db } from '../firebase';
 import { useApp } from '../context/AppContext';
 import { CATALOGS, FIELD_TYPES, RESULT_TYPES, catalogByKey } from '../catalogs';
 import { checkFormula, formulaToKeys, formulaToLabels } from '../lib/formula';
-import { CHOICE_TYPES, DATE_DEFAULTS, HEIGHT_OPTS, WIDTH_OPTS, badChoices, clearChoices, parseChoices, toStored } from '../lib/fields';
+import { CHOICE_TYPES, DATE_DEFAULTS, HEIGHT_OPTS, WIDTH_OPTS, badChoices, clearChoices, isPackAlias, parseChoices, toStored } from '../lib/fields';
 import { dragHeadProps, orderCols } from '../lib/colOrder';
 
 const REF_TARGETS = CATALOGS.filter((c) => !['codeRules', 'users'].includes(c.key));
@@ -168,6 +168,7 @@ export function AddFieldButton({ formKey, vias = [], label = '+ Thêm trường'
     if (!lb) return setErr('Nhập tên trường.');
     const cur = fieldsOf(formKey);
     if (cur.some((x) => x.key !== editing?.key && norm(x.label) === norm(lb))) return setErr('Đã có trường cùng tên.');
+    if (!editing && cur.some((x) => x.key === 'packing') && isPackAlias({ label: lb })) return setErr('Đã có trường Kiện / Xá (cùng nghĩa với Hình thức giao hàng): dùng trường Kiện / Xá, không thêm trường trùng.');
     if (f.type === 'ref' && !f.ref) return setErr('Chọn danh mục để lấy dữ liệu.');
     if (f.type === 'formula' && !f.formula.trim()) return setErr('Nhập công thức.');
     if (fErr) return setErr(fErr);
