@@ -14,6 +14,7 @@ import { STATUS_META, fmtTime, vnDate } from '../../lib/trips';
 import { exportSheets, exportTemplate, readFirstSheet, toNumber, toYmd } from '../../lib/excel';
 import { fmtDate, fmtNum, norm } from '../../lib/utils';
 import { packOf } from '../../lib/fields';
+import { PO_STAGE, PoStageBadge, poStage, usePoAllocKg } from '../../lib/poStage';
 import { Empty, ErrorBox, Modal, RowOpen } from '../../components/ui';
 import Balance from './Balance';
 import SlipList from './Slips';
@@ -159,7 +160,12 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
   const customLine = lineSeen.filter((f) => f.custom && !f.hidden);
   const { rows: rawRows, error } = useOrders(type);
   const secMap = useOrderSecrets(type);
-  const rows = useMemo(() => rawRows.map((o) => viewOrder(o, secMap, headSeen, lineSeen)), [rawRows, secMap, headSeen, lineSeen]);
+  // PO: trạng thái theo hàng về + kế hoạch phân bổ (Chưa thực hiện / Chưa phân bổ / Phân bổ 1 phần / Hoàn thành)
+  const allocKg = usePoAllocKg(type === 'PO');
+  const rows = useMemo(() => rawRows.map((o) => {
+    const v = viewOrder(o, secMap, headSeen, lineSeen);
+    return type === 'PO' ? { ...v, poStage: poStage(o, allocKg.get(o.id)) } : v;
+  }), [rawRows, secMap, headSeen, lineSeen, type, allocKg]);
   // Quản trị: giữ "sale phụ trách" trên giá trị riêng tư khớp với đơn (đổi sale / gán sale cho đơn cũ)
   useEffect(() => {
     if (!isAdmin || !secMap.docs?.length || !rawRows.length) return;
@@ -195,7 +201,8 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
     const keep = (f) => (f.key && !seen.has(f.key) && !f.hidden ? (seen.add(f.key), true) : false);
     const head = [
       { key: 'id', label: 'Số đơn', type: 'text' },
-      { key: 'status', label: 'Trạng thái', type: 'select', options: Object.keys(ORDER_STATUS), labels: Object.fromEntries(Object.entries(ORDER_STATUS).map(([k, v]) => [k, v.label])) },
+      type === 'PO' ? { key: 'poStage', label: 'Trạng thái', type: 'select', options: Object.keys(PO_STAGE), labels: Object.fromEntries(Object.entries(PO_STAGE).map(([k, v]) => [k, v.label])) }
+      : { key: 'status', label: 'Trạng thái', type: 'select', options: Object.keys(ORDER_STATUS), labels: Object.fromEntries(Object.entries(ORDER_STATUS).map(([k, v]) => [k, v.label])) },
       { key: 'company', label: 'Công ty', type: 'text' },
       { key: 'date', label: 'Ngày tạo đơn', type: 'date' },
       { key: 'dueDate', label: so ? 'Ngày giao (sớm nhất)' : pl ? 'ETA (sớm nhất)' : 'Ngày chuyển (sớm nhất)', type: 'date' },
@@ -237,7 +244,7 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
     const base = mine
       .filter((o) => scope.inCo(o.company))
       .filter((o) => !scope.whs.length || (o.lines || []).some((l) => [lineWh(o, l, 'out'), lineWh(o, l, 'in')].some((w) => w && scope.inWh(w))))
-      .filter((o) => (status === 'opening' ? OPEN_STATUSES.includes(o.status) : !status || o.status === status))
+      .filter((o) => (status === 'opening' ? (o.poStage ? !['full', 'cancelled'].includes(o.poStage) : OPEN_STATUSES.includes(o.status)) : !status || (status.startsWith('st:') ? o.poStage === status.slice(3) : o.status === status)))
       .filter((o) => !f || norm([o.id, o.refNo, o.partyCode, o.partyName, o.fromWarehouse, o.toWarehouse, o.shipCode, ...(o.lines || []).flatMap((l) => [l.item, l.itemName, l.warehouse, l.fromWarehouse, l.toWarehouse, l.shipCode])].join(' ')).includes(f))
       .sort((a, b) => String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999')) || String(b.createdAt).localeCompare(String(a.createdAt)));
     if (!advN) return base;
@@ -276,7 +283,7 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
     { key: 'left', label: meta.left, num: true, sortVal: (o) => (OPEN_STATUSES.includes(o.status) ? orderTotals(o).left : 0), render: (o, c) => <b>{OPEN_STATUSES.includes(o.status) ? t(c.x.left) : '–'}</b> },
     { key: 'progress', label: 'Tiến độ (%)', num: true, sortVal: (o) => { const x = orderTotals(o); return x.qty ? Math.round((x.done / x.qty) * 1000) / 10 : 0; }, render: (o) => <div style={{ width: 130 }}><Progress o={o} /></div> },
     { key: 'due', label: so ? 'Ngày giao (sớm nhất)' : pl ? 'ETA (sớm nhất)' : 'Ngày chuyển (sớm nhất)', cls: 'nowrap', date: true, sortVal: (o) => o.dueDate || '', style: (o, c) => (c.isLate ? { color: 'var(--red)', fontWeight: 600 } : undefined), render: (o, c) => <>{fmtDate(o.dueDate)}{c.isLate ? ' ⚠' : ''}</> },
-    { key: 'status', label: 'Trạng thái', locked: true, sortVal: (o) => ORDER_STATUS[o.status]?.label || o.status, render: (o) => <OrderStatus status={o.status} /> },
+    { key: 'status', label: 'Trạng thái', locked: true, sortVal: (o) => (o.poStage ? Object.keys(PO_STAGE).indexOf(o.poStage) : ORDER_STATUS[o.status]?.label || o.status), render: (o) => (o.poStage ? <PoStageBadge stage={o.poStage} /> : <OrderStatus status={o.status} />) },
     // Cột thêm: mặc định ẩn, người dùng tự bật trong ⚙ Cột hiển thị
     ...(type === 'PO' ? [] : [{ key: 'carrier', extra: true, label: 'Đơn vị vận tải', sortVal: (o) => uniqText(o, (_, l) => (l.carrier ? carrierName.get(l.carrier) || l.carrier : '')), render: (o) => uniqText(o, (_, l) => (l.carrier ? carrierName.get(l.carrier) || l.carrier : '')) || <span className="small">–</span> }]),
     // Trường tự thêm ở dòng hàng (kể cả công thức như Thành tiền, trường riêng tư mình được xem): mỗi dòng một giá trị
@@ -326,7 +333,7 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
       ...Object.fromEntries(customLine.map((f) => [f.label, displayValue(f, l[f.key], true)])),
       'Mã hàng': l.item, 'Tên hàng': l.itemName, 'Đặt (kg)': l.qtyKg, [`${meta.done} (kg)`]: l.doneKg || 0,
       ...(sto ? { 'Đang đi đường (kg)': transitKg(l), 'Đã nhận (kg)': l.receivedKg || 0 } : {}),
-      [`${meta.left} (kg)`]: OPEN_STATUSES.includes(o.status) ? leftKg(l) : 0, ...(type === 'PO' ? {} : { 'Đơn vị vận tải': l.carrier ? carrierName.get(l.carrier) || l.carrier : '' }), 'Trạng thái': ORDER_STATUS[o.status]?.label, 'Ghi chú': o.note,
+      [`${meta.left} (kg)`]: OPEN_STATUSES.includes(o.status) ? leftKg(l) : 0, ...(type === 'PO' ? {} : { 'Đơn vị vận tải': l.carrier ? carrierName.get(l.carrier) || l.carrier : '' }), 'Trạng thái': o.poStage ? PO_STAGE[o.poStage]?.label : ORDER_STATUS[o.status]?.label, 'Ghi chú': o.note,
     })));
     exportSheets(`${type}_${today}`, { [meta.label]: out.length ? out : [{ 'Số đơn': '' }] });
   };
@@ -346,7 +353,8 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
         <Select value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="opening">Đang mở (chưa xong)</option>
           <option value="">Tất cả trạng thái</option>
-          {Object.entries(ORDER_STATUS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
+          {type === 'PO' ? Object.entries(PO_STAGE).map(([k, s]) => <option key={k} value={`st:${k}`}>{s.label}</option>)
+            : Object.entries(ORDER_STATUS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
         </Select>
         <input type="search" placeholder={`Tìm số đơn, ${meta.partyLabel.toLowerCase()}, mã hàng…`} value={q} onChange={(e) => setQ(e.target.value)} />
         <AdvButton open={advOpen} n={advN} onClick={() => setAdvOpen(!advOpen)} />
@@ -377,7 +385,7 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
       <ErrorBox error={error} />
       {hiddenN > 0 && !!(justMade || !list.length || scope.cos.length || scope.whs.length) && (
         <div className={justMade ? 'warn-box' : 'small'} style={{ margin: '0 0 8px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          {justMade ? <span>Đơn <b>{made}</b> vừa lưu nhưng đang bị bộ lọc ẩn khỏi danh sách ({scope.text()}{status ? ` · ${status === 'opening' ? 'Đang mở' : ORDER_STATUS[status]?.label || status}` : ''}{q ? ` · tìm "${q}"` : ''}).</span>
+          {justMade ? <span>Đơn <b>{made}</b> vừa lưu nhưng đang bị bộ lọc ẩn khỏi danh sách ({scope.text()}{status ? ` · ${status === 'opening' ? 'Đang mở' : status.startsWith('st:') ? PO_STAGE[status.slice(3)]?.label : ORDER_STATUS[status]?.label || status}` : ''}{q ? ` · tìm "${q}"` : ''}).</span>
             : <span>{hiddenN} đơn đang bị bộ lọc ẩn ({scope.text()}).</span>}
           <button type="button" className="btn sm" onClick={showAll}>Hiện tất cả đơn</button>
         </div>
@@ -479,7 +487,7 @@ function OrderDetail({ o, onClose, onEdit }) {
       {canManage && o.status !== 'cancelled' && <button className="btn primary sm" style={{ float: 'right', marginLeft: 8 }} onClick={onEdit}
         title={isOpen ? 'Sửa đơn' : 'Sửa giá, thông tin đơn đã hoàn tất / đã đóng (ghi lý do, lưu lịch sử)'}>✏️ Sửa đơn</button>}
       <p>
-        <OrderStatus status={o.status} /> {o.refNo ? <> · Số Ecount <b className="mono">{o.refNo}</b></> : null} · Ngày {fmtDate(o.date)}
+        {o.poStage ? <PoStageBadge stage={o.poStage} /> : <OrderStatus status={o.status} />} {o.refNo ? <> · Số Ecount <b className="mono">{o.refNo}</b></> : null} · Ngày {fmtDate(o.date)}
         {' · '}{meta.partyLabel}: <b>{sto ? partyText(o) : `${o.partyCode} ${o.partyName}`}</b>{o.sales ? <> · Sale: <b>{o.sales}</b></> : null}
         {headCustom.map((f) => <span key={f.key}> · {f.label}: <b>{displayValue(f, hv(f), false, unitOf(f))}</b></span>)}
         {Number(o.tolerancePct) ? ` · Dung sai ${o.tolerancePct}%` : ''}

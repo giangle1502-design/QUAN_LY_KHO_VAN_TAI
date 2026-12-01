@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { useCollection, useOpCompany } from '../../lib/hooks';
 import { refLabel, refValue } from '../../catalogs';
 import { EDITABLE_STATUSES, ORDER_STATUS, OPEN_STATUSES, leftKg } from '../../lib/orders';
+import { PO_STAGE, PoStageBadge } from '../../lib/poStage';
 import { fmtTime } from '../../lib/trips';
 import { DRAFT_REQUIRED, createFromDraft, draftMissing, parseCell, saveGridEdits } from '../../lib/orderGrid';
 import { addChoice, canChoose, defaultsOf, isPrivate } from '../../lib/fields';
@@ -68,7 +69,7 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
     calc('x:qtyT', 'Số lượng (tấn)', (o, l) => fmtNum(n(l.qtyKg) / 1000, 3), true);
     calc('x:done', 'Đã nhận (kg)', (o, l) => fmtNum(n(l.doneKg), 2), true);
     calc('x:left', 'Còn phải nhận (kg)', (o, l) => (OPEN_STATUSES.includes(o.status) ? fmtNum(leftKg(l), 2) : '–'), true);
-    calc('x:status', 'Trạng thái', (o) => ORDER_STATUS[o.status]?.label || o.status || '');
+    calc('x:status', 'Trạng thái', (o) => (o.poStage ? PO_STAGE[o.poStage]?.label : ORDER_STATUS[o.status]?.label || o.status || ''));
     const rank = (col) => {
       const i = MUA_ORDER.indexOf(col.key);
       if (i >= 0) return i;
@@ -434,7 +435,7 @@ const GridRow = memo(function GridRow({ row, r, shown, act, edit, rawOf, textOf,
             className={'og-cell' + (col.num ? ' num' : '') + (isAct ? ' og-act' : '') + (ed ? '' : ' og-ro') + (st ? ` og-${st.st}` : '') + (col.key === 'x:id' ? ' og-sticky1 mono' : '')
               + (d && col.f && (DRAFT_REQUIRED.includes(col.f.key) || col.f.required) && (rawOf(row, col) === '' || rawOf(row, col) == null) && !(d.oid && col.level === 'head') ? ' og-need' : '')}
             onMouseDown={(e) => { if (e.button === 0) onPick(c, e); }}>
-            {col.f?.type === 'checkbox' ? (rawOf(row, col) ? '✓' : '') : text}
+            {col.f?.type === 'checkbox' ? (rawOf(row, col) ? '✓' : '') : col.key === 'x:status' && row.o?.poStage ? <PoStageBadge stage={row.o.poStage} /> : text}
           </td>
         );
       })}
