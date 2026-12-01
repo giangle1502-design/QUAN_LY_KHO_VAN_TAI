@@ -130,6 +130,12 @@ function SearchSelect({ opts, value, onChange, disabled, className, style, title
             ))}
             {allowNew && q.trim() && !shown.some((o) => norm(o.label) === norm(q) || norm(o.value) === norm(q)) && (
               <div className="ss-opt" onMouseDown={(e) => { e.preventDefault(); setOpen(false); allowNew(q.trim()); }}>➕ Dùng giá trị mới “{q.trim()}”</div>)}
+            {allowNew && !q.trim() && (
+              <div className="ss-opt ss-new" onMouseDown={(e) => {
+                e.preventDefault();
+                const t = String(window.prompt('Thêm lựa chọn mới:', '') ?? '').trim();
+                if (t) { setOpen(false); allowNew(t); } else box.current && setTimeout(() => pop.current?.querySelector('.ss-search')?.focus(), 0);
+              }}>➕ Thêm mới…</div>)}
             {!shown.length && !allowNew && <div className="ss-empty">Không tìm thấy “{q}”</div>}
           </div>
           <div className="ss-foot">{words.length ? `${shown.length}/${opts.length} kết quả` : `${opts.length} lựa chọn`} · ↑↓ Enter để chọn, Esc để đóng</div>
