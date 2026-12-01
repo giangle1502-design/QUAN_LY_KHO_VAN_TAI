@@ -114,16 +114,18 @@ export function AppProvider({ children }) {
   const salesOnly = role === 'kinh_doanh' && userDoc?.seeAllOrders !== true;
   // Trường chỉ người được chỉ định xem
   const saleAdmin = role === 'kinh_doanh' && !salesOnly;
+  // Có bán hàng: vai trò Kinh doanh hoặc vai trò khác có tích "Cũng là Sale"
+  const isSale = role === 'kinh_doanh' || userDoc?.isSale === true;
   const seeField = useCallback((f) => canSeeField(f, { isAdmin, email, role, saleAdmin }), [isAdmin, email, role, saleAdmin]);
   const seenFieldsOf = useCallback((key, ...others) => visibleFields(fieldsOf(key), { isAdmin, email, role, saleAdmin }, ...others), [fieldsOf, isAdmin, email, role, saleAdmin]);
 
   const value = useMemo(() => ({
     user, email, role, isAdmin, isSuper, canDesign, allowed, myWarehouses, inMyWarehouses, canEdit, hasRole, myCarrier, myThreepl, myIdCard, carrierDoc, can3PL, userDoc,
     name: userDoc?.name || user?.displayName || email,
-    fieldConfig, fieldsOf, settings, salesOnly, seeField, seenFieldsOf, remotePrefs, fmtKey, whTick, bumpFormat: () => setFmtTick((t) => t + 1),
+    fieldConfig, fieldsOf, settings, salesOnly, isSale, seeField, seenFieldsOf, remotePrefs, fmtKey, whTick, bumpFormat: () => setFmtTick((t) => t + 1),
     loading: user === undefined || (!!user && userDoc === undefined && !isSuper),
     logout: () => signOut(auth),
-  }), [user, email, role, isAdmin, canDesign, allowed, myWarehouses, inMyWarehouses, canEdit, hasRole, myCarrier, myThreepl, myIdCard, carrierDoc, can3PL, userDoc, fieldConfig, fieldsOf, settings, isSuper, salesOnly, seeField, seenFieldsOf, remotePrefs, fmtKey, fmtTick, whTick]);
+  }), [user, email, role, isAdmin, canDesign, allowed, myWarehouses, inMyWarehouses, canEdit, hasRole, myCarrier, myThreepl, myIdCard, carrierDoc, can3PL, userDoc, fieldConfig, fieldsOf, settings, isSuper, salesOnly, isSale, seeField, seenFieldsOf, remotePrefs, fmtKey, fmtTick, whTick]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

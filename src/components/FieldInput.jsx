@@ -8,6 +8,7 @@ import Select from './Select';
 import { addChoice, canChoose, editChoice } from '../lib/fields';
 import { locWh } from '../lib/whGroups';
 
+import { isSaleUser } from '../lib/plasticSales';
 // Ô nhập cho 1 trường theo kiểu dữ liệu
 // unit: đơn vị tiền của trường kiểu Tiền ('đ' mặc định, 'USD' trên đơn USD)
 export default function FieldInput({ field: f, value, onChange, disabled, onPickRef, unit, autoOpen }) {
@@ -106,7 +107,7 @@ function useRefRows(refKey, role) {
   const { inMyWarehouses } = useApp();
   return useMemo(() => {
     const list = refKey === 'warehouses' ? rows.filter((r) => inMyWarehouses(r.code))
-      : role ? rows.filter((r) => r.role === role && r.active !== false) : rows;
+      : role === 'kinh_doanh' ? rows.filter(isSaleUser) : role ? rows.filter((r) => r.role === role && r.active !== false) : rows;
     return list.map((r) => ({ value: refValue(refKey, r), label: refLabel(r), row: r })).sort((a, b) => String(a.value).localeCompare(String(b.value)));
   }, [rows, refKey, inMyWarehouses, role]);
 }

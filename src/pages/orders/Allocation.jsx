@@ -20,7 +20,7 @@ import { ColumnPicker, WithAdd } from '../../components/FormTools';
 import { GiveCarrierModal, TransportCell, useAllocTransport } from './AllocTransport';
 import { orderCols } from '../../lib/colOrder';
 import Select from '../../components/Select';
-import { salesFor } from '../../lib/plasticSales';
+import { isSaleUser, salesFor } from '../../lib/plasticSales';
 
 const n = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? 0 : Number(v));
 const kg = (v) => fmtNum(n(v), 2);
@@ -802,7 +802,7 @@ function ContModal({ base, preset, pos, allocated, user, onClose }) {
 // Xem trước các đơn sẽ tạo (SO theo công ty + khách, STO theo công ty) rồi tạo
 function CreateOrders({ rows, cats, user, onClose }) {
   const { salesOnly, email } = useApp();
-  const users = useCollection(salesOnly ? '' : 'users').rows.filter((u) => u.role === 'kinh_doanh' && u.active !== false);
+  const users = useCollection(salesOnly ? '' : 'users').rows.filter(isSaleUser);
   const [mode, setMode] = usePref('alloc-order-mode', 'cont');
   const itemType = useMemo(() => new Map((cats.items || []).map((i) => [i.code, i.plasticType || ''])), [cats.items]);
   const groups = useMemo(() => groupForOrders(rows, mode, (c) => itemType.get(c)), [rows, mode, itemType]);

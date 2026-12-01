@@ -7,6 +7,9 @@ export const PLASTIC_TYPES = [
 ];
 const low = (v) => String(v || '').trim().toLowerCase();
 
+// Người dùng có tên trong danh sách Sale phụ trách: vai trò Kinh doanh, hoặc vai trò khác (vd. Quản trị) có tích "Cũng là Sale"
+export const isSaleUser = (u) => !!u && u.active !== false && (u.role === 'kinh_doanh' || u.isSale === true);
+
 // Email sale phụ trách loại hàng t của khách c
 export const salesFor = (c, t) => low(c?.[PLASTIC_TYPES.find((p) => p.type === t)?.key]);
 // Mọi sale được gán của khách

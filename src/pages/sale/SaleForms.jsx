@@ -3,7 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { useCollection } from '../../lib/hooks';
 import { applyComputed, cleanValue, defaultsOf } from '../../lib/fields';
 import { mergePartners, savePartner } from '../../lib/partners';
-import { PLASTIC_TYPES } from '../../lib/plasticSales';
+import { PLASTIC_TYPES, isSaleUser } from '../../lib/plasticSales';
 import { sysNotify } from '../../lib/chat';
 import { badTaxCode, convertWrites, findDuplicates, linkProspect, missingInfo, saveActivity, saveProspect } from '../../lib/sale';
 import FieldInput from '../../components/FieldInput';
@@ -42,7 +42,7 @@ function FormFields({ ff, formKey, title }) {
 export function useSales() {
   const { rows } = useCollection('users');
   return useMemo(() => {
-    const list = rows.filter((u) => u.role === 'kinh_doanh' && u.active !== false).map((u) => ({ email: u._id, name: u.name || u._id }));
+    const list = rows.filter(isSaleUser).map((u) => ({ email: u._id, name: u.name || u._id }));
     const names = new Map(rows.map((u) => [u._id, u.name || u._id]));
     return { list, nameOf: (e) => (e ? names.get(String(e).toLowerCase()) || e : '') };
   }, [rows]);

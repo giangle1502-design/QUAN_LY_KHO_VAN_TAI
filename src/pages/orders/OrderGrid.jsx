@@ -43,7 +43,7 @@ const keyOf = (oid, no, k) => `${oid}|${no ?? 'h'}|${k}`;
 const same = (a, b) => String(a ?? '') === String(b ?? '');
 
 export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, lineSeen, fxLists, canManage, onOpen, onEdit }) {
-  const { email, name, salesOnly, role, isAdmin, canDesign } = useApp();
+  const { email, name, salesOnly, role, isAdmin, canDesign, isSale } = useApp();
   const user = useMemo(() => ({ email, name }), [email, name]);
   const [defaultCo] = useOpCompany();
   const suppliers = useCollection('suppliers').rows;
@@ -216,7 +216,7 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
     const did = Math.random().toString(36).slice(2, 9);
     if (o) return { did, oid: o.id, order: o, head: {}, line: { ...defaultsOf(lineFields), dueDate: '', warehouse: '' }, st: 'draft' };
     const d = defaultsOf(headFields);
-    return { did, oid: '', head: { currency: 'VNĐ', orderKind: 'PON', ...d, company: d.company || defaultCo, date: d.date || today(), sales: d.sales || (role === 'kinh_doanh' ? email : '') },
+    return { did, oid: '', head: { currency: 'VNĐ', orderKind: 'PON', ...d, company: d.company || defaultCo, date: d.date || today(), sales: d.sales || (isSale ? email : '') },
       line: { ...defaultsOf(lineFields) }, st: 'draft' };
   }, [headFields, lineFields, defaultCo, role, email]);
   const chain = useRef(Promise.resolve());

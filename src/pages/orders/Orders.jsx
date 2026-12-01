@@ -33,7 +33,7 @@ import { dragHeadProps, orderCols } from '../../lib/colOrder';
 import Select from '../../components/Select';
 import DynamicFilterPanel, { AdvButton, activeConds, applyFilter, EMPTY_FILTER } from '../../components/DynamicFilterPanel';
 import { SortButton, ViewPresets, useTableTools } from '../../components/TableTools';
-import { salesFor, typesOf } from '../../lib/plasticSales';
+import { isSaleUser, salesFor, typesOf } from '../../lib/plasticSales';
 
 // Đơn vị chính là kg; tấn chỉ là quy đổi (dòng phụ)
 const t = (kg) => fmtNum(Number(kg) || 0, 2);
@@ -313,7 +313,7 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
 
   // Đơn cũ chưa có Sale phụ trách: gán = người lập đơn nếu người đó là kinh doanh
   const users = useCollection(isAdmin && !sto ? 'users' : '').rows;
-  const noSales = rawRows.filter((o) => !o.sales && users.some((u) => u.email === o.createdBy && u.role === 'kinh_doanh'));
+  const noSales = rawRows.filter((o) => !o.sales && users.some((u) => u.email === o.createdBy && isSaleUser(u)));
   const fillSales = async () => {
     if (!window.confirm(`Gán Sale phụ trách = người lập đơn cho ${noSales.length} đơn chưa có sale?`)) return;
     const at = new Date().toISOString();

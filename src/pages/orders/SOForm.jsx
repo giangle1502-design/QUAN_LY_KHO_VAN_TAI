@@ -20,7 +20,7 @@ import { vnDate } from '../../lib/trips';
 import { fmtNum } from '../../lib/utils';
 import Select from '../../components/Select';
 import { ScanPanel } from '../../components/ScanSlip';
-import { itemAllowed, saleSeesCustomer, saleTypes, salesFor, typesOf } from '../../lib/plasticSales';
+import { isSaleUser, itemAllowed, saleSeesCustomer, saleTypes, salesFor, typesOf } from '../../lib/plasticSales';
 
 // Đơn bán (SO) / đơn mua (PO) gồm 2 phần:
 //  - Phần chung cho cả đơn: ngày tạo đơn, công ty xuất, khách hàng (+ trường tự thêm, có thể liên kết theo khách hàng / công ty)
@@ -67,7 +67,7 @@ function orderChanges(order, head, lines, headFields, lineFields) {
 export default function SOForm({ type = 'SO', order, onClose, draft }) {
   const cfg = CFG[type];
   const sto = type === 'STO';
-  const { email, name, fieldsOf, isAdmin, hasRole, role, salesOnly } = useApp();
+  const { email, name, fieldsOf, isAdmin, hasRole, role, salesOnly, isSale } = useApp();
   // Chỉ các trường người dùng được xem (trường riêng tư, công thức dùng trường riêng tư bị ẩn).
   // Trường "sale phụ trách xem được" (vd. Giá bán): sale chỉ nhập / xem trong đơn của mình
   const me = { isAdmin, email, role, saleAdmin: role === 'kinh_doanh' && !salesOnly, ownSale: order ? order.sales === email : role === 'kinh_doanh' };
@@ -75,7 +75,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
   // SO: kho xuất không bắt buộc, không mặc định, không tự lấy theo liên kết (đến ngày giao mới biết hàng ở kho nào → chọn ở phiếu xuất)
   const lineFields = visibleFields(fieldsOf(cfg.line), me, fieldsOf(cfg.head)).filter((f) => !f.hidden)
     .map((f) => (type === 'SO' && f.key === 'warehouse' ? { ...f, required: false, default: undefined, link: undefined } : f));
-  const salesUsers = useCollection(sto || salesOnly ? '' : 'users').rows.filter((u) => u.role === 'kinh_doanh' && u.active !== false);
+  const salesUsers = useCollection(sto || salesOnly ? '' : 'users').rows.filter(isSaleUser);
   // Liên kết được với mọi trường chọn danh mục trên form (có sẵn hoặc tự thêm); dòng hàng còn liên kết được với phần chung (h:…)
   const HEAD_VIAS = headFields.filter((f) => f.type === 'ref' && f.ref).map((f) => ({ key: f.key, label: f.label, ref: f.ref }));
   const LINE_VIAS = [...lineFields.filter((f) => f.type === 'ref' && f.ref).map((f) => ({ key: f.key, label: f.label, ref: f.ref })),
@@ -111,7 +111,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
     // Đơn cũ chưa có đơn vị tiền tệ = VNĐ
     if (order) return { ...order, tolerancePct: order.tolerancePct || '', ...(sto ? {} : { currency: order.currency || 'VNĐ', fxRate: order.fxRate ?? '' }) };
     const d = defaultsOf(headFields);
-    const base = { partyCode: '', partyName: '', tolerancePct: '', note: '', ...d, company: d.company || defaultCo, date: d.date || vnDate(), sales: d.sales || (role === 'kinh_doanh' ? email : '') };
+    const base = { partyCode: '', partyName: '', tolerancePct: '', note: '', ...d, company: d.company || defaultCo, date: d.date || vnDate(), sales: d.sales || (isSale ? email : '') };
     if (!draft) return base;
     // Đơn từ ảnh: chỉ ghi đè những ô đọc được
     const dh = Object.fromEntries(Object.entries(draft.head).filter(([, v]) => v !== '' && v != null));
