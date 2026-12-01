@@ -408,10 +408,11 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
   const [xOrder, setXOrder] = usePref('alloc-extra-order', []);
   const extras = orderCols(EXTRA_COLS, xOrder).filter((c) => !xHidden.includes(c.key));
   const [q, setQ] = useState('');
-  const [filter, setFilter] = useState('draft');
-  const [dest, setDest] = useState('');
-  const [itemF, setItemF] = useState('');
-  const [whF, setWhF] = useState('');
+  // Bộ lọc (tình trạng, điểm giao, mã hàng, kho) nhớ theo người dùng: mở lại trang không phải chọn lại
+  const [filter, setFilter] = usePref('alloc-f-status', 'draft');
+  const [dest, setDest] = usePref('alloc-f-dest', '');
+  const [itemF, setItemF] = usePref('alloc-f-item', '');
+  const [whF, setWhF] = usePref('alloc-f-wh', '');
   const [showSum, setShowSum] = usePref('alloc-show-summary', true);
   const whName = useMemo(() => new Map((cats.warehouses || []).map((w) => [w.code, w.name || ''])), [cats.warehouses]);
   const [sel, setSel] = useState(() => new Set());
@@ -548,6 +549,7 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
           <option value="">Mọi kho (nơi nhận / kho đến)</option>{whOpts.map((c) => <option key={c} value={c}>{whName.get(c) ? `${whName.get(c)} (${c})` : c}</option>)}
         </Select>
         <input type="search" style={{ flex: 1, minWidth: 260 }} placeholder="Tìm PO, BCT, mã / tên hàng, số cont, khách, tên kho, số đơn…" value={q} onChange={(e) => setQ(e.target.value)} />
+        {(filter !== 'draft' || dest || itemF || whF) && <span className="small" title="Bộ lọc được nhớ cho lần mở sau">💾 Đã lưu bộ lọc <button type="button" className="btn sm ghost" onClick={() => { setFilter('draft'); setDest(''); setItemF(''); setWhF(''); }}>↺ Về mặc định</button></span>}
         <div className="actions" style={{ marginLeft: 'auto' }}>
           <button className="btn" onClick={exportExcel}>⬇ Excel</button>
           {canManage && <button className="btn cont-btn" onClick={() => setContAdd('new')} title="1 cont gồm nhiều mã hàng / nhiều dòng PO">📦 Lập cont nhiều mã hàng</button>}
