@@ -1,5 +1,5 @@
 import { notifyOrder } from '../../lib/chat';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useCollection, useCollections, useMyWarehouses, useOpCompany } from '../../lib/hooks';
 import { buysInto, buyWhText } from '../../lib/whGroups';
@@ -20,7 +20,7 @@ import { vnDate } from '../../lib/trips';
 import { fmtNum } from '../../lib/utils';
 import Select from '../../components/Select';
 import { ScanPanel } from '../../components/ScanSlip';
-import { isSaleUser, itemAllowed, saleSeesCustomer, saleTypes, salesFor, typesOf } from '../../lib/plasticSales';
+import { PLASTIC_TYPES, customerSales, isSaleUser, itemAllowed, saleSeesCustomer, saleTypes, salesFor, typesOf } from '../../lib/plasticSales';
 
 // Đơn bán (SO) / đơn mua (PO) gồm 2 phần:
 //  - Phần chung cho cả đơn: ngày tạo đơn, công ty xuất, khách hàng (+ trường tự thêm, có thể liên kết theo khách hàng / công ty)
@@ -156,10 +156,18 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
   const soTypes = isSO ? typesOf(lines.map((l) => l.item), itemMap) : [];
   // Sale phụ trách SO mới luôn theo thiết lập của khách hàng + loại hạt nhựa (không theo người lập: admin lập hộ vẫn về đúng sale).
   // Đơn đã lập giữ nguyên sale cũ khi khách chuyển sang sale khác (doanh số đã tính cho sale trước)
-  const autoSale = isSO && !order && soTypes.length === 1 ? salesFor(cust, soTypes[0]) : '';
+  // Vừa chọn khách, chưa có mã hàng: khách chỉ có 1 sale (hoặc NS và TS cùng 1 người) → hiện luôn sale đó
+  const custSales = isSO ? [...new Set(customerSales(cust))] : [];
+  const autoSale = !isSO || order ? '' : soTypes.length === 1 ? salesFor(cust, soTypes[0]) : !soTypes.length && custSales.length === 1 ? custSales[0] : '';
+  const autoNote = soTypes.length === 1 ? `theo khách hàng, hạt nhựa ${soTypes[0]}` : 'theo khách hàng';
+  const prevAuto = useRef('');
   useEffect(() => {
+    // Đổi khách / mã hàng: sale tự điền trước đó bỏ đi nếu khách mới không có sale tương ứng
     if (autoSale && h.sales !== autoSale) setH((x) => ({ ...x, sales: autoSale }));
+    else if (!autoSale && prevAuto.current && h.sales === prevAuto.current) setH((x) => ({ ...x, sales: '' }));
+    prevAuto.current = autoSale;
   }, [autoSale]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saleName = (e) => salesUsers.find((u) => u.email === e)?.name || e;
 
   const setHead = (k, v, rec) => setH((x) => {
     const p = { [k]: v };
@@ -324,14 +332,18 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
         {h.partyCode && <small className={recOf.partyCode(h.partyCode) || h.partyName ? 'small' : 'req'}>{recOf.partyCode(h.partyCode)?.name || h.partyName || `Chưa có trong danh mục ${cfg.partyLabel}: bấm + để thêm`}</small>}
       </>
     );
-    if (f.key === 'sales' && autoSale) return <div className="readonly-val" title="Theo Sale phụ trách của khách hàng (Danh mục khách hàng)">{autoSale} <small className="small">· theo khách hàng, hạt nhựa {soTypes[0]}</small></div>;
-    if (f.key === 'sales') return salesOnly ? <div className="readonly-val">{h.sales || email}</div> : (
+    if (f.key === 'sales' && autoSale) return <div className="readonly-val" title="Theo Sale phụ trách của khách hàng (Danh mục khách hàng)">{saleName(autoSale)} <small className="small">· {autoNote}</small></div>;
+    // Khách có 2 sale khác nhau (nguyên sinh / tái sinh): chờ chọn mã hàng mới biết sale nào
+    const splitNote = isSO && !order && !soTypes.length && custSales.length > 1
+      ? <small className="small">Khách có 2 sale: {PLASTIC_TYPES.filter((p) => cust?.[p.key]).map((p) => `${p.type}: ${saleName(String(cust[p.key]).toLowerCase())}`).join(' · ')}. Chọn mã hàng để tự điền đúng sale.</small> : null;
+    if (f.key === 'sales') return salesOnly ? <div className="readonly-val">{h.sales || email}{splitNote && <div>{splitNote}</div>}</div> : (
       <div>
         <Select value={h.sales || ''} onChange={(e) => setHead('sales', e.target.value)}>
           <option value="">-- Chưa giao sale --</option>
           {h.sales && !salesUsers.some((u) => u.email === h.sales) && <option value={h.sales}>{h.sales}</option>}
           {salesUsers.map((u) => <option key={u.email} value={u.email}>{u.name} ({u.email})</option>)}
         </Select>
+        {splitNote}
       </div>
     );
     return (
