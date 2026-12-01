@@ -16,7 +16,9 @@ import {
   ALLOC_STATUS, CONT_KEYS, DEST_TYPES, planNeedsLocation, addAllocations, addRows, updateRows, allocStatus, allocatedByPoLine, attachToOrder, cancelAllocation, createOrderFromGroup,
   detachFromOrder, groupForOrders, setCarrier, missingForOrder, poKey, updateAllocation,
 } from '../../lib/allocations';
-import { WithAdd } from '../../components/FormTools';
+import { ColumnPicker, WithAdd } from '../../components/FormTools';
+import { GiveCarrierModal, TransportCell, useAllocTransport } from './AllocTransport';
+import { orderCols } from '../../lib/colOrder';
 import Select from '../../components/Select';
 import { salesFor } from '../../lib/plasticSales';
 
@@ -384,8 +386,27 @@ function PlanSummary({ rows, whName, open, setOpen, onPick }) {
   );
 }
 
+// Cột thêm của kế hoạch (sheet Cost cont): người dùng tự bật / tắt, kéo đổi thứ tự trong ⚙ Cột hiển thị
+const EXTRA_COLS = [
+  { key: 'transport', label: '🚚 Vận tải (giao đơn vị vận tải)' },
+  { key: 'contType', label: 'Loại cont' },
+  { key: 'demurrageDate', label: 'Hạn lưu bãi' },
+  { key: 'detentionDate', label: 'Hạn lưu cont' },
+  { key: 'shippingLine', label: 'Hãng tàu (PO)' },
+  { key: 'bookingNo', label: 'Số Booking / Bill (PO)' },
+  { key: 'customsNo', label: 'Số tờ khai (PO)' },
+  { key: 'customsLane', label: 'Luồng tờ khai (PO)' },
+];
+const CONT_INFO = ['contType', 'demurrageDate', 'detentionDate'];
+const CONT_TYPES = ["20'DC", "40'DC", "40'HC", "45'HC", "20'RF", "40'RF"];
+
 function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canManage, user }) {
-  const { isSuper } = useApp();
+  const { isSuper, isAdmin } = useApp();
+  const tr = useAllocTransport(allocs, orderMap);
+  const [give, setGive] = useState(null); // dòng chờ giao vận tải → hộp Giao đơn vị vận tải
+  const [xHidden, setXHidden] = usePref('alloc-extra-hidden', ['shippingLine', 'bookingNo', 'customsNo', 'customsLane', 'detentionDate']);
+  const [xOrder, setXOrder] = usePref('alloc-extra-order', []);
+  const extras = orderCols(EXTRA_COLS, xOrder).filter((c) => !xHidden.includes(c.key));
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('draft');
   const [dest, setDest] = useState('');
@@ -427,6 +448,8 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
   const saveGroup = async (g, patch) => {
     setErr('');
     try {
+      // Loại cont, hạn lưu bãi / lưu cont: sửa được cả khi đã tạo đơn (không đụng tới đơn)
+      if (Object.keys(patch).every((k) => CONT_INFO.includes(k))) { await updateRows(g.rows.filter((a) => a.st !== 'cancelled'), patch, user); return; }
       const linked = g.rows.filter((a) => a.orderId && a.st !== 'cancelled');
       if ('carrier' in patch && linked.length) await setCarrier(linked, patch.carrier, user);
       const drafts = g.rows.filter((a) => ['draft', 'kept'].includes(a.st));
@@ -461,12 +484,44 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
     if (!window.confirm('Xóa hẳn dòng kế hoạch đã hủy?')) return;
     try { await deleteOrRequest({ coll: 'allocations', id: a._id, label: `Phân bổ ${a.poId} ${a.item} ${kg(a.qtyKg)} kg`, data: a }, user, isSuper); } catch (e) { setErr(e.message); }
   };
+  // Dòng đang hiển thị còn chờ giao vận tải (đã tạo đơn, đã chọn nhà vận chuyển, chưa có chuyến)
+  const pendingShown = rows.map((a) => tr.pending.get(a._id)).filter(Boolean);
+  const poOf = (a) => orderMap.get(a.poId) || {};
+  const soon = (d) => d && d <= new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  // Ô của các cột thêm: 1 dòng kế hoạch (a) hoặc dòng tiêu đề cont (g)
+  const extraCells = (a, g) => extras.map((c) => {
+    const list = g ? g.rows : [a];
+    const v = (k) => { const vals = [...new Set(list.map((x) => x[k] || ''))]; return vals.length === 1 ? vals[0] : ''; };
+    const editInfo = canManage && list.some((x) => x.st !== 'cancelled');
+    const saveInfo = (patch) => (g ? saveGroup(g, patch) : save(a, patch));
+    if (c.key === 'transport') {
+      if (!g) return <td key={c.key}><TransportCell a={a} tr={tr} canGive={isAdmin} hideBtn={!!a.contNo && sameContSub(a)} onGive={() => setGive([tr.pending.get(a._id)])} /></td>;
+      const p = g.rows.map((x) => tr.pending.get(x._id)).filter(Boolean);
+      const ts = [...new Set(g.rows.flatMap((x) => (tr.trips.get(x._id) || []).map((t) => t.id)))];
+      return <td key={c.key}>{ts.length > 0 && <div className="small">🚚 {ts.join(', ')}</div>}{p.length > 0 && <button type="button" className="btn sm primary" disabled={!isAdmin} title={isAdmin ? 'Giao cả cont cho nhà vận chuyển (1 xe)' : 'Chỉ quản trị giao vận tải'} onClick={() => setGive(p)}>🚚 Giao cả cont</button>}</td>;
+    }
+    if (CONT_INFO.includes(c.key)) {
+      if (!g && a.contNo && sameContSub(a)) return <td key={c.key} className="small">{a[c.key] ? (c.key === 'contType' ? a[c.key] : fmtDate(a[c.key])) : ''}</td>;
+      const cur = v(c.key);
+      if (!editInfo) return <td key={c.key}>{c.key === 'contType' ? cur : fmtDate(cur)}</td>;
+      if (c.key === 'contType') return <td key={c.key}><input list="dl-cont-types" style={{ width: 80 }} defaultValue={cur} key={'t' + cur} placeholder="40'HC" onBlur={(e) => { const x = e.target.value.trim().toUpperCase(); if (x !== cur) saveInfo({ contType: x }); }} /></td>;
+      return <td key={c.key}><input type="date" style={{ width: 140, ...(soon(cur) ? { borderColor: 'var(--red)', color: 'var(--red)' } : {}) }} defaultValue={cur} key={c.key + cur}
+        title={soon(cur) ? 'Sắp / đã quá hạn' : ''} onBlur={(e) => { if (e.target.value !== cur) saveInfo({ [c.key]: e.target.value }); }} /></td>;
+    }
+    const vals = [...new Set(list.map((x) => poOf(x)[c.key] || '').filter(Boolean))];
+    return <td key={c.key} className="small">{vals.join(', ')}</td>;
+  });
+  // Mã hàng nằm trong cont nhiều mã: thông tin cont sửa ở dòng tiêu đề cont
+  const contSize = useMemo(() => { const m = new Map(); rows.forEach((a) => { if (a.contNo) { const k = `${a.company}|${a.contNo}`; m.set(k, (m.get(k) || 0) + 1); } }); return m; }, [rows]);
+  const sameContSub = (a) => (contSize.get(`${a.company}|${a.contNo}`) || 0) > 1;
   const exportExcel = () => exportSheets(`Ke_hoach_phan_bo_${today()}`, {
     'Kế hoạch phân bổ': (rows.length ? rows : [{}]).map((a) => ({
       'Ngày giao dự kiến': a.date || '', 'Số PO': a.poId || '', 'BCT / Số Ecount': a.bct || '', 'Công ty': a.company || '', 'Nhà cung cấp': a.supplierName || a.supplier || '',
       'Mã hàng': a.item || '', 'Tên hàng': a.itemName || '', 'Số lượng (kg)': n(a.qtyKg), 'Số cont': a.contNo || '', 'Nơi nhận': a.fromWarehouse || '', 'Tên nơi nhận': whName.get(a.fromWarehouse) || '', 'Vị trí nhận': a.fromLocation || '',
       'Điểm giao': DEST_TYPES[a.destType] || '', 'Khách hàng': a.partyName || a.partyCode || '', 'Mã giao': a.shipCode || '', 'Kho đến': a.toWarehouse || '', 'Tên kho đến': whName.get(a.toWarehouse) || '', 'Vị trí kho đến': a.toLocation || '',
-      'Nhà vận chuyển': a.carrier || '', 'Số đơn': a.orderId || '', 'Trạng thái': ALLOC_STATUS[a.st]?.label || '', 'Ghi chú': a.note || '',
+      'Loại cont': a.contType || '', 'Hạn lưu bãi': a.demurrageDate || '', 'Hạn lưu cont': a.detentionDate || '',
+      'Hãng tàu': poOf(a).shippingLine || '', 'Số Booking / Bill': poOf(a).bookingNo || '', 'Số tờ khai': poOf(a).customsNo || '', 'Luồng tờ khai': poOf(a).customsLane || '',
+      'Nhà vận chuyển': a.carrier || '', 'Shipment': (tr.trips.get(a._id) || []).map((t) => t.id).join(', '), 'Số đơn': a.orderId || '', 'Trạng thái': ALLOC_STATUS[a.st]?.label || '', 'Ghi chú': a.note || '',
     })),
   });
   const whs = (cats.warehouses || []).filter((w) => w.active !== false);
@@ -497,11 +552,16 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
           <button className="btn" onClick={exportExcel}>⬇ Excel</button>
           {canManage && <button className="btn cont-btn" onClick={() => setContAdd('new')} title="1 cont gồm nhiều mã hàng / nhiều dòng PO">📦 Lập cont nhiều mã hàng</button>}
           {canManage && <button className="btn primary" disabled={!picked.length} onClick={() => setCreating(true)}>Tạo đơn từ {picked.length} dòng đã chọn</button>}
+          {canManage && <button className="btn primary" disabled={!isAdmin || !pendingShown.length} onClick={() => setGive(pendingShown)}
+            title={!isAdmin ? 'Chỉ quản trị giao vận tải' : pendingShown.length ? 'Giao các dòng đã chọn nhà vận chuyển (đã tạo đơn) cho đơn vị vận tải' : 'Chưa có dòng nào đã tạo đơn + chọn nhà vận chuyển mà chưa giao'}>
+            🚚 Giao đơn vị vận tải{pendingShown.length ? ` (${pendingShown.length})` : ''}</button>}
+          <ColumnPicker cols={EXTRA_COLS} hidden={xHidden} setHidden={setXHidden} order={xOrder} setOrder={setXOrder} />
         </div>
       </div>
       {msg && <div className="ok-box" style={{ marginBottom: 10 }}>{msg}</div>}
       <ErrorBox error={err} />
       <PlanSummary rows={rows} whName={whName} open={showSum} setOpen={setShowSum} onPick={(item, wh) => { setItemF(item); setWhF(wh); }} />
+      <datalist id="dl-cont-types">{CONT_TYPES.map((x) => <option key={x} value={x} />)}</datalist>
       <datalist id="dl-alloc-soldto">{(cats.soldto || []).filter((c) => c.active !== false).map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</datalist>
       <div className="table-wrap">
         {!rows.length ? <Empty text={filter === 'draft' ? 'Chưa có dòng kế hoạch nháp. Vào tab "Hàng mua chưa phân bổ" để chia dòng PO, hoặc bấm "＋ Cont nhiều mã hàng".' : 'Không có dòng nào.'} /> : (
@@ -509,7 +569,7 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
             <thead><tr>
               <th>{canManage && ready.length > 0 && <input type="checkbox" checked={allOn} title="Chọn mọi dòng đủ thông tin" onChange={() => setSel(allOn ? new Set() : new Set(ready.map((a) => a._id)))} />}</th>
               <th>Số cont</th><th>Ngày giao</th><th>Nơi nhận / vị trí</th><th>Điểm giao</th><th>Khách hàng / Kho đến</th><th>Mã giao</th><th>Nhà vận chuyển</th>
-              <th>PO / BCT</th><th>Công ty</th><th>Mã hàng</th><th className="num">Số lượng (kg)</th><th>Ghi chú</th><th>Trạng thái</th><th></th>
+              <th>PO / BCT</th><th>Công ty</th><th>Mã hàng</th><th className="num">Số lượng (kg)</th><th>Ghi chú</th><th>Trạng thái</th>{extras.map((c) => <th key={c.key}>{c.label}</th>)}<th></th>
             </tr></thead>
             <tbody>{groups.map((g) => {
               const rowProps = (a, sub) => ({
@@ -517,6 +577,7 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
                 checked: sel.has(a._id), onCheck: () => toggle(a._id), save: (p) => save(a, p), setQty: (v) => setQty(a, v),
                 onCancel: () => cancel(a), onRemove: () => remove(a), onAttach: () => setAttach(a),
                 onDetach: () => detachFromOrder(a, user).catch((e) => setErr(e.message)),
+                extra: extraCells(a),
               });
               if (g.rows.length === 1) return <AllocRow {...rowProps(g.rows[0], false)} />;
               const okRows = g.rows.filter((a) => !missingForOrder(a));
@@ -524,7 +585,7 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
               return [
                 <ContRow key={g.key} g={g} canManage={canManage} cats={cats} whs={whs}
                   checked={on} onCheck={() => setSel((s0) => { const x = new Set(s0); okRows.forEach((a) => (on ? x.delete(a._id) : x.add(a._id))); return x; })}
-                  save={(p) => saveGroup(g, p)} onAdd={() => setContAdd(g)} />,
+                  save={(p) => saveGroup(g, p)} onAdd={() => setContAdd(g)} extra={extraCells(null, g)} />,
                 ...g.rows.map((a) => <AllocRow {...rowProps(a, true)} />),
               ];
             })}</tbody>
@@ -533,6 +594,7 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
       </div>
       {creating && <CreateOrders rows={picked} cats={cats} user={user} onClose={(m) => { setCreating(false); if (m) { setMsg(m); setSel(new Set()); } }} />}
       {attach && <AttachModal a={attach} orders={orders} allocs={allocs} user={user} onClose={() => setAttach(null)} />}
+      {give && <GiveCarrierModal rows={give} allocs={allocs} cats={cats} user={user} onClose={(m) => { setGive(null); if (m) setMsg(m); }} />}
       {contAdd && <ContModal base={contAdd === 'new' ? null : contAdd} pos={pos} allocated={allocated} user={user} onClose={() => setContAdd(null)} />}
     </div>
   );
@@ -621,7 +683,7 @@ function LocCell({ wh, value, edit, locs, onChange, mixed }) {
 }
 
 // Dòng tiêu đề của 1 cont nhiều mã hàng: sửa điểm giao một lần cho cả cont
-function ContRow({ g, canManage, cats, whs, checked, onCheck, save, onAdd }) {
+function ContRow({ g, canManage, cats, whs, checked, onCheck, save, onAdd, extra }) {
   const v = contView(g.rows);
   const drafts = g.rows.filter((a) => ['draft', 'kept'].includes(a.st));
   const edit = canManage && drafts.length === g.rows.length;
@@ -638,13 +700,14 @@ function ContRow({ g, canManage, cats, whs, checked, onCheck, save, onAdd }) {
       <td className="num"><b>{kg(total)}</b><div className="small">{tn(total)}</div></td>
       <td className="small">{edit ? 'Sửa ở dòng này áp cho mọi mã trong cont' : ''}</td>
       <td>{sts.map((k) => <span key={k} className={'badge ' + (ALLOC_STATUS[k]?.tone || '')} style={{ marginRight: 4 }}>{ALLOC_STATUS[k]?.label}</span>)}</td>
+      {extra}
       <td className="nowrap">{canManage && drafts.length > 0 && <button className="btn sm" title="Thêm mã hàng (dòng PO khác) vào cont này" onClick={onAdd}>＋ Mã</button>}</td>
     </tr>
   );
 }
 
 // 1 dòng kế hoạch (1 mã hàng của 1 dòng PO). sub = mã hàng nằm trong cont nhiều mã (điểm giao sửa ở dòng cont)
-function AllocRow({ a, sub, edit, canManage, cats, whs, checked, onCheck, save, setQty, onCancel, onRemove, onAttach, onDetach }) {
+function AllocRow({ a, sub, edit, canManage, cats, whs, checked, onCheck, save, setQty, onCancel, onRemove, onAttach, onDetach, extra }) {
   const miss = missingForOrder(a);
   const st = ALLOC_STATUS[a.st];
   const blur = (k, conv = (v) => v.trim()) => (e) => { const v = conv(e.target.value); if (v !== (a[k] ?? '')) save({ [k]: v }); };
@@ -664,6 +727,7 @@ function AllocRow({ a, sub, edit, canManage, cats, whs, checked, onCheck, save, 
         {a.st === 'draft' && miss && <div className="small" style={{ color: 'var(--amber)' }}>{miss}</div>}
         {orderCell && <div>{orderCell}{a.attached ? <span className="small"> (gắn vào)</span> : null}</div>}
       </td>
+      {extra}
       <td className="nowrap">
         {canManage && a.st === 'draft' && a.destType !== 'warehouse' && <button className="btn sm" title="Gắn vào dòng đơn bán sale đã lập" onClick={onAttach}>Gắn SO</button>}
         {canManage && ['draft', 'kept'].includes(a.st) && <button className="btn sm ghost" title="Hủy dòng kế hoạch" onClick={onCancel}>✕</button>}

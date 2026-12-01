@@ -29,16 +29,17 @@ function collect(children, out = [], group = '') {
   return out;
 }
 
-export default function Select({ children, value, onChange, disabled, className, style, title, searchable, placeholder, ...rest }) {
+// autoOpen: mở ngay bảng chọn khi hiện ô (sửa ô trong Dạng bảng nhập)
+export default function Select({ children, value, onChange, disabled, className, style, title, searchable, placeholder, autoOpen, ...rest }) {
   const opts = useMemo(() => collect(children), [children]);
   const real = opts.filter((o) => o.value !== '').length;
-  const useSearch = searchable ?? real > SHORT;
+  const useSearch = autoOpen || (searchable ?? real > SHORT);
   if (!useSearch)
     return <select value={value} onChange={onChange} disabled={disabled} className={className} style={style} title={title} {...rest}>{children}</select>;
-  return <SearchSelect opts={opts} value={value} onChange={onChange} disabled={disabled} className={className} style={style} title={title} placeholder={placeholder} />;
+  return <SearchSelect opts={opts} value={value} onChange={onChange} disabled={disabled} className={className} style={style} title={title} placeholder={placeholder} autoOpen={autoOpen} />;
 }
 
-function SearchSelect({ opts, value, onChange, disabled, className, style, title, placeholder }) {
+function SearchSelect({ opts, value, onChange, disabled, className, style, title, placeholder, autoOpen }) {
   const cur = String(value ?? '');
   const sel = opts.find((o) => o.value === cur);
   const [open, setOpen] = useState(false);
@@ -85,6 +86,7 @@ function SearchSelect({ opts, value, onChange, disabled, className, style, title
     return () => { document.removeEventListener('mousedown', out, true); window.removeEventListener('scroll', move, true); window.removeEventListener('resize', place); };
   }, [open]);
   useEffect(() => { setHi(0); }, [q]);
+  useEffect(() => { if (autoOpen) { box.current?.focus(); show(); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     if (open) list.current?.children[hi]?.scrollIntoView({ block: 'nearest' });
   }, [hi, open]);
