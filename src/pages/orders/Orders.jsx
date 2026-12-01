@@ -13,6 +13,7 @@ import { kindOf } from '../../catalogs';
 import { STATUS_META, fmtTime, vnDate } from '../../lib/trips';
 import { exportSheets, exportTemplate, readFirstSheet, toNumber, toYmd } from '../../lib/excel';
 import { fmtDate, fmtNum, norm } from '../../lib/utils';
+import { packOf } from '../../lib/fields';
 import { Empty, ErrorBox, Modal, RowOpen } from '../../components/ui';
 import Balance from './Balance';
 import SlipList from './Slips';
@@ -608,8 +609,9 @@ const HEAD = {
   qtyKg: ['so luong (kg)', 'kg'],
   tolerancePct: ['dung sai (%)', 'dung sai'],
   note: ['ghi chu'],
+  packing: ['kien / xa', 'kien/xa', 'kien xa', 'hinh thuc giao hang', 'hinh thuc giao'],
 };
-const TEMPLATE = ['Công ty', 'Số đơn Ecount', 'Ngày đơn', 'Mã KH/NCC', 'Tên KH/NCC', 'Mã giao hàng', 'Kho', 'Hạn giao/ETA', 'Mã hàng', 'Số lượng (kg)', 'Dung sai (%)', 'Ghi chú'];
+const TEMPLATE = ['Công ty', 'Số đơn Ecount', 'Ngày đơn', 'Mã KH/NCC', 'Tên KH/NCC', 'Mã giao hàng', 'Kho', 'Hạn giao/ETA', 'Mã hàng', 'Số lượng (kg)', 'Dung sai (%)', 'Ghi chú', 'Kiện / Xá'];
 // Ghi chú hướng dẫn trên từng cột của file mẫu (song song với TEMPLATE)
 const TEMPLATE_NOTES = [
   'Kiểu: Chữ (mã công ty). BẮT BUỘC. Mã trong danh mục Công ty, VD: VAP, PLA, DAM.',
@@ -624,6 +626,7 @@ const TEMPLATE_NOTES = [
   'Kiểu: Số (kg). BẮT BUỘC, lớn hơn 0. Có thể thay cột này bằng cột "Số lượng (tấn)". Ví dụ: 25,000',
   'Kiểu: Số, phần trăm (5 = 5%). Không bắt buộc, để trống = 0. Ví dụ: 5',
   'Kiểu: Chữ. Không bắt buộc. Ghi chú của đơn.',
+  'Kiểu: Danh sách chọn: Kiện (có pallet) hoặc Xá (hàng rời). Không bắt buộc. Cột cũ "Hình thức giao hàng" cũng được nhận. Ví dụ: Kiện',
 ];
 
 function ImportOrders({ type, existing, onDone }) {
@@ -662,7 +665,7 @@ function ImportOrders({ type, existing, onDone }) {
           });
         }
         // SO: kho, mã giao, ngày giao theo từng dòng (1 đơn nhiều kho / nhiều điểm giao)
-        groups.get(refNo).lines.push({ item, itemName: itemMap.get(item).name, qtyKg: Math.round(kg * 1000) / 1000, note: '',
+        groups.get(refNo).lines.push({ item, itemName: itemMap.get(item).name, qtyKg: Math.round(kg * 1000) / 1000, note: '', packing: packOf(v(r, 'packing')),
           ...(type !== 'STO' ? { warehouse: String(v(r, 'warehouse') ?? '').trim(), shipCode: type === 'SO' ? String(v(r, 'shipCode') ?? '').trim() : '', dueDate: toYmd(v(r, 'dueDate')) || '', goodsStatus: '' } : {}) });
       });
       const have = new Set(existing.filter((o) => o.status !== 'cancelled').map((o) => o.refNo));

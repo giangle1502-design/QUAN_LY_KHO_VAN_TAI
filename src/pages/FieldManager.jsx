@@ -7,7 +7,7 @@ import { CATALOGS, FIELD_TYPES, FORM_DEFS, GROUPS, RESULT_TYPES, ROLES, catalogB
 import { checkFormula, formulaToKeys, formulaToLabels } from '../lib/formula';
 import { syncFieldPrivacy } from '../lib/orderSecrets';
 import { useCollection } from '../lib/hooks';
-import { DATE_DEFAULTS, HEIGHT_OPTS, WIDTH_OPTS, badChoices, canChoose, canDefault, clearChoices, keyFieldsOf, parseChoices } from '../lib/fields';
+import { DATE_DEFAULTS, HEIGHT_OPTS, WIDTH_OPTS, badChoices, canChoose, canDefault, clearChoices, isPackAlias, keyFieldsOf, parseChoices } from '../lib/fields';
 import { norm } from '../lib/utils';
 import { ErrorBox, Modal } from '../components/ui';
 import Select from '../components/Select';
@@ -63,6 +63,7 @@ export default function FieldManager() {
     if (!label) return;
     if (nf.type === 'ref' && !nf.ref) return setErr('Chọn danh mục để lấy dữ liệu cho trường này.');
     if (list.some((f) => norm(f.label) === norm(label))) return setErr('Đã có trường cùng tên.');
+    if (list.some((f) => f.key === 'packing') && isPackAlias({ label })) return setErr('Đã có trường Kiện / Xá (cùng nghĩa với Hình thức giao hàng): dùng trường Kiện / Xá, không thêm trường trùng.');
     const slug = norm(label).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 30) || 'truong';
     const key = `c_${slug}_${Date.now().toString(36).slice(-4)}`;
     setList((l) => [...l, { key, label, type: nf.type, ...(nf.type === 'ref' ? { ref: nf.ref } : {}), custom: true, required: false, hidden: false, optionsText: '', defText: '' }]);
