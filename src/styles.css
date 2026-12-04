@@ -1196,3 +1196,12 @@ table.out-table select.need, table.out-table .need { border-color: var(--amber);
 .og-table .cell-add { min-width: 180px; }
 .og-table .cell-add .quick-add { padding: 1px 7px; }
 .badge.grey { background: #eceff1; color: #546e7a; }
+
+/* Nhập PO từ file MUA: ô chưa khớp danh mục viền đỏ, dòng bỏ chọn mờ */
+.mua-table td.cell-bad select, .mua-table td.cell-bad input { outline: 2px solid #e05252; outline-offset: -1px; }
+.mua-table tr.muted td { opacity: .55; }
+.mua-table td { vertical-align: top; }
+.modal.mua-import { max-width: min(1700px, 98vw); width: 98vw; }
+.mua-table td, .mua-table th { padding: 3px 5px; }
+.mua-table .ss-trigger, .mua-table select { max-width: 210px; }
+.mua-table input[type=date] { width: 130px; }
