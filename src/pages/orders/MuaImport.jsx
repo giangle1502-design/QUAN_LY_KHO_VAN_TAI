@@ -16,7 +16,7 @@ import { ErrorBox, Modal } from '../../components/ui';
 // 📥 Nhập PO từ file MUA 2026.xlsm (LE, 04/12/2026)
 // Lấy các cont ở sheet COST CONT có ĐIỂM GIAO = "KHO VAP", tìm sheet MUA theo BCT → bảng xem trước sửa được:
 // Ngày tạo (mặc định hôm nay), Pháp nhân, Nhà cung cấp (MÃ NCC), USD, Đơn giá (ĐƠN GIÁ USD), Tỷ giá (TỶ GIÁ VNĐ),
-// Mã hàng, Tên hàng, Số lượng = SỐ LƯỢNG 1 CONT. Ô nào không khớp danh mục thì chọn lại (ô chọn có tìm kiếm) hoặc bấm + thêm mới.
+// Mã hàng, Tên hàng, Số lượng = SỐ LƯỢNG 1 CONT, TTHH theo cột Hàng cầm (Cầm hàng = HTC, Không = KTC). Ô nào không khớp danh mục thì chọn lại (ô chọn có tìm kiếm) hoặc bấm + thêm mới.
 // Các cont cùng BCT + pháp nhân + NCC lập chung 1 PO (Số Ecount / Số CT = BCT), mỗi cont 1 dòng.
 // ============================================================================
 
@@ -71,7 +71,7 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
           key: i, sel: !same.length, bct: x.bct, rowNo: x.rowNo, muaFound: x.muaFound,
           date: allDate, company: co, companyRead: x.company, partyCode: sp?.code || '', supplierRead: x.supplier, supplierName: x.supplierName,
           fxRate: num(x.fx), price: num(x.price), item: im.rec?.code || '', itemHow: im.how, itemRead: x.item, itemName: x.itemName,
-          qtyKg: x.qtyKg || '', contNo: x.contNo, contType: x.contType, warehouse: wh, dueDate: x.deliveryDate || x.eta || '', head: x.head,
+          qtyKg: x.qtyKg || '', goodsStatus: x.goodsStatus, pledgedRead: x.pledgedRead, contNo: x.contNo, contType: x.contType, warehouse: wh, dueDate: x.deliveryDate || x.eta || '', head: x.head,
           dup: dupCont ? `Cont đã có ở ${dupCont.id}` : same.length ? `BCT đã có ${same.map((o) => o.id).join(', ')}` : '',
         };
       });
@@ -122,7 +122,7 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
         }
         const lines = g.map((r) => ({
           item: r.item, itemName: itemName.get(r.item) || r.itemName || '', qtyKg: Math.round(Number(r.qtyKg) * 1000) / 1000,
-          dueDate: r.dueDate || '', warehouse: r.warehouse || '', goodsStatus: '', packing: '', contNo: r.contNo || '',
+          dueDate: r.dueDate || '', warehouse: r.warehouse || '', goodsStatus: r.goodsStatus || '', packing: '', contNo: r.contNo || '',
           note: r.contNo ? `Cont ${r.contNo}${r.contType ? ` (${r.contType})` : ''}` : '',
           ...(priceKey && r.price !== '' ? { [priceKey]: Number(r.price) } : {}),
         }));
@@ -144,6 +144,7 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
   const coOpts = companies.map((c) => <option key={c.code} value={c.code}>{c.code} – {c.name}</option>);
   const supOpts = suppliers.map((s) => <option key={s.code} value={s.code} data-search={s.fullName || ''}>{s.code} – {s.name}</option>);
   const itemOpts = items.map((s) => <option key={s.code} value={s.code}>{s.code} – {s.name}</option>);
+  const tthhOpts = lineSeen.find((f) => f.key === 'goodsStatus')?.options || ['KTC', 'HTC', 'DGC'];
   const whOpts = warehouses.map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>);
   const allSel = rows?.length && rows.every((r) => r.sel);
 
@@ -182,7 +183,7 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
                 <thead><tr>
                   <th><input type="checkbox" checked={!!allSel} onChange={(e) => setAll('sel', e.target.checked)} /></th>
                   <th>BCT</th><th>Ngày tạo</th><th>Pháp nhân</th><th>Nhà cung cấp</th><th>Tiền tệ</th><th className="num">Đơn giá (USD)</th><th className="num">Tỷ giá (VNĐ)</th>
-                  <th>Mã hàng</th><th>Tên hàng</th><th className="num">Số lượng (kg)</th><th>Số cont</th><th>Kho nhập</th><th>Ngày giao (ETA)</th><th>Kiểm tra</th>
+                  <th>Mã hàng</th><th>Tên hàng</th><th className="num">Số lượng (kg)</th><th>Số cont</th><th title="Theo cột Hàng cầm của COST CONT: Cầm hàng = HTC, Không = KTC">TTHH</th><th>Kho nhập</th><th>Ngày giao (ETA)</th><th>Kiểm tra</th>
                 </tr></thead>
                 <tbody>
                   {rows.map((r) => {
@@ -222,6 +223,12 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
                         <td style={{ minWidth: 180 }}>{(r.item && itemName.get(r.item)) || r.itemName}</td>
                         <td className="num"><input type="number" step="any" value={r.qtyKg} onChange={(e) => setRow(r.key, 'qtyKg', num(e.target.value))} style={{ width: 90 }} /></td>
                         <td className="mono">{r.contNo}{r.contType && <span className="small"> ({r.contType})</span>}</td>
+                        <td>
+                          <Select value={r.goodsStatus} onChange={(e) => setRow(r.key, 'goodsStatus', e.target.value)} style={{ width: 80 }}>
+                            <option value="">--</option>{tthhOpts.map((o) => <option key={o} value={o}>{o}</option>)}
+                          </Select>
+                          {r.pledgedRead && <div className="small">{r.pledgedRead}</div>}
+                        </td>
                         <td style={{ minWidth: 170 }}>
                           <WithAdd cat="warehouses" onAdded={(id) => setRow(r.key, 'warehouse', id)}>
                             <Select value={r.warehouse} onChange={(e) => setRow(r.key, 'warehouse', e.target.value)}>

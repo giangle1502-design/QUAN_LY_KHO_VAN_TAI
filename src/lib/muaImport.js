@@ -12,7 +12,7 @@ export const MUA_DEST = 'KHO VAP';
 const COST = {
   bct: ['bct', 'so bct', 'so ct'], company: ['phap nhan'], supplier: ['ncc', 'ma ncc'], item: ['ma hang'],
   qty: ['so luong 1 cont'], contType: ['loai cont'], contNo: ['so cont'], deliveryDate: ['ngay giao'], dest: ['diem giao'],
-  customsNo: ['so to khai'], customsDate: ['ngay khai'], customsLane: ['luong khai'], shippingLine: ['hang tau'], bookingNo: ['so bill'],
+  pledged: ['hang cam'], customsNo: ['so to khai'], customsDate: ['ngay khai'], customsLane: ['luong khai'], shippingLine: ['hang tau'], bookingNo: ['so bill'],
 };
 const MUA = {
   bct: ['so ct', 'bct', 'so bct'], company: ['phap nhan'], importKind: ['hinh thuc'], supplier: ['ma ncc'], supplierName: ['ten ncc'],
@@ -28,6 +28,15 @@ export const MUA_HEAD_KEYS = ['importKind', 'contractDate', 'contractNo', 'origi
   'bookingNo', 'bctNote', 'paymentDue', 'paymentTerm', 'incoterm', 'lcStatus', 'pledge', 'customsStatus', 'customsLane', 'localFee', 'localFeeInvoice', 'insuranceFee', 'insuranceInvoice'];
 const DATE_KEYS = ['contractDate', 'lcDate', 'customsDate', 'paymentDue', 'eta', 'deliveryDate'];
 const NUM_KEYS = ['localFee', 'insuranceFee'];
+
+// Cột "Hàng cầm" của COST CONT → TTHH khi nhập: Cầm hàng = HTC, Không (hoặc 0) = KTC, trống = chưa rõ
+export function goodsStatusOf(v) {
+  const k = norm(v);
+  if (!k) return '';
+  if (k === '0' || k.includes('khong')) return 'KTC';
+  if (k.includes('cam') || k === 'co' || k === 'x') return 'HTC';
+  return '';
+}
 
 // BCT: 1429 (số) = "1429"; "599.1" giữ nguyên
 export function bctKey(v) {
@@ -98,6 +107,7 @@ export function parseMuaWorkbook(wb, dest = MUA_DEST) {
       supplier: (txt(mv('supplier')) || txt(cell(ct, x, 'supplier'))).toUpperCase(), supplierName: txt(mv('supplierName')),
       item: item || txt(mv('item')).toUpperCase(), itemName: txt(mv('itemName')).replace(/\s+/g, ' '),
       qtyKg: toNumber(cell(ct, x, 'qty')) || 0, price: toNumber(mv('price')) ?? '', fx: toNumber(mv('fx')) ?? '',
+      goodsStatus: goodsStatusOf(cell(ct, x, 'pledged')), pledgedRead: txt(cell(ct, x, 'pledged')),
       contNo: txt(cell(ct, x, 'contNo')).toUpperCase(), contType: txt(cell(ct, x, 'contType')),
       deliveryDate: toYmd(cell(ct, x, 'deliveryDate')), eta: toYmd(mv('eta')), dest: txt(cell(ct, x, 'dest')), head,
     });
