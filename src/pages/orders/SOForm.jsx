@@ -2,7 +2,7 @@ import { notifyOrder } from '../../lib/chat';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useCollection, useCollections, useMyWarehouses, useOpCompany } from '../../lib/hooks';
-import { buysInto, buyWhText } from '../../lib/whGroups';
+import { buysInto, buyWhText, whsForCo } from '../../lib/whGroups';
 import { blockLocSet, inBlockLoc, refValue } from '../../catalogs';
 import { CompanyPicker } from '../../components/TripBits';
 import FieldInput from '../../components/FieldInput';
@@ -353,23 +353,25 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
     );
   };
 
+  // Thêm nhanh kho mới: gắn sẵn pháp nhân đang chọn trên đơn
+  const whPreset = h.company ? { company: h.company } : undefined;
   const lineInput = (f, l, i) => {
     const done = n(l.doneKg) > 0;
     const set = (v, rec) => setLine(i, f.key, v, rec);
     switch (f.key) {
       case 'dueDate': return <input type="date" value={l.dueDate} onChange={(e) => set(e.target.value)} />;
       case 'warehouse': return (
-        <WithAdd cat="warehouses" onAdded={(id) => set(id)}>
+        <WithAdd cat="warehouses" preset={whPreset} onAdded={(id) => set(id)}>
           <Select value={l.warehouse} onChange={(e) => set(e.target.value)}>
             <option value="">{type === 'SO' ? '-- Chọn khi xuất --' : '-- Kho nào cũng được --'}</option>
-            {warehouses.filter((w) => type !== 'PO' || buysInto(w.code) || w.code === l.warehouse).map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>)}
+            {whsForCo(warehouses, h.company, l.warehouse).filter((w) => type !== 'PO' || buysInto(w.code) || w.code === l.warehouse).map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>)}
           </Select>
         </WithAdd>
       );
       case 'fromWarehouse': case 'toWarehouse': {
-        const opts = f.key === 'fromWarehouse' ? fromOpts : warehouses.filter((w) => w.code !== l.fromWarehouse);
+        const opts = whsForCo(f.key === 'fromWarehouse' ? fromOpts : warehouses.filter((w) => w.code !== l.fromWarehouse), h.company);
         return (
-          <WithAdd cat="warehouses" onAdded={(id) => !done && set(id)}>
+          <WithAdd cat="warehouses" preset={whPreset} onAdded={(id) => !done && set(id)}>
             <Select value={l[f.key]} disabled={done} title={done ? 'Dòng đã xuất, không đổi kho được' : ''} onChange={(e) => set(e.target.value)}>
               <option value="">-- Chọn --</option>
               {l[f.key] && !opts.some((w) => w.code === l[f.key]) && <option value={l[f.key]}>{l[f.key]}</option>}

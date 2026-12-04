@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { whsForCo } from '../../lib/whGroups';
 import { Link } from 'react-router-dom';
 import { collection, doc, onSnapshot, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { db } from '../../firebase';
@@ -113,10 +114,10 @@ function RtvCreate({ po, onClose }) {
           <div className="form-grid">
             <Field label="Ngày trả hàng" required><input type="date" value={head.date} onChange={(e) => setHead((h) => ({ ...h, date: e.target.value }))} /></Field>
             <Field label="Kho xuất trả" required>
-              <WithAdd cat="warehouses" onAdded={(id) => setHead((h) => ({ ...h, warehouse: id }))}>
+              <WithAdd cat="warehouses" preset={po.company ? { company: po.company } : undefined} onAdded={(id) => setHead((h) => ({ ...h, warehouse: id }))}>
                 <Select value={head.warehouse} onChange={(e) => setHead((h) => ({ ...h, warehouse: e.target.value }))}>
                   <option value="">-- Chọn --</option>
-                  {warehouses.map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>)}
+                  {whsForCo(warehouses, po.company, head.warehouse).map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>)}
                 </Select>
               </WithAdd>
             </Field>
