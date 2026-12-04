@@ -1,4 +1,4 @@
-import { buysInto, buyWhText, companyOfWh, locWh, locsOfWh, printsLabels, whsForCo } from '../../lib/whGroups';
+import { buysInto, buyWhText, companyOfWh, locWh, locsOfWh, printsLabels, siblingsOf, whsForCo } from '../../lib/whGroups';
 import { MV_FORM, blockLocSet, inBlockLoc, kindOf, withBlock } from '../../catalogs';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { RETURN_CONDITIONS } from '../../lib/orders';
@@ -30,7 +30,7 @@ import { QuickAdd, WithAdd } from '../../components/FormTools';
 import { ItemCode, ItemStockModal } from '../../components/ItemStock';
 import PalletChoice from '../../components/PalletChoice';
 import { cleanPallets, packingMode, palletError, palletManaged } from '../../lib/pallets';
-import { OVER_CAP_CONFIRM, OVER_CAP_MSG, capacityCheck, hasCapacity, splitByCapacity, withStockOccupancy } from '../../lib/capacity';
+import { OVER_CAP_CONFIRM, OVER_CAP_MSG, capacityCheck, hasCapacity, splitByCapacity, withStockOccupancy, DIFF_ITEM_MSG, otherItemsAt } from '../../lib/capacity';
 import Select from '../../components/Select';
 import LotListImport from '../../components/LotListImport';
 import { LOT_REQ_HINT, lotPickOrder, lotRequired } from '../../lib/lots';
@@ -116,7 +116,10 @@ function Form({ type }) {
   const { rows: trips } = useTrips([ST.PROCESSING], whCode);
   const itemMap = useMemo(() => new Map(items.map((i) => [i.code, i])), [items]);
   // Số pallet đang chứa: lấy theo tồn thực tế nếu cao hơn số ghi trên vị trí (phiếu cũ chỉ ghi kg)
-  const locations = useMemo(() => withStockOccupancy(whLocations, stockAll, itemMap), [whLocations, stockAll, itemMap]);
+  // Kho thuộc kho chung (VD Đức Hòa = VAPD + PLAD): vị trí dùng chung nên tính cả tồn các kho pháp nhân cùng nhóm
+  const sib = useStockMulti(type === 'out' || !whCode ? [] : siblingsOf(whCode));
+  const occStock = sib.rows.length || !stockAll.length ? sib.rows : stockAll;
+  const locations = useMemo(() => withStockOccupancy(whLocations, occStock, itemMap), [whLocations, occStock, itemMap]);
   const statusMap = useMemo(() => new Map(statuses.map((s) => [s.code, s])), [statuses]);
 
   // Phiếu xuất theo SO hoặc STO (kho đi), phiếu nhập theo PO hoặc STO (kho đến, hàng đang đi đường)
@@ -1744,19 +1747,29 @@ function OrderBox({ order, lines, type, stockById, onRefill, wh, pend, onStock }
   );
 }
 
-function LocationSelect({ value, onChange, locations, exclude, wh }) {
+// Ô chọn vị trí: mỗi vị trí hiện chỗ trống + mã hàng đang chứa (để dồn vị trí khi kho đầy), gõ mã hàng để tìm vị trí đang chứa mã đó.
+// item: mã hàng của dòng → chọn vị trí đang chứa mã khác thì hỏi lại; Cancel = bỏ chọn
+export function LocationSelect({ value, onChange, locations, exclude, wh, item }) {
   // Thêm nhanh vị trí: ghi vào Kho chung của kho (vị trí dùng chung cho các pháp nhân), kho riêng thì ghi vào chính kho
   const whCode = (wh && locWh(wh)) || locations[0]?.warehouse || '';
+  const choose = (v) => {
+    const other = otherItemsAt(locations.find((x) => x.code === v), item);
+    if (other && !window.confirm(`${DIFF_ITEM_MSG}?\n\nVị trí ${v} đang chứa: ${other.join(', ')}\nMã hàng nhập: ${item}`)) return onChange('');
+    onChange(v);
+  };
   return (
     <WithAdd cat="locations" preset={whCode ? { warehouse: whCode } : undefined} onAdded={(id, r) => onChange(r?.code || String(id).split('__').pop())}>
-    <Select value={value} onChange={(e) => onChange(e.target.value)}>
+    <Select value={value} onChange={(e) => choose(e.target.value)} searchable={locations.length > 0}>
       <option value="">-- Vị trí --</option>
       {locations.filter((x) => x.code !== exclude).sort((a, b) => a.code.localeCompare(b.code)).map((x) => {
         const free = Math.max(0, num(x.capacity) - num(x.currentPallets));
         // Có hàng nhưng chưa quy đổi được pallet (mã hàng thiếu quy cách): không báo "trống" mà ghi số kg đang có
         const occ = num(x.currentPallets) > 0.001 || !(num(x.stockKg) > 0.001) ? '' : ` · đang có ${fmtNum(x.stockKg)} kg`;
         const room = num(x.capacity) ? `${num(x.currentPallets) > 0.001 || occ ? 'còn' : 'trống'} ${fmtNum(free, 1)}/${fmtNum(x.capacity)} pallet` : num(x.currentPallets) > 0.001 || occ ? 'có hàng' : 'trống';
-        return <option key={x.code} value={x.code} disabled={x.locked}>{x.blockStock ? '🚫 ' : ''}{x.code} · {room}{occ}{x.locked ? ' (khóa)' : ''}{x.blockStock ? ' · khu hàng block' : ''}</option>;
+        const its = x.items || [];
+        const itTxt = its.length ? ` · Mã: ${its.slice(0, 4).join(', ')}${its.length > 4 ? ` +${its.length - 4}` : ''}` : '';
+        const same = item && its.includes(item) ? ' ✔' : '';
+        return <option key={x.code} value={x.code} disabled={x.locked} data-search={its.join(' ')}>{x.blockStock ? '🚫 ' : ''}{x.code} · {room}{occ}{itTxt}{same}{x.locked ? ' (khóa)' : ''}{x.blockStock ? ' · khu hàng block' : ''}</option>;
       })}
     </Select>
     </WithAdd>
@@ -1810,7 +1823,8 @@ export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap
         <Field label="NSX"><input type="date" value={l.mfgDate} onChange={(e) => set({ mfgDate: e.target.value })} /></Field>
         <Field label="HSD"><input type="date" value={l.expDate} onChange={(e) => set({ expDate: e.target.value })} /></Field>
       </>}
-      <Field label="Vị trí" required><LocationSelect value={l.location} onChange={(v) => set({ location: v })} locations={locations} wh={wh} />
+      <Field label="Vị trí" required><LocationSelect value={l.location} onChange={(v) => set({ location: v })} locations={locations} wh={wh} item={l.item} />
+        {(() => { const o = otherItemsAt(locations.find((x) => x.code === l.location), l.item); return o && <small className="small" style={{ color: 'var(--amber)' }}>⚠ Vị trí {l.location} đang chứa mã khác: {o.join(', ')}</small>; })()}
         {/* Phiếu nhập ghi tồn ngay khi lưu: kho chưa chọn / kho chưa khai báo vị trí thì nói rõ cách làm */}
         {wh === '' && <small className="small" style={{ color: 'var(--amber)' }}>Chọn kho nhập ở ô Kho phía trên trước</small>}
         {wh && !locations.length && <small className="small" style={{ color: 'var(--amber)' }}>Kho {wh}{locWh(wh) !== wh ? ` (kho chung ${locWh(wh)})` : ''} chưa có vị trí nào: bấm + để thêm</small>}
@@ -1997,7 +2011,7 @@ function StockLine({ type, slipCo, l, set, onPickOut, rows, byId, blocked, relea
           <Select value={l.sign} onChange={(e) => set({ sign: e.target.value })}><option value="+">Tăng (+)</option><option value="-">Giảm (−)</option></Select>
         </Field>
       )}
-      {type === 'move' && <Field label="Đến vị trí" required><LocationSelect value={l.toLocation} onChange={(v) => set({ toLocation: v })} locations={locations} exclude={r?.location} /></Field>}
+      {type === 'move' && <Field label="Đến vị trí" required><LocationSelect value={l.toLocation} onChange={(v) => set({ toLocation: v })} locations={locations} exclude={r?.location} item={r?.item} /></Field>}
       {type === 'status' && (
         <>
           <Field label="Tình trạng mới" required>

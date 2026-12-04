@@ -1,11 +1,11 @@
-import { locsOfWh, printsLabels } from '../../lib/whGroups';
+import { locsOfWh, printsLabels, siblingsOf } from '../../lib/whGroups';
 import { withBlock } from '../../catalogs';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { collection, doc, getDoc, getDocs, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useApp } from '../../context/AppContext';
-import { useCollection, useStock } from '../../lib/hooks';
+import { useCollection, useStock, useStockMulti } from '../../lib/hooks';
 import { IN_SOURCES } from '../../lib/orders';
 import { confirmIn, estPallets } from '../../lib/stock';
 import { fmtDate, fmtNum } from '../../lib/utils';
@@ -102,7 +102,10 @@ function ReceiveForm({ id }) {
   const itemMap = useMemo(() => new Map(items.map((i) => [i.code, i])), [items]);
   const allLocations = useCollection('locations').rows;
   // Tồn của kho phiếu: tính số pallet đang chứa thực tế của vị trí
-  const { rows: whStock } = useStock(mv?.warehouse || '__none__');
+  const { rows: ownStock } = useStock(mv?.warehouse || '__none__');
+  // Vị trí dùng chung trong kho chung: mã hàng / chỗ trống tính theo tồn của mọi kho pháp nhân cùng nhóm
+  const { rows: sibStock } = useStockMulti(mv?.warehouse ? siblingsOf(mv.warehouse) : []);
+  const whStock = sibStock.length ? sibStock : ownStock;
   const statusRows = useCollection('goodsStatus').rows;
   const statuses = useMemo(() => withBlock(statusRows), [statusRows]);
   const pledgees = useCollection('pledgees').rows;
