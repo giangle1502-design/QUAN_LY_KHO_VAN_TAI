@@ -104,3 +104,19 @@ export const whFullName = (code) => {
 };
 // Danh sách mã kho "K1, K2" → tên đầy đủ
 export const whFullNames = (codes) => String(codes || '').split(/\s*,\s*/).filter(Boolean).map(whFullName).join(', ');
+
+// Kho theo pháp nhân: chọn công ty VAP thì ô chọn kho chỉ hiện kho có ô "Pháp nhân" = VAP (tương tự PLA, DAM…),
+// cộng kho chưa ghi pháp nhân (dùng chung). Công ty chưa có kho nào trong danh mục (VD Công ty khách) hoặc chưa chọn công ty → mọi kho.
+// Kho chung (mã nhóm) không có pháp nhân → luôn hiện.
+const coHasWh = (co) => [...whRows.values()].some((w) => w.active !== false && String(w.company || '').trim() === co);
+export const whOfCo = (code, co) => {
+  co = String(co || '').trim();
+  if (!co || !code) return true;
+  const wc = String(whRows.get(code)?.company || '').trim();
+  return !wc || wc === co || !coHasWh(co);
+};
+// Lọc danh sách kho (bản ghi có code) theo công ty; `keep` = mã kho đang chọn (1 mã hoặc mảng), luôn giữ lại để không mất giá trị cũ
+export const whsForCo = (rows, co, keep) => {
+  const k = new Set((Array.isArray(keep) ? keep : [keep]).filter(Boolean));
+  return (rows || []).filter((w) => { const c = w.code || w._id; return k.has(c) || whOfCo(c, co); });
+};

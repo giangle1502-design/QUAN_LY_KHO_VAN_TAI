@@ -1,4 +1,4 @@
-import { buysInto, buyWhText, companyOfWh, locWh, locsOfWh, printsLabels } from '../../lib/whGroups';
+import { buysInto, buyWhText, companyOfWh, locWh, locsOfWh, printsLabels, whsForCo } from '../../lib/whGroups';
 import { MV_FORM, blockLocSet, inBlockLoc, kindOf, withBlock } from '../../catalogs';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { RETURN_CONDITIONS } from '../../lib/orders';
@@ -154,6 +154,8 @@ function Form({ type }) {
   const [lines, setLines] = useState(() => [type === 'in' ? newLine() : stockLine()]);
   // Dòng tồn dùng được cho phiếu: đúng công ty xuất, hoặc công ty cùng chủ khi đã bật chuyển pháp nhân
   const canCross = type === 'out' && !!head.company && grp.has(head.company);
+  // Ô chọn kho chỉ hiện kho thuộc công ty trên phiếu (VAP → kho VAP…). Phiếu xuất bật "Lấy tồn công ty cùng chủ" → mọi kho
+  const whsCo = (keep) => (type === 'out' && crossCo ? warehouses : whsForCo(warehouses, head.company, keep));
   const coOk = (r, co = head.company) => !co || (r.company || '') === co || (canCross && crossCo && grp.has(r.company || ''));
   // Công ty xuất trước, rồi mới tới công ty cùng chủ
   const ownFirst = (co) => (a, b) => ((a.company || '') === co ? 0 : 1) - ((b.company || '') === co ? 0 : 1);
@@ -1315,7 +1317,7 @@ function Form({ type }) {
                 <tr className="grp"><td colSpan={cols}>
                   <div className="grp-row">
                     {g.item ? <><ItemCode code={g.item} onStock={setStockItem} /> <b>{itemName}</b>
-                      <WhPick item={g.item} value={gw} warehouses={warehouses} ok={(r) => !blocked(r) && coOk(r)} onChange={(c) => pickGroupWh(g.oid, g.item, c)} /></> : <b>Chọn hàng trong kho</b>}
+                      <WhPick item={g.item} value={gw} warehouses={whsCo(gw)} ok={(r) => !blocked(r) && coOk(r)} onChange={(c) => pickGroupWh(g.oid, g.item, c)} /></> : <b>Chọn hàng trong kho</b>}
                     {extra.length > 0 && g.oid && <span className="tag">{orderName(g.oid)}</span>}
                     {need && <span className="tag">Dòng đơn {need.nos.join(', ')}</span>}
                     {need ? <span>{shipPlan && g.oid === shipPlan.orderId ? 'DO cần' : 'Còn phải xuất'} <b>{fmtNum(need.kg, 2)}</b> · chọn được <b>{fmtNum(got, 2)}</b> kg</span>
@@ -1338,7 +1340,7 @@ function Form({ type }) {
                           <div className="cell-add">
                           {!g.item && <Select value={l.pickWh || ''} className={l.pickWh ? '' : 'need'} style={{ maxWidth: 220 }} onChange={(e) => { const c = e.target.value; setLine(i, { pickWh: c }); if (c) setRowWh((x) => [...new Set([...x, c])]); }}>
                             <option value="">-- Kho xuất --</option>
-                            {warehouses.map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>)}
+                            {whsCo(l.pickWh).map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>)}
                           </Select>}
                           <Select searchable value="" onChange={(e) => { const x = stockById.get(e.target.value); if (!x) return; if (order) pickOutStock(i, x); else setLine(i, { stockId: x._id, bags: x.bags, pallets: x.pallets, kg: x.kg, kgTxt: undefined }); }}>
                             <option value="">{rw ? `-- Chọn lot / vị trí trong kho ${rw}${l.pickItem ? ` (${l.pickItem})` : ''} --` : '-- Chọn kho xuất trước --'}</option>
@@ -1417,10 +1419,10 @@ function Form({ type }) {
       {type === 'out' ? outHead : <div className="card mv-head" style={{ marginBottom: 10 }}>
         <div className="form-grid">
           <Field label="Kho" required>
-            <WithAdd cat="warehouses" onAdded={(id) => changeWh(id)}>
+            <WithAdd cat="warehouses" preset={head.company ? { company: head.company } : undefined} onAdded={(id) => changeWh(id)}>
               <Select value={whCode} onChange={(e) => changeWh(e.target.value)}>
                 <option value="">-- Chọn kho --</option>
-                {warehouses.filter((w) => !(type === 'in' && ['PO', 'direct'].includes(source)) || buysInto(w.code) || w.code === whCode).map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>)}
+                {whsCo(whCode).filter((w) => !(type === 'in' && ['PO', 'direct'].includes(source)) || buysInto(w.code) || w.code === whCode).map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>)}
               </Select>
             </WithAdd>
           </Field>

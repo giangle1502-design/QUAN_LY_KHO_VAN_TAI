@@ -8,6 +8,7 @@ import { guessMoneyFields, isMoneyField } from '../../lib/orderMoney';
 import { matchParty, matchWarehouse } from '../../lib/docScan';
 import { MUA_DEST, MUA_HEAD_KEYS, pickOption, readMuaFile } from '../../lib/muaImport';
 import { fmtNum, today } from '../../lib/utils';
+import { whOfCo, whsForCo } from '../../lib/whGroups';
 import { WithAdd } from '../../components/FormTools';
 import Select from '../../components/Select';
 import { ErrorBox, Modal } from '../../components/ui';
@@ -64,9 +65,12 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
     try {
       const r = await readMuaFile(file);
       const live = existing.filter((o) => o.type === 'PO' && o.status !== 'cancelled');
-      const wh = matchWarehouse(r.dest, warehouses)?.code || '';
+      const wh0 = matchWarehouse(r.dest, warehouses)?.code || '';
       const list = r.rows.map((x, i) => {
         const co = companies.find((c) => String(c.code).toUpperCase() === x.company)?.code || '';
+        // Kho nhập: ưu tiên kho thuộc pháp nhân của dòng (VD "KHO VAP" + PLA → kho PLA tương ứng)
+        const coWhs = whsForCo(warehouses, co);
+        const wh = (wh0 && whOfCo(wh0, co) ? wh0 : matchWarehouse(r.dest, coWhs)?.code) || '';
         const sp = suppliers.find((s) => String(s.code).toUpperCase() === x.supplier) || (x.supplierName ? matchParty({ name: x.supplierName }, suppliers).rec : null);
         // File Excel ghi đúng mã: chỉ nhận mã trùng (bỏ qua khoảng trắng / gạch), không đoán theo tên để tránh nhầm mã gần giống
         const ck = (c) => String(c || '').toUpperCase().replace(/[\s\-_.]/g, '');
@@ -169,7 +173,11 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
   const supOpts = suppliers.map((s) => <option key={s.code} value={s.code} data-search={s.fullName || ''}>{s.code} – {s.name}</option>);
   const itemOpts = items.map((s) => <option key={s.code} value={s.code}>{s.code} – {s.name}</option>);
   const tthhOpts = lineSeen.find((f) => f.key === 'goodsStatus')?.options || ['KTC', 'HTC', 'DGC'];
-  const whOpts = warehouses.map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>);
+  // Ô chọn kho theo pháp nhân của dòng: VAP chỉ thấy kho VAP, PLA chỉ kho PLA…
+  const whOptsOf = (co, keep) => whsForCo(warehouses, co, keep).map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>);
+  const rs = rows || [];
+  const oneCo = new Set(rs.map((r) => r.company || '')).size === 1 ? rs[0]?.company || '' : '';
+  const allWh = rs.length && rs.every((r) => r.warehouse === rs[0].warehouse) ? rs[0].warehouse : '';
   const allSel = rows?.length && rows.every((r) => r.sel);
   const actions = (
     <div className="form-actions mua-actions">
@@ -201,9 +209,9 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
             <div className="filters" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
               <label className="inline">Ngày tạo cho tất cả: <input type="date" value={allDate} onChange={(e) => { setAllDate(e.target.value); setAll('date', e.target.value); }} /></label>
               <span className="inline">Kho nhập cho tất cả:</span>
-              <WithAdd cat="warehouses" preset={{ name: info.dest }} onAdded={(id) => setAll('warehouse', id)} style={{ minWidth: 220 }}>
-                <Select value={rows.every((r) => r.warehouse === rows[0].warehouse) ? rows[0].warehouse : ''} onChange={(e) => setAll('warehouse', e.target.value)}>
-                  <option value="">-- Chọn kho --</option>{whOpts}
+              <WithAdd cat="warehouses" preset={{ name: info.dest, ...(oneCo ? { company: oneCo } : {}) }} onAdded={(id) => setAll('warehouse', id)} style={{ minWidth: 220 }}>
+                <Select value={allWh} onChange={(e) => setAll('warehouse', e.target.value)}>
+                  <option value="">-- Chọn kho --</option>{whOptsOf(oneCo, allWh)}
                 </Select>
               </WithAdd>
               <span className="inline">Ghi đơn giá (USD) vào trường:</span>
@@ -267,9 +275,9 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
                           {r.pledgedRead && <div className="small">{r.pledgedRead}</div>}
                         </td>
                         <td style={{ minWidth: 170 }}>
-                          <WithAdd cat="warehouses" onAdded={(id) => setRow(r.key, 'warehouse', id)}>
+                          <WithAdd cat="warehouses" preset={r.company ? { company: r.company } : undefined} onAdded={(id) => setRow(r.key, 'warehouse', id)}>
                             <Select value={r.warehouse} onChange={(e) => setRow(r.key, 'warehouse', e.target.value)}>
-                              <option value="">-- Chọn sau --</option>{whOpts}
+                              <option value="">-- Chọn sau --</option>{whOptsOf(r.company, r.warehouse)}
                             </Select>
                           </WithAdd>
                         </td>

@@ -1,4 +1,4 @@
-import { locsOfWh } from '../../lib/whGroups';
+import { locsOfWh, whsForCo } from '../../lib/whGroups';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '../../firebase';
@@ -280,8 +280,8 @@ function QtySplit({ o, l, left, user, orders, allocs, rcv, onClose }) {
       <h3 style={{ margin: '12px 0 4px' }}>3. Phần còn lại: <span style={{ color: rest < -0.001 ? 'var(--red)' : undefined }}>{kg(rest)} kg</span> <span className="small">{tn(rest)}</span></h3>
       {rest > 0.001 && (
         <label className="field"><span>Về kho</span>
-          <WithAdd cat="warehouses" onAdded={(id) => setRestWh(id)}><Select value={restWh} onChange={(e) => setRestWh(e.target.value)}>
-            <option value="">-- Chọn kho --</option>{whs.map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}{w.code === fromWh ? ' (kho nhận, để tồn)' : ''}</option>)}
+          <WithAdd cat="warehouses" preset={o.company ? { company: o.company } : undefined} onAdded={(id) => setRestWh(id)}><Select value={restWh} onChange={(e) => setRestWh(e.target.value)}>
+            <option value="">-- Chọn kho --</option>{whsForCo(whs, o.company, [restWh, fromWh]).map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}{w.code === fromWh ? ' (kho nhận, để tồn)' : ''}</option>)}
           </Select></WithAdd>
           <small className="small">{restWh && restWh === fromWh ? 'Hàng để tồn tại kho nhận, không cần lệnh chuyển kho.' : restWh ? `Tạo lệnh chuyển kho (STO) từ ${fromWh || 'nơi nhận'} về ${restWh}.` : ''}</small></label>
       )}
@@ -615,7 +615,7 @@ function contView(rows) {
 }
 
 // Các ô điểm giao dùng chung (số cont, ngày giao, nơi nhận, điểm giao, khách / kho đến, mã giao, nhà vận chuyển)
-function SharedCells({ v, edit, editCarrier = edit, save, cats, whs }) {
+function SharedCells({ v, edit, editCarrier = edit, save, cats, whs, co }) {
   const [chgFrom, setChgFrom] = useState(false);
   const locs = cats.locations || [];
   const whOf = (c) => whs.find((w) => w.code === c);
@@ -635,7 +635,7 @@ function SharedCells({ v, edit, editCarrier = edit, save, cats, whs }) {
       <td>{edit ? <input style={{ width: 125 }} placeholder="Số cont" defaultValue={v.contNo} key={'c' + v.contNo} onBlur={blur('contNo', (x) => x.trim().toUpperCase())} /> : <span className="mono">{v.contNo}</span>}{mixed('contNo')}</td>
       <td>{edit ? <input type="date" style={{ width: 140 }} defaultValue={v.date} key={'d' + v.date} onBlur={blur('date')} /> : <span className="nowrap">{fmtDate(v.date)}</span>}{mixed('date')}</td>
       <td>{edit && (!v.fromWarehouse || chgFrom) ? (
-        <WithAdd cat="warehouses" onAdded={(id) => { setChgFrom(false); save({ fromWarehouse: id, fromLocation: '' }); }}><Select value={v.fromWarehouse || ''} onChange={(e) => { setChgFrom(false); save({ fromWarehouse: e.target.value, fromLocation: '' }); }}>
+        <WithAdd cat="warehouses" preset={co ? { company: co } : undefined} onAdded={(id) => { setChgFrom(false); save({ fromWarehouse: id, fromLocation: '' }); }}><Select value={v.fromWarehouse || ''} onChange={(e) => { setChgFrom(false); save({ fromWarehouse: e.target.value, fromLocation: '' }); }}>
           <option value="">-- Kho --</option>{whs.map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>)}
         </Select></WithAdd>) : <span title="Lấy từ kho nhập của dòng PO"><b>{v.fromWarehouse}</b>{edit && <button type="button" className="btn ghost sm" title="Đổi nơi nhận" onClick={() => setChgFrom(true)}>✎</button>}</span>}
         {v.fromWarehouse && whOf(v.fromWarehouse)?.name && <div className="small">{whOf(v.fromWarehouse).name}</div>}
@@ -650,7 +650,7 @@ function SharedCells({ v, edit, editCarrier = edit, save, cats, whs }) {
         <><WithAdd cat="soldto" value={v.partyCode} onAdded={(id, r) => save({ partyCode: r?.code || id, partyName: r?.name || '', shipCode: '' })}><input list="dl-alloc-soldto" style={{ width: 130 }} placeholder="Mã khách" defaultValue={v.partyCode} key={'p' + v.partyCode} onBlur={pickCustomer} /></WithAdd>
           {v.partyName && <div className="small">{v.partyName}</div>}</>
       ) : edit && v.destType === 'warehouse' ? (
-        <WithAdd cat="warehouses" onAdded={(id) => save({ toWarehouse: id, toLocation: '' })}><Select value={v.toWarehouse || ''} onChange={(e) => save({ toWarehouse: e.target.value, toLocation: '' })}>
+        <WithAdd cat="warehouses" preset={co ? { company: co } : undefined} onAdded={(id) => save({ toWarehouse: id, toLocation: '' })}><Select value={v.toWarehouse || ''} onChange={(e) => save({ toWarehouse: e.target.value, toLocation: '' })}>
           <option value="">-- Kho đến --</option>{whs.filter((w) => w.code !== v.fromWarehouse).map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>)}
         </Select></WithAdd>
       ) : v.destType === 'customer' ? <>{v.partyCode}{v.partyName ? <div className="small">{v.partyName}</div> : null}</> : v.destType === 'warehouse' ? <><b>{v.toWarehouse}</b>{whOf(v.toWarehouse)?.name && <div className="small">{whOf(v.toWarehouse).name}</div>}</> : v.destType === 'keep' ? <span className="small">Ở lại {whOf(v.fromWarehouse)?.name || v.fromWarehouse || 'kho nhận'}</span> : <span className="small">–</span>}
@@ -695,7 +695,7 @@ function ContRow({ g, canManage, cats, whs, checked, onCheck, save, onAdd, extra
   return (
     <tr className="cont-head">
       <td>{canManage && g.rows.some((a) => !missingForOrder(a)) && <input type="checkbox" checked={checked} title="Chọn cả cont" onChange={onCheck} />}</td>
-      <SharedCells v={v} edit={edit} editCarrier={canManage && g.rows.some((a) => ['draft', 'ordered', 'partial'].includes(a.st))} save={save} cats={cats} whs={whs} />
+      <SharedCells v={v} edit={edit} editCarrier={canManage && g.rows.some((a) => ['draft', 'ordered', 'partial'].includes(a.st))} save={save} cats={cats} whs={whsForCo(whs, g.rows[0].company, [v.fromWarehouse, v.toWarehouse])} co={g.rows[0].company} />
       <td className="mono small">{pos.join(', ')}</td>
       <td><b>{g.rows[0].company}</b></td>
       <td><b>📦 Cont {g.rows.length} mã hàng</b><div className="small">{[...new Set(g.rows.map((a) => a.item))].join(', ')}</div></td>
@@ -718,7 +718,7 @@ function AllocRow({ a, sub, edit, canManage, cats, whs, checked, onCheck, save, 
     <tr className={sub ? 'cont-item' : ''} style={{ opacity: a.st === 'cancelled' ? 0.55 : 1 }}>
       <td>{!sub && canManage && !miss && <input type="checkbox" checked={checked} onChange={onCheck} />}</td>
       {sub ? <td colSpan={7} className="small" style={{ paddingLeft: 24 }}>↳ {a.contNo ? `cont ${a.contNo}` : ''}</td>
-        : <SharedCells v={a} edit={edit} editCarrier={canManage && ['draft', 'ordered', 'partial'].includes(a.st)} save={save} cats={cats} whs={whs} />}
+        : <SharedCells v={a} edit={edit} editCarrier={canManage && ['draft', 'ordered', 'partial'].includes(a.st)} save={save} cats={cats} whs={whsForCo(whs, a.company, [a.fromWarehouse, a.toWarehouse])} co={a.company} />}
       <td className="mono nowrap">{a.poId}{a.bct ? <div className="small">BCT {a.bct}</div> : null}</td>
       <td><b>{a.company}</b></td>
       <td>{a.item}<div className="small">{a.itemName}</div></td>

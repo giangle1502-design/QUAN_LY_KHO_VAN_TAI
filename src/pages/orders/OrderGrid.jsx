@@ -12,6 +12,7 @@ import { usePref } from '../../lib/prefs';
 import { dragHeadProps, orderCols } from '../../lib/colOrder';
 import { exportSheets } from '../../lib/excel';
 import { fmtNum, today } from '../../lib/utils';
+import { whOfCo } from '../../lib/whGroups';
 import FieldInput, { ChoiceAdd, displayValue } from '../../components/FieldInput';
 import { ColumnPicker, WithAdd } from '../../components/FormTools';
 import Select from '../../components/Select';
@@ -425,7 +426,7 @@ const GridRow = memo(function GridRow({ row, r, shown, act, edit, rawOf, textOf,
         const ed = cellEditable(row, col);
         if (edit && edit.c === c) {
           return <td key={col.key} className={'og-cell og-editing' + (col.num ? ' num' : '')} data-cell={`${r}:${c}`}>
-            <CellEditor col={col} value={rawOf(row, col)} init={edit.init} unit={unitOf(row, col)} onDone={(v, mv) => onDone(edit, v, mv)} onBlockPaste={onBlockPaste} /></td>;
+            <CellEditor col={col} value={rawOf(row, col)} company={col.f.ref === 'warehouses' ? rawOf(row, { level: 'head', f: { key: 'company' } }) : ''} init={edit.init} unit={unitOf(row, col)} onDone={(v, mv) => onDone(edit, v, mv)} onBlockPaste={onBlockPaste} /></td>;
         }
         let text = textOf(row, col);
         if (d && col.key === 'x:id') text = d.oid ? `→ ${d.oid}` : d.st === 'err' ? '⚠ chưa lập được' : missing?.length ? '(PO mới)' : '(PO mới · đủ)';
@@ -444,7 +445,7 @@ const GridRow = memo(function GridRow({ row, r, shown, act, edit, rawOf, textOf,
 });
 
 // Ô đang sửa: chữ / số / ngày gõ thẳng; danh sách chọn và mã danh mục mở bảng tìm (+ thêm nhanh)
-function CellEditor({ col, value, init, unit, onDone, onBlockPaste }) {
+function CellEditor({ col, value, company, init, unit, onDone, onBlockPaste }) {
   const f = col.f;
   const fin = useRef(false);
   const box = useRef(null);
@@ -453,7 +454,7 @@ function CellEditor({ col, value, init, unit, onDone, onBlockPaste }) {
   const typed = useRef(null);
   useEffect(() => () => { if (!fin.current && typed.current != null) { fin.current = true; done0.current(parseCell(f, typed.current), null); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const end = (v, mv) => { if (fin.current) return; fin.current = true; onDone(v, mv); };
-  if (f.type === 'ref') return <RefEditor f={f} value={value} onDone={end} />;
+  if (f.type === 'ref') return <RefEditor f={f} value={value} company={company} onDone={end} />;
   if (f.type === 'select' || f.options?.length) {
     return (
       <div onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); end(undefined); } }}>
@@ -488,14 +489,15 @@ function CellEditor({ col, value, init, unit, onDone, onBlockPaste }) {
   );
 }
 
-function RefEditor({ f, value, onDone }) {
+function RefEditor({ f, value, company, onDone }) {
   const { inMyWarehouses } = useApp();
   const rows = useCollection(f.ref).rows;
-  const opts = useMemo(() => rows.filter((r) => r.active !== false && (f.ref !== 'warehouses' || inMyWarehouses(r.code)))
-    .map((r) => ({ v: refValue(f.ref, r), l: refLabel(r) })).sort((a, b) => String(a.v).localeCompare(String(b.v))), [rows, f.ref, inMyWarehouses]);
+  // Kho: chỉ kho thuộc pháp nhân (công ty) của dòng PO
+  const opts = useMemo(() => rows.filter((r) => r.active !== false && (f.ref !== 'warehouses' || (inMyWarehouses(r.code) && whOfCo(r.code, company))))
+    .map((r) => ({ v: refValue(f.ref, r), l: refLabel(r) })).sort((a, b) => String(a.v).localeCompare(String(b.v))), [rows, f.ref, inMyWarehouses, company]);
   return (
     <div onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onDone(undefined); } }}>
-      <WithAdd cat={f.ref} value={value} onAdded={(id, rec) => onDone(rec ? refValue(f.ref, rec) || id : id, null)}>
+      <WithAdd cat={f.ref} value={value} preset={f.ref === 'warehouses' && company ? { company } : undefined} onAdded={(id, rec) => onDone(rec ? refValue(f.ref, rec) || id : id, null)}>
         <Select autoOpen value={value || ''} onChange={(e) => onDone(e.target.value, null)}>
           <option value="">-- Trống --</option>
           {opts.map((o) => <option key={o.v} value={o.v}>{o.l || o.v}</option>)}
