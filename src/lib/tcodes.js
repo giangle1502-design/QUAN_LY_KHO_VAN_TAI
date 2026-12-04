@@ -83,6 +83,7 @@ export const TCODES = {
   '/bao-cao/tong-quan': 'BCTQ',
   '/bao-cao/phan-tich-ban-hang': 'PTBH',
   '/bao-cao/chuyen-phap-nhan': 'BCPHN',
+  '/bao-cao/bang-ke-boc-xep': 'BKBX',
   // Thiết lập, quản trị
   '/dm': 'DM',
   '/hang-muc': 'HM',
@@ -103,6 +104,7 @@ export const TCODES = {
   '/dm/docks': 'CUA',
   '/dm/pallets': 'MPL',
   '/dm/reasons': 'LD',
+  '/dm/handlers': 'DVBX',
   '/dm/carriers': 'DVVT',
   '/dm/vehicles': 'XE',
   '/dm/drivers': 'TX',

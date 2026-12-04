@@ -377,6 +377,26 @@ export const CATALOGS = [
       { code: 'HC01', name: 'Xe không đến', appliesTo: 'Hủy chuyến' },
     ],
   },
+  {
+    key: 'handlers', group: 'Kho', icon: '🏗️', title: 'Đơn vị bốc xếp', short: 'Đơn vị bốc xếp', idField: 'code', upperId: true, editRoles: ['thu_kho', 'ke_toan'],
+    help: 'Tổ / đội / công ty bốc xếp hàng khi nhập, xuất kho. Chọn ở phiếu nhập, phiếu xuất (mục 🏗️ Bốc xếp); lên Báo cáo → Bảng kê bốc xếp để đối chiếu, thanh toán.',
+    fields: [
+      { key: 'code', label: 'Mã đơn vị bốc xếp', type: 'text', required: true, example: 'BX01', help: 'Tự đặt, viết liền không dấu' },
+      { key: 'name', label: 'Tên đơn vị bốc xếp', type: 'text', required: true, example: 'Tổ bốc xếp Đức Hòa' },
+      { key: 'kind', label: 'Loại', type: 'select', options: ['Tổ bốc xếp nội bộ', 'Thuê ngoài'], default: 'Thuê ngoài' },
+      { key: 'taxCode', label: 'Mã số thuế', type: 'text' },
+      { key: 'contact', label: 'Người liên hệ', type: 'text', example: 'Nguyễn Văn B' },
+      { key: 'phone', label: 'Điện thoại', type: 'phone' },
+      { key: 'address', label: 'Địa chỉ', type: 'textarea' },
+      { key: 'warehouse', label: 'Kho làm việc', type: 'ref', ref: 'warehouses', help: 'Để trống: làm ở mọi kho' },
+      { key: 'uom', label: 'Đơn vị tính mặc định', type: 'select', options: ['Tấn', 'Kg', 'Bao', 'Pallet', 'Chuyến', 'Container'], default: 'Tấn',
+        help: 'Phiếu chọn đơn vị bốc xếp này thì tự điền đơn vị tính, số lượng theo phiếu' },
+      { key: 'price', label: 'Đơn giá mặc định (đ)', type: 'currency', example: '35,000', help: 'Theo đơn vị tính mặc định; sửa được trên từng phiếu' },
+      { key: 'bankAccount', label: 'Số tài khoản, ngân hàng', type: 'text', example: '0123456789 - Vietcombank' },
+      { key: 'note', label: 'Ghi chú', type: 'textarea' },
+      { key: 'active', label: 'Đang dùng', type: 'checkbox', default: true },
+    ],
+  },
 
   // ---------------- Vận tải ----------------
   {

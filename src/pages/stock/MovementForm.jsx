@@ -34,6 +34,7 @@ import { OVER_CAP_CONFIRM, OVER_CAP_MSG, capacityCheck, hasCapacity, splitByCapa
 import Select from '../../components/Select';
 import LotListImport from '../../components/LotListImport';
 import { LOT_REQ_HINT, lotPickOrder, lotRequired } from '../../lib/lots';
+import { HandlingEditor, cleanHandling, handlingSummary } from '../../components/Handling';
 import { CO_SHORT_MSG, groupCodes, notifyLegalTransfer } from '../../lib/legalTransfer';
 
 // Thông tin vận tải gắn trên phiếu xuất (SO và STO). Phiếu nhập không cần.
@@ -1000,6 +1001,7 @@ function Form({ type }) {
         ...(type === 'out' ? Object.fromEntries(Object.keys(EMPTY_TRANSPORT).map((k) => [k, String(head[k] || '').trim()])) : {}),
         ...(type === 'out' ? cleanPallets(pal, head, 'out', { managed: palletManaged(wh) }) : {}),
         ...(type === 'in' ? cleanPallets(pal, head, 'in', { managed: palletManaged(wh) }) : {}),
+        ...(type === 'in' || type === 'out' ? { handling: cleanHandling(handling, out) } : {}),
       };
       // Dự kiến xuất đang lập theo của từng SO
       const planIdsOf = (oid) => (shipPlan && shipPlan.orderId === oid ? shipPlan.planIds || [shipPlan.id] : extra.find((e) => e.orderId === oid)?.planIds || []);
@@ -1020,7 +1022,7 @@ function Form({ type }) {
         const oid = direct ? '' : pc.order?.id || '';
         const pids = planIdsOf(oid);
         const res = await mk({
-          ...base, warehouse: whOfPiece(pc).code, ...(k > 0 ? { pallets: [] } : {}), orderId: oid, orderRef: pc.order?.refNo || '', lines: pc.lines,
+          ...base, warehouse: whOfPiece(pc).code, ...(k > 0 ? { pallets: [], ...(base.handling ? { handling: [] } : {}) } : {}), orderId: oid, orderRef: pc.order?.refNo || '', lines: pc.lines,
           // Nhập theo SO trả hàng: ghi SO gốc để cộng "khách trả về" của SO
           ...(pc.order?.type === 'DRT' ? { originalSoId: pc.order.originalSoId || '' } : {}),
           // Xuất trả NCC theo RTV: ghi PO gốc để cộng "đã trả NCC" của PO
@@ -1073,6 +1075,7 @@ function Form({ type }) {
       setDoneCut(cutTotal.length ? cutTotal.join(', ') : '');
       if (type === 'out') { setItemWh({}); setRowWh([]); setOutWh(''); setFillNote(''); }
       setOpenBox('');
+      setHandling([]);
       setShortMode('so');
       setDoneCross(cross.length ? [...new Set(cross.map((l) => l.company))].join(', ') : '');
       setShipPlan(null); setExtra([]); setGroupPlans([]);
@@ -1095,6 +1098,9 @@ function Form({ type }) {
 
   // ===== Phiếu xuất kho (giao diện gọn): đầu phiếu 1 hàng + các nút thu gọn; hàng xuất là 1 bảng nhóm theo mã hàng =====
   const [openBox, setOpenBox] = useState('');
+  // Bốc xếp (phiếu nhập / xuất): không bắt buộc, không ảnh hưởng tồn
+  const [handling, setHandling] = useState([]);
+  const hlSummary = handlingSummary(handling, lines);
   const toggleBox = (k) => setOpenBox((x) => (x === k ? '' : k));
   // Phần cần xuất của 1 đơn theo mã hàng: theo DO (dự kiến xuất) nếu lập từ DO, không thì phần đơn còn phải xuất ở kho này
   const outNeed = useMemo(() => {
@@ -1194,8 +1200,14 @@ function Form({ type }) {
         <button type="button" className={`out-chip${trSummary ? ' ok' : ''}${openBox === 'tr' ? ' open' : ''}`} onClick={() => toggleBox('tr')}>🚚 Vận tải: <b>{trSummary || 'chưa có (bổ sung sau được)'}</b> ▾</button>
         <button type="button" className={`out-chip${pal.palletMode ? ' ok' : ' need'}${openBox === 'pal' ? ' open' : ''}`} onClick={() => toggleBox('pal')}>🪵 Kiện / Xá <span className="req">*</span>: <b>{palSummary || 'chưa chọn'}</b> ▾</button>
         <button type="button" className={`out-chip${noteSummary ? ' ok' : ''}${openBox === 'note' ? ' open' : ''}`} onClick={() => toggleBox('note')}>📝 Lý do · Ghi chú{noteSummary ? <>: <b>{noteSummary.slice(0, 40)}</b></> : ''} ▾</button>
+        <button type="button" className={`out-chip${hlSummary ? ' ok' : ''}${openBox === 'bx' ? ' open' : ''}`} onClick={() => toggleBox('bx')}>🏗️ Bốc xếp: <b>{hlSummary || 'chưa chỉ định'}</b> ▾</button>
         <button type="button" className={`out-chip${openBox === 'ex' ? ' open' : ''}`} onClick={() => toggleBox('ex')}>＋ Thông tin bổ sung ▾</button>
       </div>
+      {openBox === 'bx' && (
+        <div className="transport-box out-panel">
+          <HandlingEditor value={handling} onChange={setHandling} lines={lines} warehouse={whCode} />
+        </div>
+      )}
       {openBox === 'tr' && (
         <div className="transport-box out-panel">
           <div className="form-grid">
@@ -1490,6 +1502,12 @@ function Form({ type }) {
               <PalletChoice value={pal} onChange={setPal} kind="in" managed={palletManaged(wh)}
                 suggestQty={Math.ceil(lines.reduce((a, l) => a + (Number(l.pallets) || 0), 0)) || ''} />
               {pal.palletMode && <button type="button" className="btn sm ghost" onClick={() => setPal({ palletMode: '', pallets: [] })}>Bỏ chọn</button>}
+            </div>
+          )}
+          {type === 'in' && (
+            <div className="transport-box span2" style={{ gridColumn: '1 / -1' }}>
+              <div className="section-head">🏗️ Bốc xếp {hlSummary ? <span className="badge green">{hlSummary}</span> : <span className="small">(không bắt buộc)</span>}</div>
+              <HandlingEditor value={handling} onChange={setHandling} lines={lines} warehouse={whCode} />
             </div>
           )}
           {pickAtCustomer && (

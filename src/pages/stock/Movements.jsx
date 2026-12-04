@@ -1,3 +1,4 @@
+import { HandlingView } from '../../components/Handling';
 import { printsLabels } from '../../lib/whGroups';
 import { useEffect, useMemo, useState } from 'react';
 import { ScopeFilters, useOpScope } from '../../components/ScopeFilter';
@@ -227,6 +228,7 @@ export function MovementDetail({ m, onClose }) {
       {editing && <EditSlip m={m} onClose={() => setEditing(false)} />}
       {m.status === 'cancelled' && <div className="error-box">Đã hủy: {m.cancelReason}</div>}
       {m.type === 'out' && <TransportBox m={m} />}
+      {['in', 'out'].includes(m.type) && <HandlingView m={m} />}
       <div className="table-wrap" style={{ marginBottom: 12 }}>
         <table>
           <thead><tr><th>Mã hàng</th><th>Tên hàng</th><th>Lot</th><th>Vị trí</th>{m.type === 'move' && <th>Đến vị trí</th>}<th>Tình trạng</th>

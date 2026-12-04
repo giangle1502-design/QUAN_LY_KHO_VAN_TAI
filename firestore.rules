@@ -403,7 +403,11 @@ service cloud.firestore {
         // Thủ kho bổ sung / sửa thông tin vận tải của phiếu xuất sau khi lập
         || (hasRole('thu_kho') && resource.data.type == 'out' && resource.data.status != 'cancelled' && inMyWarehouse(resource.data.warehouse)
           && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['plate', 'carrier', 'carrierName', 'idCard', 'driverName', 'driverPhone', 'palletMode', 'pallets', 'history', 'updatedAt', 'updatedBy']));
+            .hasOnly(['plate', 'carrier', 'carrierName', 'idCard', 'driverName', 'driverPhone', 'palletMode', 'pallets', 'history', 'updatedAt', 'updatedBy']))
+        // Bốc xếp của phiếu nhập / xuất: thủ kho (kho của mình), kế toán bổ sung / sửa sau khi lập
+        || (((hasRole('thu_kho') && inMyWarehouse(resource.data.warehouse)) || hasRole('ke_toan'))
+          && resource.data.type in ['in', 'out'] && resource.data.status != 'cancelled'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['handling', 'history', 'updatedAt', 'updatedBy']));
     }
     match /stock/{id} {
       allow read: if isStaff();
@@ -536,18 +540,20 @@ service cloud.firestore {
       allow read: if coll == 'vehicles' && txOk() && resource.data.get('carrier', '') == txCarrier();
       allow read: if isStaff() && coll in [
         'companies', 'partners', 'soldto', 'shipto', 'items', 'goodsStatus', 'pledgees', 'suppliers', 'warehouses', 'warehouseGroups',
-        'locations', 'docks', 'reasons', 'carriers', 'vehicles', 'drivers', 'codeRules', 'pallets', 'pickupPoints'];
+        'locations', 'docks', 'reasons', 'carriers', 'vehicles', 'drivers', 'codeRules', 'pallets', 'pickupPoints', 'handlers'];
       allow read: if isOffice() && coll == 'freightRates';
       allow read: if isGuard() && coll in ['warehouses', 'warehouseGroups', 'docks', 'reasons', 'carriers'];
       allow create, update: if isAdmin() && coll in [
         'companies', 'partners', 'soldto', 'shipto', 'items', 'goodsStatus', 'pledgees', 'suppliers', 'warehouses', 'warehouseGroups',
-        'locations', 'docks', 'reasons', 'carriers', 'vehicles', 'drivers', 'codeRules', 'freightRates', 'pallets', 'pickupPoints'];
+        'locations', 'docks', 'reasons', 'carriers', 'vehicles', 'drivers', 'codeRules', 'freightRates', 'pallets', 'pickupPoints', 'handlers'];
       // Kinh doanh, kế toán thêm/sửa nhanh khách hàng, địa chỉ giao, mã hàng ngay khi lập đơn (không xóa)
       allow create, update: if coll in ['partners', 'soldto', 'shipto', 'items', 'suppliers'] && (hasRole('kinh_doanh') || hasRole('ke_toan'));
       // Kế toán quản lý bảng giá cước
       allow create, update: if coll == 'freightRates' && hasRole('ke_toan');
       // Điểm nhận hàng (cảng…): điều phối vận tải, kế toán thêm nhanh khi nhập chuyến
       allow create, update: if coll == 'pickupPoints' && (hasRole('ke_toan') || hasRole('van_tai'));
+      // Đơn vị bốc xếp: thủ kho, kế toán thêm nhanh ngay trên phiếu nhập / xuất
+      allow create, update: if coll == 'handlers' && (hasRole('thu_kho') || hasRole('ke_toan'));
       // Đơn vị vận tải thêm / sửa xe, tài xế của đơn vị mình
       allow create, update: if coll in ['vehicles', 'drivers'] && hasRole('van_tai') && profile().get('carrier', '') != ''
         && request.resource.data.carrier == profile().get('carrier', '') && (resource == null || resource.data.carrier == profile().get('carrier', ''));
