@@ -5,7 +5,7 @@ import { createOrder, summarizeLines } from '../../lib/orders';
 import { splitSecrets } from '../../lib/orderSecrets';
 import { defaultsOf } from '../../lib/fields';
 import { guessMoneyFields, isMoneyField } from '../../lib/orderMoney';
-import { matchItem, matchParty, matchWarehouse } from '../../lib/docScan';
+import { matchParty, matchWarehouse } from '../../lib/docScan';
 import { MUA_DEST, MUA_HEAD_KEYS, pickOption, readMuaFile } from '../../lib/muaImport';
 import { fmtNum, today } from '../../lib/utils';
 import { WithAdd } from '../../components/FormTools';
@@ -16,7 +16,7 @@ import { ErrorBox, Modal } from '../../components/ui';
 // 📥 Nhập PO từ file MUA 2026.xlsm (LE, 04/12/2026)
 // Lấy các cont ở sheet COST CONT có ĐIỂM GIAO = "KHO VAP", tìm sheet MUA theo BCT → bảng xem trước sửa được:
 // Ngày tạo (mặc định hôm nay), Pháp nhân, Nhà cung cấp (MÃ NCC), USD, Đơn giá (ĐƠN GIÁ USD), Tỷ giá (TỶ GIÁ VNĐ),
-// Mã hàng, Tên hàng, Số lượng = SỐ LƯỢNG 1 CONT. Ô nào không khớp danh mục thì chọn lại (ô chọn có tìm kiếm) hoặc bấm + thêm mới.
+// Mã hàng, Tên hàng, Số lượng = SỐ LƯỢNG 1 CONT, TTHH theo cột Hàng cầm (Cầm hàng = HTC, Không = KTC). Ô nào không khớp danh mục thì chọn lại (ô chọn có tìm kiếm) hoặc bấm + thêm mới.
 // Các cont cùng BCT + pháp nhân + NCC lập chung 1 PO (Số Ecount / Số CT = BCT), mỗi cont 1 dòng.
 // ============================================================================
 
@@ -35,10 +35,13 @@ export function MuaImportButton({ existing, headSeen, lineSeen, onDone }) {
 
 function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
   const { email, name, isSale } = useApp();
-  const companies = useCollection('companies').rows.filter((c) => c.active !== false);
-  const suppliers = useCollection('suppliers').rows.filter((c) => c.active !== false);
-  const items = useCollection('items').rows.filter((c) => c.active !== false);
-  const warehouses = useCollection('warehouses').rows.filter((w) => w.active !== false).sort((a, b) => String(a.code).localeCompare(String(b.code)));
+  const coC = useCollection('companies'); const spC = useCollection('suppliers'); const itC = useCollection('items'); const whC = useCollection('warehouses');
+  // Chờ danh mục tải xong mới cho chọn file (khớp mã NCC / mã hàng / kho lúc đọc file)
+  const catLoading = coC.loading || spC.loading || itC.loading || whC.loading;
+  const companies = coC.rows.filter((c) => c.active !== false);
+  const suppliers = spC.rows.filter((c) => c.active !== false);
+  const items = itC.rows.filter((c) => c.active !== false);
+  const warehouses = whC.rows.filter((w) => w.active !== false).sort((a, b) => String(a.code).localeCompare(String(b.code)));
   const fileRef = useRef();
   const [fileName, setFileName] = useState('');
   const [rows, setRows] = useState(null);
@@ -46,6 +49,7 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [allDate, setAllDate] = useState(today());
+  const [mergeAll, setMergeAll] = useState(false);
 
   // Trường lưu đơn giá trên dòng PO (trường tự thêm kiểu tiền / số có chữ "giá")
   const priceOpts = useMemo(() => lineSeen.filter((f) => isMoneyField(f) && f.type !== 'formula'), [lineSeen]);
@@ -64,14 +68,17 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
       const list = r.rows.map((x, i) => {
         const co = companies.find((c) => String(c.code).toUpperCase() === x.company)?.code || '';
         const sp = suppliers.find((s) => String(s.code).toUpperCase() === x.supplier) || (x.supplierName ? matchParty({ name: x.supplierName }, suppliers).rec : null);
-        const im = items.find((s) => String(s.code).toUpperCase() === x.item) ? { rec: items.find((s) => String(s.code).toUpperCase() === x.item), how: 'exact' } : matchItem({ code: x.item, name: x.itemName }, items);
+        // File Excel ghi đúng mã: chỉ nhận mã trùng (bỏ qua khoảng trắng / gạch), không đoán theo tên để tránh nhầm mã gần giống
+        const ck = (c) => String(c || '').toUpperCase().replace(/[\s\-_.]/g, '');
+        const hit = items.find((s) => String(s.code).toUpperCase() === x.item) || items.find((s) => ck(s.code) === ck(x.item));
+        const im = { rec: hit || null, how: hit ? 'exact' : '' };
         const same = live.filter((o) => String(o.refNo || '').trim().toUpperCase() === x.bct);
         const dupCont = same.find((o) => (o.lines || []).some((l) => x.contNo && (l.contNo === x.contNo || String(l.note || '').includes(x.contNo))));
         return {
           key: i, sel: !same.length, bct: x.bct, rowNo: x.rowNo, muaFound: x.muaFound,
           date: allDate, company: co, companyRead: x.company, partyCode: sp?.code || '', supplierRead: x.supplier, supplierName: x.supplierName,
           fxRate: num(x.fx), price: num(x.price), item: im.rec?.code || '', itemHow: im.how, itemRead: x.item, itemName: x.itemName,
-          qtyKg: x.qtyKg || '', contNo: x.contNo, contType: x.contType, warehouse: wh, dueDate: x.deliveryDate || x.eta || '', head: x.head,
+          qtyKg: x.qtyKg || '', goodsStatus: x.goodsStatus, pledgedRead: x.pledgedRead, contNo: x.contNo, contType: x.contType, warehouse: wh, dueDate: x.deliveryDate || x.eta || '', head: x.head,
           dup: dupCont ? `Cont đã có ở ${dupCont.id}` : same.length ? `BCT đã có ${same.map((o) => o.id).join(', ')}` : '',
         };
       });
@@ -98,12 +105,28 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
   };
   const picked = (rows || []).filter((r) => r.sel);
   const ready = picked.filter((r) => !missing(r).length);
+  // Gộp vào 1 PO: các dòng chọn phải cùng pháp nhân, nhà cung cấp, tỷ giá
+  const groupKey = (r) => (mergeAll ? 'ALL' : [r.bct, r.company, r.partyCode, r.date, r.fxRate].join('|'));
+  const nPO = new Set(ready.map(groupKey)).size;
+  const mergeProblem = mergeAll && ready.length > 1 ? (['company', 'partyCode', 'fxRate'].filter((k) => new Set(ready.map((r) => String(r[k]))).size > 1)
+    .map((k) => ({ company: 'pháp nhân', partyCode: 'nhà cung cấp', fxRate: 'tỷ giá' })[k])) : [];
+  // Cảnh báo: 1 số cont có nhiều mã hàng
+  const contMulti = useMemo(() => {
+    const m = new Map();
+    for (const r of rows || []) {
+      if (!r.contNo) continue;
+      if (!m.has(r.contNo)) m.set(r.contNo, new Set());
+      m.get(r.contNo).add(r.itemRead || r.item);
+    }
+    return new Map([...m].filter(([, v]) => v.size > 1).map(([k, v]) => [k, [...v]]));
+  }, [rows]);
 
   const create = async () => {
+    if (mergeProblem.length) return setErr(`Không gộp được vào 1 PO: các dòng đã chọn khác ${mergeProblem.join(', ')}. Sửa cho giống nhau hoặc bỏ tích "Gộp vào 1 PO".`);
     setErr(''); setBusy(true);
     const groups = new Map();
     for (const r of ready) {
-      const k = [r.bct, r.company, r.partyCode, r.date, r.fxRate].join('|');
+      const k = groupKey(r);
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(r);
     }
@@ -122,15 +145,16 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
         }
         const lines = g.map((r) => ({
           item: r.item, itemName: itemName.get(r.item) || r.itemName || '', qtyKg: Math.round(Number(r.qtyKg) * 1000) / 1000,
-          dueDate: r.dueDate || '', warehouse: r.warehouse || '', goodsStatus: '', packing: '', contNo: r.contNo || '',
-          note: r.contNo ? `Cont ${r.contNo}${r.contType ? ` (${r.contType})` : ''}` : '',
+          dueDate: r.dueDate || '', warehouse: r.warehouse || '', goodsStatus: r.goodsStatus || '', packing: '', contNo: r.contNo || '',
+          note: [mergeAll && `BCT ${r.bct}`, r.contNo && `Cont ${r.contNo}${r.contType ? ` (${r.contType})` : ''}`].filter(Boolean).join(' · '),
           ...(priceKey && r.price !== '' ? { [priceKey]: Number(r.price) } : {}),
         }));
         const sp = splitSecrets(headSeen, lineSeen, headVals, lines);
         const data = {
           ...sp.head, type: 'PO', orderKind: sp.head.orderKind || 'PON', company: r0.company, date: r0.date || today(),
           partyCode: r0.partyCode, partyName: supName.get(r0.partyCode) || r0.supplierName || '', sales: String(defs.sales || (isSale ? email : '')).trim().toLowerCase(),
-          refNo: r0.bct, tolerancePct: Number(defs.tolerancePct) || 0, note: `Nhập từ file MUA (COST CONT, điểm giao ${info.dest})`,
+          refNo: [...new Set(g.map((r) => r.bct))].join(', '), tolerancePct: Number(defs.tolerancePct) || 0,
+          note: `Nhập từ file MUA (COST CONT, điểm giao ${info.dest})${g.length > 1 && new Set(g.map((r) => r.bct)).size > 1 ? `, gộp BCT ${[...new Set(g.map((r) => r.bct))].join(', ')}` : ''}`,
           lines: sp.lines, ...summarizeLines(sp.lines),
         };
         made.push(await createOrder(data, { email, name }, sp.secrets));
@@ -144,21 +168,35 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
   const coOpts = companies.map((c) => <option key={c.code} value={c.code}>{c.code} – {c.name}</option>);
   const supOpts = suppliers.map((s) => <option key={s.code} value={s.code} data-search={s.fullName || ''}>{s.code} – {s.name}</option>);
   const itemOpts = items.map((s) => <option key={s.code} value={s.code}>{s.code} – {s.name}</option>);
+  const tthhOpts = lineSeen.find((f) => f.key === 'goodsStatus')?.options || ['KTC', 'HTC', 'DGC'];
   const whOpts = warehouses.map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>);
   const allSel = rows?.length && rows.every((r) => r.sel);
+  const actions = (
+    <div className="form-actions mua-actions">
+      <span className="small grow">Đã tích {picked.length} cont · đủ thông tin {ready.length} · tổng {fmtNum(ready.reduce((s, r) => s + (Number(r.qtyKg) || 0), 0))} kg</span>
+      <label className="inline" title="Lập 1 PO chung cho mọi cont đã tích (phải cùng pháp nhân, nhà cung cấp, tỷ giá); bỏ tích = mỗi BCT 1 PO">
+        <input type="checkbox" checked={mergeAll} onChange={(e) => setMergeAll(e.target.checked)} /> <b>Gộp các dòng đã tích vào 1 PO</b>
+      </label>
+      <button className="btn" onClick={onClose}>Thôi</button>
+      <button className="btn primary" disabled={busy || !ready.length || mergeProblem.length > 0} onClick={create}>{busy ? 'Đang lập…' : `✔ Lập ${nPO} PO`}</button>
+    </div>
+  );
 
   return (
     <Modal title="📥 Nhập PO từ file MUA (COST CONT → KHO VAP)" onClose={onClose} wide cls="mua-import" dirty={() => !!rows && !busy}>
       <p className="hint">Chọn file <b>MUA 2026.xlsm</b>. Lấy các cont ở sheet <b>COST CONT</b> có cột <b>ĐIỂM GIAO = {MUA_DEST}</b>, tìm sheet <b>MUA</b> theo số <b>BCT</b> để lấy Nhà cung cấp (MÃ NCC), Đơn giá (USD), Tỷ giá. Các cont cùng BCT lập chung 1 PO, mỗi cont 1 dòng. Ô viền đỏ là chưa khớp danh mục: chọn lại hoặc bấm <b>+</b> để thêm mới.</p>
       <div className="filters">
-        <button className="btn" disabled={busy} onClick={() => fileRef.current.click()}>{busy && !rows ? 'Đang đọc…' : '📂 Chọn file Excel'}</button>
+        <button className="btn" disabled={busy || catLoading} onClick={() => fileRef.current.click()}>{catLoading ? 'Đang tải danh mục…' : busy && !rows ? 'Đang đọc…' : '📂 Chọn file Excel'}</button>
         {fileName && <span className="small">{fileName}</span>}
         <input ref={fileRef} type="file" accept=".xlsx,.xlsm,.xls" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) load(f); e.target.value = ''; }} />
       </div>
       <ErrorBox error={err} />
       {rows && (
         <>
-          <p className="small">Đọc {info.total} dòng COST CONT, có <b>{rows.length}</b> cont giao {info.dest}.{!rows.length && ' Không có dòng nào để lập PO.'}</p>
+          <p className="small">Đọc {info.total} dòng COST CONT, có <b>{rows.length}</b> cont giao {info.dest}.{!rows.length && ' Không có dòng nào để lập PO.'} Tích ô ở cột <b>Chọn</b> (đầu mỗi dòng) để chọn cont, rồi bấm <b>✔ Lập PO</b>.</p>
+          {contMulti.size > 0 && <div className="warn-box">⚠ Có cont nhiều mã hàng: {[...contMulti].map(([c, its]) => `${c} (${its.join(', ')})`).join('; ')}. Kiểm tra lại file trước khi lập PO.</div>}
+          {mergeProblem.length > 0 && <div className="warn-box">Không gộp được vào 1 PO: các dòng đã tích khác {mergeProblem.join(', ')}.</div>}
+          {rows.length > 0 && actions}
           {rows.length > 0 && (
             <div className="filters" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
               <label className="inline">Ngày tạo cho tất cả: <input type="date" value={allDate} onChange={(e) => { setAllDate(e.target.value); setAll('date', e.target.value); }} /></label>
@@ -180,9 +218,9 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
             <div className="table-wrap">
               <table className="mua-table">
                 <thead><tr>
-                  <th><input type="checkbox" checked={!!allSel} onChange={(e) => setAll('sel', e.target.checked)} /></th>
+                  <th className="mua-pick"><label title="Tích / bỏ tích tất cả"><input type="checkbox" checked={!!allSel} onChange={(e) => setAll('sel', e.target.checked)} /> Chọn</label></th>
                   <th>BCT</th><th>Ngày tạo</th><th>Pháp nhân</th><th>Nhà cung cấp</th><th>Tiền tệ</th><th className="num">Đơn giá (USD)</th><th className="num">Tỷ giá (VNĐ)</th>
-                  <th>Mã hàng</th><th>Tên hàng</th><th className="num">Số lượng (kg)</th><th>Số cont</th><th>Kho nhập</th><th>Ngày giao (ETA)</th><th>Kiểm tra</th>
+                  <th>Mã hàng</th><th>Tên hàng</th><th className="num">Số lượng (kg)</th><th>Số cont</th><th title="Theo cột Hàng cầm của COST CONT: Cầm hàng = HTC, Không = KTC">TTHH</th><th>Kho nhập</th><th>Ngày giao (ETA)</th><th>Kiểm tra</th>
                 </tr></thead>
                 <tbody>
                   {rows.map((r) => {
@@ -190,7 +228,7 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
                     const bad = (k) => (!r[k] ? 'cell-bad' : '');
                     return (
                       <tr key={r.key} className={r.sel ? '' : 'muted'}>
-                        <td><input type="checkbox" checked={r.sel} onChange={(e) => setRow(r.key, 'sel', e.target.checked)} /></td>
+                        <td className="mua-pick"><input type="checkbox" checked={r.sel} title="Tích để lập PO cho cont này" onChange={(e) => setRow(r.key, 'sel', e.target.checked)} /></td>
                         <td className="mono" title={`COST CONT dòng ${r.rowNo}`}>{r.bct}</td>
                         <td><input type="date" value={r.date} onChange={(e) => setRow(r.key, 'date', e.target.value)} /></td>
                         <td className={bad('company')}>
@@ -222,6 +260,12 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
                         <td style={{ minWidth: 180 }}>{(r.item && itemName.get(r.item)) || r.itemName}</td>
                         <td className="num"><input type="number" step="any" value={r.qtyKg} onChange={(e) => setRow(r.key, 'qtyKg', num(e.target.value))} style={{ width: 90 }} /></td>
                         <td className="mono">{r.contNo}{r.contType && <span className="small"> ({r.contType})</span>}</td>
+                        <td>
+                          <Select value={r.goodsStatus} onChange={(e) => setRow(r.key, 'goodsStatus', e.target.value)} style={{ width: 80 }}>
+                            <option value="">--</option>{tthhOpts.map((o) => <option key={o} value={o}>{o}</option>)}
+                          </Select>
+                          {r.pledgedRead && <div className="small">{r.pledgedRead}</div>}
+                        </td>
                         <td style={{ minWidth: 170 }}>
                           <WithAdd cat="warehouses" onAdded={(id) => setRow(r.key, 'warehouse', id)}>
                             <Select value={r.warehouse} onChange={(e) => setRow(r.key, 'warehouse', e.target.value)}>
@@ -232,6 +276,7 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
                         <td><input type="date" value={r.dueDate} onChange={(e) => setRow(r.key, 'dueDate', e.target.value)} /></td>
                         <td>
                           {miss.length ? <span className="badge red">⚠ thiếu {miss.join(', ')}</span> : <span className="badge green">✓ đủ</span>}
+                          {contMulti.has(r.contNo) && <div><span className="badge amber" title={contMulti.get(r.contNo).join(', ')}>⚠ Cont {r.contNo} có {contMulti.get(r.contNo).length} mã hàng</span></div>}
                           {r.dup && <div><span className="badge amber" title="Tích chọn nếu vẫn muốn lập thêm PO">{r.dup}</span></div>}
                         </td>
                       </tr>
@@ -241,11 +286,7 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
               </table>
             </div>
           )}
-          <div className="form-actions">
-            <span className="small grow">Chọn {picked.length} cont · đủ thông tin {ready.length} · tổng {fmtNum(ready.reduce((s, r) => s + (Number(r.qtyKg) || 0), 0))} kg</span>
-            <button className="btn" onClick={onClose}>Thôi</button>
-            <button className="btn primary" disabled={busy || !ready.length} onClick={create}>{busy ? 'Đang lập…' : `Lập PO (${new Set(ready.map((r) => [r.bct, r.company, r.partyCode, r.date, r.fxRate].join('|'))).size})`}</button>
-          </div>
+          {actions}
         </>
       )}
     </Modal>

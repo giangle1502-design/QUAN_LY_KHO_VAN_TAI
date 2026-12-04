@@ -1205,3 +1205,6 @@ table.out-table select.need, table.out-table .need { border-color: var(--amber);
 .mua-table td, .mua-table th { padding: 3px 5px; }
 .mua-table .ss-trigger, .mua-table select { max-width: 210px; }
 .mua-table input[type=date] { width: 130px; }
+.mua-table .mua-pick { position: sticky; left: 0; z-index: 1; background: #fff; text-align: center; white-space: nowrap; }
+.mua-table th.mua-pick { background: var(--th-bg, #8DB4E2); z-index: 2; }
+.mua-table .mua-pick input[type=checkbox], .mua-actions input[type=checkbox] { width: 18px; height: 18px; vertical-align: middle; cursor: pointer; }
