@@ -56,23 +56,30 @@ export function splitByCapacity(line, info) {
 
 // Vị trí đang có hàng nhưng số pallet ghi trên vị trí thấp hơn tồn thực tế (VD phiếu nhập cũ chỉ ghi kg, không ghi pallet):
 // lấy số pallet theo tồn (quy đổi kg / bao theo quy cách mã hàng) để danh sách chọn vị trí, cảnh báo sức chứa không báo "trống" sai.
-// stockRows: tồn của kho đang thao tác; itemMap: mã hàng → bản ghi
+// stockRows: tồn của kho đang thao tác (kho thuộc kho chung: tồn mọi kho pháp nhân dùng chung vị trí); itemMap: mã hàng → bản ghi
 export function withStockOccupancy(locations, stockRows, itemMap) {
   const occ = new Map();
   for (const r of stockRows || []) {
     if (!r.location || (n(r.kg) <= EPS && n(r.bags) <= EPS && n(r.pallets) <= EPS)) continue;
-    const o = occ.get(r.location) || { pallets: 0, kg: 0 };
+    const o = occ.get(r.location) || { pallets: 0, kg: 0, items: new Map() };
     o.pallets = r3(o.pallets + estPallets(itemMap?.get(r.item), r));
     o.kg = r3(o.kg + Math.max(0, n(r.kg)));
+    if (r.item) o.items.set(r.item, r3((o.items.get(r.item) || 0) + Math.max(0, n(r.kg))));
     occ.set(r.location, o);
   }
   if (!occ.size) return locations;
   return locations.map((l) => {
     const o = occ.get(l.code);
     if (!o) return l;
-    return { ...l, currentPallets: Math.max(n(l.currentPallets), o.pallets), stockKg: o.kg };
+    // items: mã hàng đang chứa ở vị trí (nhiều kg trước) — hiện trong ô chọn vị trí, tìm theo mã hàng, cảnh báo khác mã
+    const items = [...o.items.entries()].sort((a, b) => b[1] - a[1]).map(([code]) => code);
+    return { ...l, currentPallets: Math.max(n(l.currentPallets), o.pallets), stockKg: o.kg, items };
   });
 }
+
+export const DIFF_ITEM_MSG = 'Vị trí này không cùng mã hàng, bạn có muốn nhập vào không';
+// Vị trí đang chứa mã hàng khác với mã của dòng (vị trí trống hoặc chưa chọn mã: không tính)
+export const otherItemsAt = (loc, item) => (!loc || !item || !loc.items?.length || loc.items.includes(item) ? null : loc.items);
 
 // Vị trí có tính sức chứa (khai báo sức chứa, kho không tích "Không cần sức chứa")
 export const hasCapacity = (loc) => !!loc && n(loc.capacity) > 0 && !noCapacity(loc.warehouse);
