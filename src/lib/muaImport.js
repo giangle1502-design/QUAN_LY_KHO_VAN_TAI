@@ -1,0 +1,118 @@
+// Nhập PO từ file MUA 2026.xlsm (LE, 04/12/2026):
+//  - Mỗi dòng sheet "COST CONT" có ĐIỂM GIAO = "KHO VAP" là 1 cont → 1 dòng PO, Số lượng = SỐ LƯỢNG 1 CONT.
+//  - Tìm thông tin mua ở sheet "MUA" theo BCT (cột Số CT), ưu tiên dòng cùng MÃ HÀNG:
+//    Nhà cung cấp = MÃ NCC, Đơn giá = ĐƠN GIÁ (USD), Tỷ giá = TỶ GIÁ (VNĐ), Tên hàng, thông tin nhập khẩu (LC, tờ khai…).
+//  - Các cont cùng BCT + pháp nhân + NCC gộp thành 1 PO (Số Ecount / Số CT = BCT), tiền tệ USD.
+import * as XLSX from 'xlsx';
+import { norm } from './utils';
+import { toNumber, toYmd } from './excel';
+
+export const MUA_DEST = 'KHO VAP';
+
+const COST = {
+  bct: ['bct', 'so bct', 'so ct'], company: ['phap nhan'], supplier: ['ncc', 'ma ncc'], item: ['ma hang'],
+  qty: ['so luong 1 cont'], contType: ['loai cont'], contNo: ['so cont'], deliveryDate: ['ngay giao'], dest: ['diem giao'],
+  customsNo: ['so to khai'], customsDate: ['ngay khai'], customsLane: ['luong khai'], shippingLine: ['hang tau'], bookingNo: ['so bill'],
+};
+const MUA = {
+  bct: ['so ct', 'bct', 'so bct'], company: ['phap nhan'], importKind: ['hinh thuc'], supplier: ['ma ncc'], supplierName: ['ten ncc'],
+  item: ['ma hang'], itemName: ['ten hang'], price: ['don gia (usd)', 'don gia'], fx: ['ty gia (vnd)', 'ty gia'],
+  contractDate: ['ngay hd'], contractNo: ['ma hd'], origin: ['orig'], bank: ['bank gd'], lcDate: ['date lc'], lcNo: ['lc no.', 'lc no'],
+  customsDate: ['date khai hq'], customsNo: ['so to khai'], port: ['cang nhap'], shippingLine: ['hang tau'], bookingNo: ['book no'],
+  eta: ['eta'], bctNote: ['ghi chu bct'], paymentDue: ['han tt'], paymentTerm: ['payment term'], incoterm: ['inco term', 'incoterm'],
+  lcStatus: ['lc status'], pledge: ['cam hang'], customsStatus: ['tt to khai'], localFee: ['phi local'], localFeeInvoice: ['hd phi local'],
+  insuranceFee: ['phi bao hiem'], insuranceInvoice: ['hoa don phi bh'],
+};
+// Trường thông tin nhập khẩu của PO (catalogs PO_IMPORT_FIELDS) lấy từ sheet MUA
+export const MUA_HEAD_KEYS = ['importKind', 'contractDate', 'contractNo', 'origin', 'bank', 'lcDate', 'lcNo', 'customsDate', 'customsNo', 'port', 'shippingLine',
+  'bookingNo', 'bctNote', 'paymentDue', 'paymentTerm', 'incoterm', 'lcStatus', 'pledge', 'customsStatus', 'customsLane', 'localFee', 'localFeeInvoice', 'insuranceFee', 'insuranceInvoice'];
+const DATE_KEYS = ['contractDate', 'lcDate', 'customsDate', 'paymentDue', 'eta', 'deliveryDate'];
+const NUM_KEYS = ['localFee', 'insuranceFee'];
+
+// BCT: 1429 (số) = "1429"; "599.1" giữ nguyên
+export function bctKey(v) {
+  if (v == null) return '';
+  if (typeof v === 'number') return String(v);
+  const s = String(v).trim();
+  return /^\d+(\.\d+)?$/.test(s) ? String(Number(s)) : s.toUpperCase();
+}
+const findSheet = (wb, ...names) => wb.SheetNames.find((x) => names.includes(norm(x)));
+
+// Dòng tiêu đề: dòng đầu (trong 10 dòng) có đủ các cột cần
+function table(ws, spec, need) {
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+  for (let h = 0; h < Math.min(10, rows.length); h++) {
+    const heads = rows[h].map((x) => norm(x));
+    const col = {};
+    for (const [k, alts] of Object.entries(spec)) {
+      let i = -1;
+      for (const a of alts) { i = heads.indexOf(a); if (i >= 0) break; }
+      col[k] = i;
+    }
+    if (need.every((k) => col[k] >= 0)) return { col, rows: rows.slice(h + 1).map((r, j) => ({ r, rowNo: h + j + 2 })) };
+  }
+  return null;
+}
+const cell = (t, x, k) => (t.col[k] >= 0 ? x.r[t.col[k]] : '');
+const txt = (v) => (v instanceof Date ? toYmd(v) : String(v ?? '').trim());
+
+// Đọc workbook → { rows: [dòng cont KHO VAP đã ghép MUA], total, dest, sheets }
+export function parseMuaWorkbook(wb, dest = MUA_DEST) {
+  const cs = findSheet(wb, 'cost cont');
+  const ms = findSheet(wb, 'mua');
+  if (!cs || !ms) throw new Error(`File cần có sheet "COST CONT" và sheet "MUA" (đang có: ${wb.SheetNames.join(', ')}).`);
+  const ct = table(wb.Sheets[cs], COST, ['bct', 'dest', 'qty']);
+  if (!ct) throw new Error('Sheet COST CONT thiếu cột BCT, ĐIỂM GIAO hoặc SỐ LƯỢNG 1 CONT.');
+  const mt = table(wb.Sheets[ms], MUA, ['bct']);
+  if (!mt) throw new Error('Sheet MUA thiếu cột Số CT (BCT).');
+  const byBct = new Map();
+  for (const x of mt.rows) {
+    const k = bctKey(cell(mt, x, 'bct'));
+    if (!k) continue;
+    if (!byBct.has(k)) byBct.set(k, []);
+    byBct.get(k).push(x);
+  }
+  const want = norm(dest);
+  const out = [];
+  let total = 0;
+  for (const x of ct.rows) {
+    const bct = bctKey(cell(ct, x, 'bct'));
+    if (!bct) continue;
+    total++;
+    if (norm(cell(ct, x, 'dest')) !== want) continue;
+    const item = txt(cell(ct, x, 'item')).toUpperCase();
+    const cands = byBct.get(bct) || [];
+    const m = cands.find((y) => norm(cell(mt, y, 'item')) === norm(item)) || cands[0] || null;
+    const mv = (k) => (m ? cell(mt, m, k) : '');
+    const head = {};
+    for (const k of MUA_HEAD_KEYS) {
+      // Cost cont ghi tờ khai / hãng tàu / bill theo từng cont: ưu tiên cost cont khi có
+      const v = ['customsNo', 'customsDate', 'customsLane', 'shippingLine', 'bookingNo'].includes(k) && txt(cell(ct, x, k)) ? cell(ct, x, k) : mv(k);
+      if (DATE_KEYS.includes(k)) head[k] = toYmd(v);
+      else if (NUM_KEYS.includes(k)) head[k] = toNumber(v) ?? '';
+      else head[k] = txt(v);
+    }
+    out.push({
+      rowNo: x.rowNo, bct, muaRow: m?.rowNo || null, muaFound: !!m,
+      company: (txt(cell(ct, x, 'company')) || txt(mv('company'))).toUpperCase(),
+      supplier: (txt(mv('supplier')) || txt(cell(ct, x, 'supplier'))).toUpperCase(), supplierName: txt(mv('supplierName')),
+      item: item || txt(mv('item')).toUpperCase(), itemName: txt(mv('itemName')).replace(/\s+/g, ' '),
+      qtyKg: toNumber(cell(ct, x, 'qty')) || 0, price: toNumber(mv('price')) ?? '', fx: toNumber(mv('fx')) ?? '',
+      contNo: txt(cell(ct, x, 'contNo')).toUpperCase(), contType: txt(cell(ct, x, 'contType')),
+      deliveryDate: toYmd(cell(ct, x, 'deliveryDate')), eta: toYmd(mv('eta')), dest: txt(cell(ct, x, 'dest')), head,
+    });
+  }
+  return { rows: out, total, dest, sheets: { cost: cs, mua: ms } };
+}
+
+export async function readMuaFile(file, dest) {
+  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+  return parseMuaWorkbook(wb, dest);
+}
+
+// Giá trị chọn trong danh sách (vd. "Da khai" → "Đã khai") theo tên không dấu
+export function pickOption(v, options = []) {
+  if (!v) return v;
+  const k = norm(v);
+  return options.find((o) => norm(o) === k) || v;
+}

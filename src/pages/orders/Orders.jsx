@@ -21,6 +21,7 @@ import SlipList from './Slips';
 import SOForm from './SOForm';
 import OrderGrid from './OrderGrid';
 import { ScanButton } from '../../components/ScanSlip';
+import { MuaImportButton } from './MuaImport';
 import DrtList, { DrtButton } from './Returns';
 import RtvList, { RtvButton } from './VendorReturns';
 import { ColumnPicker, WithAdd } from '../../components/FormTools';
@@ -374,6 +375,7 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
           <button className="btn" onClick={exportExcel}>⬇ Excel</button>
           {canManage && !sto && <ImportOrders type={type} existing={rows} onDone={setMsg} />}
           {isAdmin && noSales.length > 0 && <button className="btn" onClick={fillSales} title="Sale chỉ thấy đơn có Sale phụ trách là mình">Gán sale cho {noSales.length} đơn cũ</button>}
+          {canManage && type === 'PO' && <MuaImportButton existing={rows} headSeen={headSeen} lineSeen={lineSeen} onDone={setMsg} />}
           {canManage && <ScanButton want={type} autoOpen={startScan} onAutoDone={onNewDone} onDraft={setDraft} />}
           {canManage && <button className="btn primary" onClick={() => setEdit('new')}>+ Lập {meta.short}</button>}
         </div>
