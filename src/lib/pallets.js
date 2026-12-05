@@ -109,11 +109,17 @@ export function palletError(v, m, kind = 'out', { managed = true } = {}) {
   return '';
 }
 
+// Phiếu nhập hàng Kiện chưa chọn loại pallet (LE 05/12/2026): cho lưu trước để in nhãn, nhân viên chọn loại pallet sau.
+// Phiếu ghi palletPending = true, chưa cộng tồn pallet; danh sách phiếu kho nhắc "Chưa chọn loại pallet" đến khi cập nhật.
+export const palletLater = (v, m, kind, { managed = true } = {}) => kind === 'in' && v?.palletMode === 'pallet' && managed && !!palletError(v, m, 'in', { managed });
+export const needsPalletType = (m) => m?.type === 'in' && m.palletPending === true && m.status !== 'cancelled';
+
 // Ghi gọn chọn lựa pallet để lưu trên phiếu
 export function cleanPallets(v, m, kind = 'out', { managed = true } = {}) {
-  if (v.palletMode !== 'pallet' || !managed) return { palletMode: v.palletMode || '', pallets: [] };
+  if (v.palletMode !== 'pallet' || !managed) return { palletMode: v.palletMode || '', pallets: [], ...(kind === 'in' ? { palletPending: false } : {}) };
+  if (palletLater(v, m, kind, { managed })) return { palletMode: 'pallet', pallets: [], palletPending: true };
   return {
-    palletMode: 'pallet',
+    palletMode: 'pallet', ...(kind === 'in' ? { palletPending: false } : {}),
     pallets: v.pallets.filter((p) => kind !== 'in' || p.code).map((p) => ({
       code: p.code, name: p.name || '', material: p.material || '', qty: n(p.qty), to: kind === 'in' ? 'in' : p.to,
       ...(p.to === 'carrier' ? { carrier: p.carrier || m?.carrier || '', carrierName: p.carrierName || m?.carrierName || '' } : {}),
@@ -128,15 +134,16 @@ export async function setSlipPallets(id, v, user, { managed = true } = {}) {
     const s = await tx.get(ref);
     if (!s.exists()) throw new Error(`Không tìm thấy phiếu ${id}.`);
     const m = s.data();
-    if (m.type !== 'out' || m.status === 'cancelled') throw new Error('Chỉ chọn pallet cho phiếu xuất chưa hủy.');
-    const next = cleanPallets(v, m, 'out', { managed });
+    if (!['out', 'in'].includes(m.type) || m.status === 'cancelled') throw new Error('Chỉ chọn pallet cho phiếu xuất / nhập chưa hủy.');
+    const kind = m.type;
+    const next = cleanPallets(v, m, kind, { managed });
     // Phiếu chờ giải chấp chưa ghi tồn: pallet tính khi phiếu được ghi xuất
     const live = m.status === 'posted';
     const write = live ? await readPallets(tx, [...palletEffects(m, -1), ...palletEffects({ ...m, ...next }, 1)]) : null;
     const at = new Date().toISOString();
     if (write) write(user, id);
     tx.update(ref, { ...next, updatedAt: at, updatedBy: user.email,
-      history: [...(m.history || []), { at, by: user.email, byName: user.name, action: `Hình thức xuất: ${next.palletMode === 'pallet' ? `Kiện, ${palletText(next)}` : 'Xá (không pallet)'}` }] });
+      history: [...(m.history || []), { at, by: user.email, byName: user.name, action: `${kind === 'in' ? 'Hàng về' : 'Hình thức xuất'}: ${next.palletMode === 'pallet' ? (next.palletPending ? 'Kiện, chưa chọn loại pallet' : `Kiện, ${palletText(next)}`) : 'Xá (không pallet)'}` }] });
   });
 }
 

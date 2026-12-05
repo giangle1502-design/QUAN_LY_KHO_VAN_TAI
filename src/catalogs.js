@@ -285,6 +285,8 @@ export const CATALOGS = [
       { key: 'name', label: 'Tên kho', type: 'text', required: true },
       { key: 'company', label: 'Pháp nhân', type: 'ref', ref: 'companies',
         help: 'Công ty sở hữu hàng trong kho này (VD kho VAP-Cảng → VAP): lập phiếu ở kho này tự điền công ty chủ hàng. Để trống: chọn công ty trên phiếu' },
+      { key: 'alsoCompanies', label: 'Pháp nhân khác dùng chung kho', type: 'multiref', ref: 'companies',
+        help: 'Kho thuộc nhiều pháp nhân (VD VAPD: pháp nhân VAPC, dùng chung cho DAMC): tích thêm các pháp nhân khác. Chọn công ty nào trên đơn / phiếu thì ô chọn kho hiện kho của pháp nhân chính và các kho có tích công ty đó' },
       { key: 'noCapacity', label: 'Không cần sức chứa', type: 'checkbox',
         help: 'Tích với kho cảng, mua nội địa, 3PL (Sotrans, Linh Phát…): vị trí không bắt nhập sức chứa, không cảnh báo vượt sức chứa' },
       { key: 'poReceive', label: 'Nhận hàng mua (PO)', type: 'checkbox',

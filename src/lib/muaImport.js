@@ -1,5 +1,7 @@
 // Nhập PO từ file MUA 2026.xlsm (LE, 04/12/2026):
-//  - Mỗi dòng sheet "COST CONT" có ĐIỂM GIAO = "KHO VAP" là 1 cont → 1 dòng PO, Số lượng = SỐ LƯỢNG 1 CONT.
+//  - Mỗi dòng sheet "COST CONT" có ĐIỂM GIAO = "KHO ĐỨC HÒA 1" (trước 05/12/2026 ghi "KHO VAP") là 1 cont → 1 dòng PO, Số lượng = SỐ LƯỢNG 1 CONT.
+//  - Kho nhập theo cột PHÁP NHÂN (LE 05/12/2026): VAP → VAPD, PLA → PLAD, DAM → DKDH (MUA_WH).
+//  - Cột "Hình thức vận chuyển": pallet → Kiện, xá → Xá (dòng trống lấy theo dòng khác cùng BCT).
 //  - Tìm thông tin mua ở sheet "MUA" theo BCT (cột Số CT), ưu tiên dòng cùng MÃ HÀNG:
 //    Nhà cung cấp = MÃ NCC, Đơn giá = ĐƠN GIÁ (USD), Tỷ giá = TỶ GIÁ (VNĐ), Tên hàng, thông tin nhập khẩu (LC, tờ khai…).
 //  - Các cont cùng BCT + pháp nhân + NCC gộp thành 1 PO (Số Ecount / Số CT = BCT), tiền tệ USD.
@@ -7,12 +9,24 @@ import * as XLSX from 'xlsx';
 import { norm } from './utils';
 import { toNumber, toYmd } from './excel';
 
-export const MUA_DEST = 'KHO VAP';
+export const MUA_DEST = 'KHO ĐỨC HÒA 1';
+// Điểm giao nhận: tên mới và tên cũ
+export const MUA_DESTS = ['KHO ĐỨC HÒA 1', 'KHO VAP'];
+// Kho nhập theo pháp nhân ghi trong file (VAP / PLA / DAM)
+export const MUA_WH = { VAP: 'VAPD', PLA: 'PLAD', DAM: 'DKDH' };
+// Cột Hình thức vận chuyển: pallet / kiện → Kiện, xá → Xá
+export function packingOf(v) {
+  const k = norm(v);
+  if (!k) return '';
+  if (k.includes('pallet') || k.includes('kien')) return 'Kiện';
+  if (/^xa\b/.test(k) || k === 'xa') return 'Xá';
+  return '';
+}
 
 const COST = {
   bct: ['bct', 'so bct', 'so ct'], company: ['phap nhan'], supplier: ['ncc', 'ma ncc'], item: ['ma hang'],
   qty: ['so luong 1 cont'], contType: ['loai cont'], contNo: ['so cont'], deliveryDate: ['ngay giao'], dest: ['diem giao'],
-  pledged: ['hang cam'], customsNo: ['so to khai'], customsDate: ['ngay khai'], customsLane: ['luong khai'], shippingLine: ['hang tau'], bookingNo: ['so bill'],
+  pledged: ['hang cam'], packing: ['hinh thuc van chuyen'], customsNo: ['so to khai'], customsDate: ['ngay khai'], customsLane: ['luong khai'], shippingLine: ['hang tau'], bookingNo: ['so bill'],
 };
 const MUA = {
   bct: ['so ct', 'bct', 'so bct'], company: ['phap nhan'], importKind: ['hinh thuc'], supplier: ['ma ncc'], supplierName: ['ten ncc'],
@@ -65,8 +79,8 @@ function table(ws, spec, need) {
 const cell = (t, x, k) => (t.col[k] >= 0 ? x.r[t.col[k]] : '');
 const txt = (v) => (v instanceof Date ? toYmd(v) : String(v ?? '').trim());
 
-// Đọc workbook → { rows: [dòng cont KHO VAP đã ghép MUA], total, dest, sheets }
-export function parseMuaWorkbook(wb, dest = MUA_DEST) {
+// Đọc workbook → { rows: [dòng cont KHO ĐỨC HÒA 1 / KHO VAP đã ghép MUA], total, dest, sheets }
+export function parseMuaWorkbook(wb, dest = MUA_DESTS) {
   const cs = findSheet(wb, 'cost cont');
   const ms = findSheet(wb, 'mua');
   if (!cs || !ms) throw new Error(`File cần có sheet "COST CONT" và sheet "MUA" (đang có: ${wb.SheetNames.join(', ')}).`);
@@ -81,14 +95,20 @@ export function parseMuaWorkbook(wb, dest = MUA_DEST) {
     if (!byBct.has(k)) byBct.set(k, []);
     byBct.get(k).push(x);
   }
-  const want = norm(dest);
+  const want = new Set((Array.isArray(dest) ? dest : [dest]).map(norm));
+  // Hình thức vận chuyển thường chỉ ghi ở dòng đầu của BCT: dòng trống lấy theo BCT
+  const packByBct = new Map();
+  for (const x of ct.rows) {
+    const k = bctKey(cell(ct, x, 'bct')); const p = packingOf(cell(ct, x, 'packing'));
+    if (k && p && !packByBct.has(k)) packByBct.set(k, p);
+  }
   const out = [];
   let total = 0;
   for (const x of ct.rows) {
     const bct = bctKey(cell(ct, x, 'bct'));
     if (!bct) continue;
     total++;
-    if (norm(cell(ct, x, 'dest')) !== want) continue;
+    if (!want.has(norm(cell(ct, x, 'dest')))) continue;
     const item = txt(cell(ct, x, 'item')).toUpperCase();
     const cands = byBct.get(bct) || [];
     const m = cands.find((y) => norm(cell(mt, y, 'item')) === norm(item)) || cands[0] || null;
@@ -108,11 +128,12 @@ export function parseMuaWorkbook(wb, dest = MUA_DEST) {
       item: item || txt(mv('item')).toUpperCase(), itemName: txt(mv('itemName')).replace(/\s+/g, ' '),
       qtyKg: toNumber(cell(ct, x, 'qty')) || 0, price: toNumber(mv('price')) ?? '', fx: toNumber(mv('fx')) ?? '',
       goodsStatus: goodsStatusOf(cell(ct, x, 'pledged')), pledgedRead: txt(cell(ct, x, 'pledged')),
+      packing: packingOf(cell(ct, x, 'packing')) || packByBct.get(bct) || '', packingRead: txt(cell(ct, x, 'packing')),
       contNo: txt(cell(ct, x, 'contNo')).toUpperCase(), contType: txt(cell(ct, x, 'contType')),
       deliveryDate: toYmd(cell(ct, x, 'deliveryDate')), eta: toYmd(mv('eta')), dest: txt(cell(ct, x, 'dest')), head,
     });
   }
-  return { rows: out, total, dest, sheets: { cost: cs, mua: ms } };
+  return { rows: out, total, dest: (Array.isArray(dest) ? dest : [dest]).join(' / '), sheets: { cost: cs, mua: ms } };
 }
 
 export async function readMuaFile(file, dest) {
