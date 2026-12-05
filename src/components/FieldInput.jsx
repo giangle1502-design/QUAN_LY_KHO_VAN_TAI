@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useCollection } from '../lib/hooks';
 import { catalogByKey, refLabel, refValue } from '../catalogs';
@@ -121,33 +121,16 @@ function RefInput({ field: f, value, onChange, disabled, onPick }) {
   const opts = useMemo(() => (f.refAlso
     ? [...also.map((o) => ({ ...o, label: `${o.label} (kho chung)` })), ...main.filter((o) => o.value === value || locWh(o.value) === o.value)]
     : main), [main, also, f.refAlso, value, whTick]); // eslint-disable-line react-hooks/exhaustive-deps
-  const listId = `dl-${f.key}`;
   const known = !value || opts.some((o) => o.value === value);
-  // Gõ mã trước khi danh mục tải xong: tự điền khi dữ liệu về
-  const pending = useRef('');
-  useEffect(() => {
-    if (!pending.current) return;
-    const hit = opts.find((o) => o.value === pending.current);
-    if (hit) { pending.current = ''; onPick?.(f, hit.row); }
-  }, [opts, f, onPick]);
+  // Ô chọn có tìm kiếm (không dùng datalist: datalist chỉ gợi ý mục khớp chữ đang có trong ô, nên ô đã có giá trị thì không đổi được sang mục khác)
   return (
     <div className="cell-add ref-input">
-      <input
-        list={listId}
-        value={value ?? ''}
-        disabled={disabled}
-        placeholder={`Gõ hoặc chọn ${catalogByKey(f.ref)?.short || ''}`}
-        onChange={(e) => {
-          const v = e.target.value;
-          onChange(v);
-          const hit = opts.find((o) => o.value === v);
-          if (hit && onPick) onPick(f, hit.row);
-          pending.current = hit ? '' : v;
-        }}
-      />
-      <datalist id={listId}>
-        {opts.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </datalist>
+      <Select value={value ?? ''} disabled={disabled} searchable
+        onChange={(e) => { const v = e.target.value; onChange(v); const hit = opts.find((o) => o.value === v); if (hit && onPick) onPick(f, hit.row); }}>
+        <option value="">{`-- Chọn ${catalogByKey(f.ref)?.short || ''} --`}</option>
+        {!known && <option value={value}>{value} (không có trong danh mục)</option>}
+        {opts.map((o) => <option key={o.value} value={o.value}>{o.label || o.value}</option>)}
+      </Select>
       {!disabled && !f.noQuickAdd && <QuickAdd catKey={f.ref} preset={f.addPreset} value={main.some((o) => o.value === value) ? value : ''} onAdded={(id, rec) => { const v = rec ? refValue(f.ref, rec) || id : id; onChange(v); if (rec) onPick?.(f, rec); }} />}
       {!known && <small className="req" style={{ flexBasis: '100%' }}>Không có trong danh mục {catalogByKey(f.ref)?.short}</small>}
     </div>

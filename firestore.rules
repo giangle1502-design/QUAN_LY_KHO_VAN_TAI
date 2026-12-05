@@ -404,6 +404,10 @@ service cloud.firestore {
         || (hasRole('thu_kho') && resource.data.type == 'out' && resource.data.status != 'cancelled' && inMyWarehouse(resource.data.warehouse)
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['plate', 'carrier', 'carrierName', 'idCard', 'driverName', 'driverPhone', 'palletMode', 'pallets', 'history', 'updatedAt', 'updatedBy']))
+        // Phiếu nhập hàng Kiện lưu trước chưa chọn loại pallet: thủ kho chọn loại pallet sau (05/12/2026)
+        || (hasRole('thu_kho') && resource.data.type == 'in' && resource.data.status != 'cancelled' && inMyWarehouse(resource.data.warehouse)
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['palletMode', 'pallets', 'palletPending', 'history', 'updatedAt', 'updatedBy']))
         // Bốc xếp của phiếu nhập / xuất: thủ kho (kho của mình), kế toán bổ sung / sửa sau khi lập
         || (((hasRole('thu_kho') && inMyWarehouse(resource.data.warehouse)) || hasRole('ke_toan'))
           && resource.data.type in ['in', 'out'] && resource.data.status != 'cancelled'

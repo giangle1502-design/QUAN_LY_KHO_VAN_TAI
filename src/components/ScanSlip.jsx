@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useCollection, useOrders } from '../lib/hooks';
 import { fmtNum } from '../lib/utils';
-import { matchItem, matchParty, ocrImage, parseSlip } from '../lib/docScan';
+import { ecountWarehouse, matchItem, matchParty, ocrImage, parseSlip } from '../lib/docScan';
 import { ErrorBox, Modal } from './ui';
 import { QuickAdd, WithAdd } from './FormTools';
 import Select from './Select';
@@ -24,11 +24,14 @@ export function buildDraft(scan, target, cat, extra = {}) {
   const coM = matchParty(sell ? scan.seller : { name: scan.toCompany }, cat.companies);
   const company = coM.rec?.code || '';
   const partyM = target === 'SO' && sell ? matchParty(scan.buyer, cat.soldto) : { rec: null, how: '' };
+  // Phiếu đề nghị nhập kho → PO: Kho nhập theo ô "Kho nhập" (VAP - KHO ĐỨC HÒA 1 → VAPD, PLA - KHO ĐỨC HÒA 1 → PLAD)
+  const inWh = !sell && target === 'PO' && scan.warehouse ? ecountWarehouse(scan.warehouse, cat.warehouses || [])?.code || '' : '';
   const lines = scan.lines.map((l) => {
     const m = matchItem(l, cat.items);
     return {
       item: m.rec?.code || '', itemName: m.rec?.name || l.name || '', qtyKg: l.qtyKg ?? '',
       ...(target === 'STO' ? { fromWarehouse: extra.fromWh || '' } : {}),
+      ...(inWh ? { warehouse: inWh } : {}),
     };
   });
   return {
@@ -239,6 +242,11 @@ export function ScanPanel({ draft, type, h, setH, setHead, lines, setLine, party
                   <input value={e.plate || ''} placeholder="Số xe / cont" onChange={(ev) => setE('plate', ev.target.value.toUpperCase())} style={{ width: 160 }} />
                   {scan.plate && e.plate !== scan.plate && <span className="small"> ảnh đọc: {scan.plate}</span>}
                 </td></tr>
+              )}
+              {!sell && type === 'PO' && (
+                <tr><th>Kho nhập</th><td>{scan.warehouse || '?'} {lines.some((l) => l.warehouse)
+                  ? <><Tag how="exact" /> <span className="small">→ kho <b>{[...new Set(lines.map((l) => l.warehouse).filter(Boolean))].join(', ')}</b> ở dòng hàng</span></>
+                  : <><Tag how="" /> <span className="small">chọn ở cột Kho nhập</span></>}</td></tr>
               )}
             </tbody>
           </table>

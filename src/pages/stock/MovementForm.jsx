@@ -29,7 +29,7 @@ import { CloseButton, ErrorBox, Field, Modal, noSel } from '../../components/ui'
 import { QuickAdd, WithAdd } from '../../components/FormTools';
 import { ItemCode, ItemStockModal } from '../../components/ItemStock';
 import PalletChoice from '../../components/PalletChoice';
-import { cleanPallets, packingMode, palletError, palletManaged } from '../../lib/pallets';
+import { cleanPallets, packingMode, palletError, palletLater, palletManaged } from '../../lib/pallets';
 import { OVER_CAP_CONFIRM, OVER_CAP_MSG, capacityCheck, hasCapacity, splitByCapacity, withStockOccupancy, DIFF_ITEM_MSG, otherItemsAt } from '../../lib/capacity';
 import Select from '../../components/Select';
 import LotListImport from '../../components/LotListImport';
@@ -180,6 +180,7 @@ function Form({ type }) {
   const [doneCross, setDoneCross] = useState('');
   const [doneTrip, setDoneTrip] = useState('');
   const [doneGroup, setDoneGroup] = useState(null);
+  const [donePalLater, setDonePalLater] = useState(false); // phiếu nhập hàng Kiện chưa chọn loại pallet
   const [donePosted, setDonePosted] = useState(false); // phiếu nhập đã ghi tồn ngay (kho không có thủ kho)
   const [filter, setFilter] = useState('');
   const [picking, setPicking] = useState(false);
@@ -873,7 +874,8 @@ function Form({ type }) {
     // Phiếu nhập: quản trị lập có thể chưa biết loại pallet; thủ kho kiểm tra, chọn khi nhận hàng
     // Phiếu nhập ghi tồn ngay khi lưu (mọi kho, kể cả Đức Hòa), nên phải đủ vị trí, loại pallet
     const oneStep = type === 'in';
-    if (type === 'in' && pal.palletMode === 'pallet') { const pe = palletError(pal, head, 'in', { managed: palletManaged(wh) }); if (pe) return setErr(pe + (oneStep ? '' : ' (hoặc để thủ kho chọn khi nhận hàng: bỏ chọn Kiện)')); }
+    // Hàng Kiện chưa biết loại pallet: cho lưu trước để in nhãn, nhắc chọn loại pallet sau (Phiếu kho → ⚠ Chưa chọn loại pallet)
+    const palLater = palletLater(pal, head, type, { managed: palletManaged(wh) });
     // Thông tin vận tải không bắt buộc: bổ sung sau ở Phiếu kho → mở phiếu → Sửa thông tin vận tải
     const out = [];
     for (const [i, l] of lines.entries()) {
@@ -1081,6 +1083,7 @@ function Form({ type }) {
       setShipPlan(null); setExtra([]); setGroupPlans([]);
       setDoneGroup(groupId ? { id: groupId, ids, orders: [...new Set(pieces.map((x) => x.order?.id || '').filter(Boolean))], whs: [...new Set(pieces.map((x) => whOfPiece(x).code))] } : null);
       setDonePosted(oneStep);
+      setDonePalLater(palLater);
       setDone(mvId);
       if (!(type === 'in' && ['SO', 'DRT'].includes(source) && ret.carrier)) setDoneTrip('');
       setRet({ carrier: '', ship: '', date: '', plate: '' });
@@ -1411,6 +1414,7 @@ function Form({ type }) {
           <CloseButton to="/kho/phieu" dirty={() => !busy && (lines.some((l) => l.item || l.stockId || num(l.kg) > 0) || !!(head.orderId || head.partyCode || head.refNo || head.note))} />
         </div>
       </div>
+      {done && type === 'in' && donePalLater && <div className="warn-box" style={{ marginBottom: 10 }}>⚠ Hàng Kiện <b>chưa chọn loại pallet</b> (gỗ / nhựa / Kiện) và số pallet: đã lưu phiếu để in nhãn trước. Nhớ cập nhật loại pallet: <Link to={`/kho/phieu/${done}/in`} target="_blank">mở phiếu {done} → Chọn loại pallet</Link>, hoặc ở Phiếu kho lọc <b>⚠ Chưa chọn loại pallet</b>.</div>}
       {done && doneGroup && type === 'in' && <div className="ok-box" style={{ marginBottom: 10 }}>📦 Phiếu nhập gộp <b className="mono">{doneGroup.id}</b>: 1 xe về {doneGroup.orders.length} đơn ({doneGroup.orders.join(', ')}), đã lập phiếu <b className="mono">{doneGroup.ids.join(', ')}</b> (mỗi đơn 1 phiếu con). {donePosted ? <b>Tồn kho đã cập nhật.</b> : <><b>Chờ thủ kho nhận hàng</b>: thủ kho xác nhận 1 lần cho cả xe.</>}
         {' '}<Link className="btn primary" to={`/kho/phieu/${done}/in`} target="_blank">🖨 In phiếu nhập gộp</Link>{donePosted && printsLabels(whCode) && doneGroup.ids.map((x) => <span key={x}> <Link className="btn" to={`/kho/phieu/${x}/nhan`} target="_blank">🏷️ In nhãn {x}</Link></span>)}{!donePosted && <> <Link className="btn" to={`/kho/nhan-hang/${done}`}>📥 Nhận hàng cả xe</Link></>}</div>}
       {done && doneGroup && type !== 'in' && <div className="ok-box" style={{ marginBottom: 10 }}>🚚 Phiếu xuất gộp <b className="mono">{doneGroup.id}</b>: 1 xe {doneGroup.orders.length} đơn ({doneGroup.orders.join(', ')}){doneGroup.whs?.length > 1 ? ` lấy ở ${doneGroup.whs.length} kho (${doneGroup.whs.join(', ')})` : ''}, đã lập phiếu <b className="mono">{doneGroup.ids.join(', ')}</b> (mỗi đơn, mỗi kho 1 phiếu con){doneRel ? '' : ', tồn kho đã cập nhật'}.

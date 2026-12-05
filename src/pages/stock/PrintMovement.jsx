@@ -11,7 +11,7 @@ import { loadGroupMovement, loadMovementData } from '../../lib/printData';
 import { TemplatePage, TemplateSheets, useTemplateChoice } from '../../components/PrintTemplate';
 import PalletChoice from '../../components/PalletChoice';
 import { ErrorBox } from '../../components/ui';
-import { MODE_LABEL, palletError, palletManaged, palletText, palletToText, setSlipPallets } from '../../lib/pallets';
+import { MODE_LABEL, needsPalletType, palletError, palletManaged, palletText, palletToText, setSlipPallets } from '../../lib/pallets';
 import Select from '../../components/Select';
 import { useCollection } from '../../lib/hooks';
 import { lotRequired } from '../../lib/lots';
@@ -95,7 +95,9 @@ export default function PrintMovement({ pick = false }) {
       </div>
     );
   }
-  if (choice.tpl) return <TemplatePage key={choice.tpl.id} tpl={choice.tpl} toolbar={toolbar} load={() => loadMovementData(m)} deps={[m.id]} />;
+  // Phiếu nhập hàng Kiện: chọn / đổi loại pallet (lưu trước chưa chọn loại thì mở sẵn để nhắc)
+  const inPal = m.type === 'in' && managed && m.status !== 'cancelled' && (m.palletMode === 'pallet' || needsPalletType(m)) ? <SlipPallet m={m} managed={managed} onSaved={reload} /> : null;
+  if (choice.tpl) return <TemplatePage key={choice.tpl.id} tpl={choice.tpl} toolbar={inPal ? <>{toolbar}<div style={{ flexBasis: '100%' }}>{inPal}</div></> : toolbar} load={() => loadMovementData(m)} deps={[m.id]} />;
   const meta = MOVE_TYPES[m.type];
   const tot = (k) => m.lines.reduce((s, l) => s + (Number(l[k]) || 0), 0);
   const pend = m.status === 'pending';
@@ -209,6 +211,7 @@ export default function PrintMovement({ pick = false }) {
     <div className="print-page">
       <div className="no-print toolbar">{toolbar}</div>
       {summary && <SlipPallet m={m} managed={managed} onSaved={reload} />}
+      {inPal}
       {copies.map((c, i) => <div key={i} className={copies.length > 1 ? 'print-copy' : ''}><Body copy={c} /></div>)}
     </div>
   );
@@ -345,13 +348,15 @@ function TplCopies({ tpl, m, copies, pals }) {
 // Chọn / đổi hình thức xuất ngay lúc in phiếu giao hàng (không hiện khi in)
 function SlipPallet({ m, managed, onSaved }) {
   const { email, name } = useApp();
+  const kind = m.type === 'in' ? 'in' : 'out';
+  const pending = needsPalletType(m);
   const [v, setV] = useState({ palletMode: m.palletMode || '', pallets: (m.pallets || []).map((p) => ({ ...p })) });
-  const [open, setOpen] = useState(!m.palletMode);
+  const [open, setOpen] = useState(!m.palletMode || pending);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   if (m.status === 'cancelled') return null;
   const save = async () => {
-    const e = palletError(v, m, 'out', { managed });
+    const e = palletError(v, m, kind, { managed });
     if (e) return setErr(e);
     setBusy(true); setErr('');
     try { await setSlipPallets(m.id, v, { email, name }, { managed }); setOpen(false); onSaved(); } catch (x) { setErr(x.code === 'permission-denied' ? 'Bạn không có quyền sửa phiếu này.' : x.message); }
@@ -361,18 +366,18 @@ function SlipPallet({ m, managed, onSaved }) {
     <div className="no-print slip-pallet">
       {!open ? (
         <div className="toolbar">
-          <span>Hàng: <b>{m.palletMode === 'pallet' ? (managed && m.pallets?.length ? `Kiện, ${palletText(m)}` : 'Kiện') : MODE_LABEL.xa}</b>{!managed && <span className="small"> · kho quản lý theo Kiện</span>}</span>
+          <span>{kind === 'in' ? 'Hàng về' : 'Hàng'}: <b>{m.palletMode === 'pallet' ? (managed && m.pallets?.length ? `Kiện, ${palletText(m)}` : 'Kiện') : MODE_LABEL.xa}</b>{!managed && <span className="small"> · kho quản lý theo Kiện</span>}</span>
           <button className="btn sm" onClick={() => setOpen(true)}>Đổi</button>
         </div>
       ) : (
         <>
-          <b>{m.palletMode ? 'Đổi Kiện / Xá, loại pallet' : 'Kiểm tra hàng Kiện / Xá, loại pallet trước khi in phiếu giao hàng'}</b>
-          <PalletChoice value={v} onChange={setV} carrier={m.carrier} carrierName={m.carrierName} sto={m.orderType === 'STO' || String(m.orderId || '').startsWith('STO')} managed={managed}
+          <b>{pending ? '⚠ Hàng Kiện chưa chọn loại pallet: chọn pallet gỗ / nhựa / Kiện và số pallet rồi bấm Lưu' : m.palletMode ? 'Đổi Kiện / Xá, loại pallet' : 'Kiểm tra hàng Kiện / Xá, loại pallet trước khi in phiếu giao hàng'}</b>
+          <PalletChoice value={v} onChange={setV} kind={kind} carrier={m.carrier} carrierName={m.carrierName} sto={m.orderType === 'STO' || String(m.orderId || '').startsWith('STO')} managed={managed}
             suggestQty={Math.ceil((m.lines || []).reduce((a, l) => a + (Number(l.pallets) || 0), 0)) || ''} />
           <ErrorBox error={err} />
           <div className="toolbar">
             <button className="btn primary" disabled={busy} onClick={save}>{busy ? 'Đang lưu…' : 'Lưu'}</button>
-            {m.palletMode && <button className="btn" onClick={() => setOpen(false)}>Đóng</button>}
+            {m.palletMode && !pending && <button className="btn" onClick={() => setOpen(false)}>Đóng</button>}
           </div>
         </>
       )}
