@@ -25,6 +25,7 @@ import Overview from './Overview';
 import LegalTransfer from './LegalTransfer';
 import StockInbound, { SaleItemInline } from './StockInbound';
 import StockLedger from './StockLedger';
+import HandlingReport from './HandlingReport';
 
 // ============================================================================
 // Báo cáo: mỗi báo cáo = bộ lọc + 1 hoặc nhiều bảng; bảng nào cũng xuất Excel và in được.
@@ -44,6 +45,7 @@ export const REPORTS = [
   ['tong-quan', '📊', 'Tổng quan mua – chuyển kho – bán'],
   ['phan-tich-ban-hang', '📈', 'Phân tích bán hàng'],
   ['chuyen-phap-nhan', '🏛️', 'Chuyển pháp nhân (VAP / PLA / DAM)'],
+  ['bang-ke-boc-xep', '🏗️', 'Bảng kê bốc xếp'],
 ];
 
 const n = (v) => Number(v) || 0;
@@ -57,6 +59,8 @@ const DEFAULT_LINKS = { item: 'items', ic: 'items', warehouse: 'warehouses', ple
 const LINK_LABELS = { soldto: 'Khách hàng', suppliers: 'NCC', shipto: 'Nơi giao', items: 'Mã hàng', warehouses: 'Kho', locations: 'Vị trí' };
 // Cột đang hiện của từng bảng (theo đúng mảng cols truyền vào) để Excel xuất đúng cột người dùng chọn
 const SHOWN = new WeakMap();
+// Cột đang hiện + dòng đã lọc / sắp xếp của bảng (dùng cho xuất PDF theo đúng bảng trên màn hình)
+export const shownOf = (cols) => SHOWN.get(cols);
 
 // Bảng dùng chung. cols: [{ key, label, num, digits, ton (kg→tấn), sum, render, style }]
 // Mỗi người tự chọn / sắp xếp cột (⚙ Cột hiển thị, lưu trên trình duyệt) và thêm cột:
@@ -200,7 +204,7 @@ export default function Reports() {
   const [q, setQ] = useState('');
   const props = { wh, co, q: norm(q) };
   const Body = { 'xuat-nhap-ton': StockLedger, 'ton-theo-kho': ByWarehouse, 'ton-theo-vi-tri': ByLocation, 'ton-theo-trang-thai': ByStatus,
-    'ton-kho-hang-ve': StockInbound, 'ton-cho-sale': ForSales, 'don-chua-giao': OpenSO, 'po-chua-nhap': OpenPO, 'phan-tich-ban-hang': SalesAnalysis, 'ke-hoach-xuat-nhap': IOPlan, 'tong-quan': Overview, 'chuyen-phap-nhan': LegalTransfer }[cur[0]];
+    'ton-kho-hang-ve': StockInbound, 'ton-cho-sale': ForSales, 'don-chua-giao': OpenSO, 'po-chua-nhap': OpenPO, 'phan-tich-ban-hang': SalesAnalysis, 'ke-hoach-xuat-nhap': IOPlan, 'tong-quan': Overview, 'chuyen-phap-nhan': LegalTransfer, 'bang-ke-boc-xep': HandlingReport }[cur[0]];
   return (
     <div className="report-page">
       <div className="page-head">
