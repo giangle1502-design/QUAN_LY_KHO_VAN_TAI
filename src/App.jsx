@@ -11,6 +11,7 @@ import FieldManager from './pages/FieldManager';
 import Register from './pages/transport/Register';
 import { Delivery, Dock, Guard, GuardApp, KeeperApp } from './pages/transport/Ops';
 import Overview from './pages/transport/Overview';
+import { GatePoster } from './pages/Gate';
 import Stock from './pages/stock/Stock';
 import Movements from './pages/stock/Movements';
 import MovementForm from './pages/stock/MovementForm';
@@ -58,7 +59,7 @@ export default function App() {
       </div>
     );
   // Bảo vệ: chỉ màn hình Bảo vệ cổng (2 tab Đăng ký xe / Xác nhận xe ra cổng), không menu, không trang khác
-  if (role === 'bao_ve') return <Routes><Route path="*" element={<GuardApp />} /></Routes>;
+  if (role === 'bao_ve') return <Routes><Route path="xe/qr-cong" element={<GatePoster />} /><Route path="*" element={<GuardApp />} /></Routes>;
   // Thủ kho: chỉ Xe & cửa (chờ vào cửa, chỉ định cửa, xuất/nhập xong) và Kiểm kê, không menu, không trang khác
   if (role === 'thu_kho')
     return (
@@ -80,6 +81,7 @@ export default function App() {
       <Route path="kho/kiem-ke/:id/in" element={<PrintCount />} />
       <Route path="kho/giai-chap/:id/in" element={<PrintRelease />} />
       <Route path="van-tai/job/:id/giao" element={<PrintJob />} />
+      {hasRole('bao_ve') && <Route path="xe/qr-cong" element={<GatePoster />} />}
       <Route element={<Layout />}>
         <Route index element={role === 'van_tai' || role === 'tpl' ? <Navigate to="/van-tai" /> : role === 'tai_xe' ? <Navigate to="/tai-xe" /> : <Dashboard />} />
         <Route path="van-tai" element={<Hauling />} />

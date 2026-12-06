@@ -185,6 +185,7 @@ export default function Layout() {
     { key: 'xe', title: '🚚 Xe & vận tải', items: [
       { to: '/xe/dang-ky', ico: '🚚', label: 'Đăng ký xe', show: hasRole('bao_ve', 'thu_kho') },
       { to: '/xe/bao-ve', ico: '🛡️', label: 'Bảo vệ cổng', show: hasRole('bao_ve') },
+      { to: '/xe/qr-cong', ico: '🔳', label: 'In QR dán cổng', show: hasRole('bao_ve') },
       { to: '/xe/thu-kho', ico: '📦', label: 'Thủ kho điều phối', show: hasRole('thu_kho') },
       { to: '/xe/tong-quan', ico: '📊', label: 'Tổng quan chuyến xe' },
       { to: '/van-tai?tab=cho-giao', ico: '📦', label: 'DO chờ vận tải', show: isAdmin },
