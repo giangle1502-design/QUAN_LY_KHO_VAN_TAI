@@ -33,6 +33,7 @@ import { useShortfall } from '../../lib/shortfall';
 import { dragHeadProps, orderCols } from '../../lib/colOrder';
 import Select from '../../components/Select';
 import DynamicFilterPanel, { AdvButton, activeConds, applyFilter, EMPTY_FILTER } from '../../components/DynamicFilterPanel';
+import MultiPick from '../../components/MultiPick';
 import { SortButton, ViewPresets, useTableTools } from '../../components/TableTools';
 import { isSaleUser, salesFor, typesOf } from '../../lib/plasticSales';
 
@@ -177,8 +178,11 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
   // Trạng thái lọc: nhớ theo người dùng, từng loại đơn (mở từ link tìm 1 đơn thì tạm xem mọi trạng thái)
   const [savedStatus, setSavedStatus] = usePref(`orderListStatus:${type}`, 'opening');
   const [tmpStatus, setTmpStatus] = useState(initialQ ? '' : null);
-  const status = tmpStatus ?? savedStatus;
-  const setStatus = (v) => { setTmpStatus(null); setSavedStatus(v); };
+  // Chọn được nhiều trạng thái (mảng); bản lưu cũ là 1 giá trị chuỗi
+  const status0 = tmpStatus ?? savedStatus;
+  const statuses = Array.isArray(status0) ? status0 : status0 ? [status0] : [];
+  const setStatus = (v) => { setTmpStatus(null); setSavedStatus(Array.isArray(v) ? v : v ? [v] : []); };
+  const statusLabel = (s) => (s === 'opening' ? 'Đang mở' : s.startsWith('st:') ? PO_STAGE[s.slice(3)]?.label : ORDER_STATUS[s]?.label || s);
   // Chọn nhiều kho / công ty (đơn có ít nhất 1 dòng thuộc kho đang chọn)
   const scope = useOpScope();
   const { co } = scope;
@@ -249,13 +253,13 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
     const base = mine
       .filter((o) => scope.inCo(o.company))
       .filter((o) => !scope.whs.length || (o.lines || []).some((l) => [lineWh(o, l, 'out'), lineWh(o, l, 'in')].some((w) => w && scope.inWh(w))))
-      .filter((o) => (status === 'opening' ? (o.poStage && !o.poNoAlloc ? !['full', 'cancelled'].includes(o.poStage) : OPEN_STATUSES.includes(o.status)) : !status || (status.startsWith('st:') ? o.poStage === status.slice(3) : o.status === status)))
+      .filter((o) => !statuses.length || statuses.some((status) => (status === 'opening' ? (o.poStage && !o.poNoAlloc ? !['full', 'cancelled'].includes(o.poStage) : OPEN_STATUSES.includes(o.status)) : (status.startsWith('st:') ? o.poStage === status.slice(3) : o.status === status))))
       .filter((o) => !f || norm([o.id, o.refNo, o.partyCode, o.partyName, o.fromWarehouse, o.toWarehouse, o.shipCode, ...(o.lines || []).flatMap((l) => [l.item, l.itemName, l.warehouse, l.fromWarehouse, l.toWarehouse, l.shipCode])].join(' ')).includes(f))
       .sort((a, b) => String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999')) || String(b.createdAt).localeCompare(String(a.createdAt)));
     if (!advN) return base;
     const ok = new Set(applyFilter(base.map(withLines), advFields, adv).map((o) => o.id));
     return base.filter((o) => ok.has(o.id));
-  }, [mine, status, q, sto, co, scope, adv, advN, advFields]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mine, status0, q, sto, co, scope, adv, advN, advFields]); // eslint-disable-line react-hooks/exhaustive-deps
   const sum = list.reduce((s, o) => { const x = orderTotals(o); return { qty: s.qty + x.qty, done: s.done + x.done, transit: s.transit + x.transit, left: s.left + (OPEN_STATUSES.includes(o.status) ? x.left : 0) }; }, { qty: 0, done: 0, left: 0, transit: 0 });
   const late = list.filter((o) => OPEN_STATUSES.includes(o.status) && o.dueDate && o.dueDate < today);
   const current = open && rows.find((o) => o.id === open);
@@ -362,12 +366,10 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
       </div>
       <div className="filters">
         <ScopeFilters scope={scope} noLoc />
-        <Select value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="opening">Đang mở (chưa xong)</option>
-          <option value="">Tất cả trạng thái</option>
-          {type === 'PO' ? Object.entries(PO_STAGE).map(([k, s]) => <option key={k} value={`st:${k}`}>{s.label}</option>)
-            : Object.entries(ORDER_STATUS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
-        </Select>
+        <MultiPick value={statuses} onChange={setStatus} allLabel="Tất cả trạng thái" unit="trạng thái" style={{ minWidth: 190 }}
+          opts={[{ value: 'opening', label: 'Đang mở (chưa xong)', short: 'Đang mở' },
+            ...(type === 'PO' ? Object.entries(PO_STAGE).map(([k, s]) => ({ value: `st:${k}`, label: s.label }))
+              : Object.entries(ORDER_STATUS).map(([k, s]) => ({ value: k, label: s.label })))]} />
         <input type="search" placeholder={`Tìm số đơn, ${meta.partyLabel.toLowerCase()}, mã hàng…`} value={q} onChange={(e) => setQ(e.target.value)} />
         <AdvButton open={advOpen} n={advN} onClick={() => setAdvOpen(!advOpen)} />
         {type === 'PO' && (
@@ -392,13 +394,13 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
         </div>
       </div>
       {msg && <div className="ok-box" style={{ marginBottom: 10 }}>{msg}</div>}
-      {advOpen && <DynamicFilterPanel scope={`orders:${type}`} fields={advFields} value={adv} onApply={(v) => { setAdv(v); if (activeConds(v) && status === 'opening') setStatus(''); }} />}
+      {advOpen && <DynamicFilterPanel scope={`orders:${type}`} fields={advFields} value={adv} onApply={(v) => { setAdv(v); if (activeConds(v) && statuses.length === 1 && statuses[0] === 'opening') setStatus([]); }} />}
       {tools.popup}
       {type === 'SO' && <ShortBanner co={co} />}
       <ErrorBox error={error} />
       {hiddenN > 0 && !!(justMade || !list.length || scope.cos.length || scope.whs.length) && (
         <div className={justMade ? 'warn-box' : 'small'} style={{ margin: '0 0 8px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          {justMade ? <span>Đơn <b>{made}</b> vừa lưu nhưng đang bị bộ lọc ẩn khỏi danh sách ({scope.text()}{status ? ` · ${status === 'opening' ? 'Đang mở' : status.startsWith('st:') ? PO_STAGE[status.slice(3)]?.label : ORDER_STATUS[status]?.label || status}` : ''}{q ? ` · tìm "${q}"` : ''}).</span>
+          {justMade ? <span>Đơn <b>{made}</b> vừa lưu nhưng đang bị bộ lọc ẩn khỏi danh sách ({scope.text()}{statuses.length ? ` · ${statuses.map(statusLabel).join(', ')}` : ''}{q ? ` · tìm "${q}"` : ''}).</span>
             : <span>{hiddenN} đơn đang bị bộ lọc ẩn ({scope.text()}).</span>}
           <button type="button" className="btn sm" onClick={showAll}>Hiện tất cả đơn</button>
         </div>

@@ -4,6 +4,7 @@ import { usePref } from '../lib/prefs';
 import { norm } from '../lib/utils';
 import { displayValue } from './FieldInput';
 import Select from './Select';
+import MultiPick from './MultiPick';
 
 // ============================================================================
 // Bảng tìm kiếm nâng cao (kiểu MISA): nút Tìm kiếm (F3) mở bảng có nhiều thẻ (Mặc định, Thông tin khác, Thông tin bổ sung…),
@@ -44,6 +45,13 @@ function test(f, r, c) {
   if (c.op === 'empty') return isEmpty;
   if (c.op === 'notEmpty') return !isEmpty;
   if (f.type === 'checkbox') return !!raw === (c.value === 'true' || c.value === true);
+  // Danh sách chọn chọn nhiều giá trị: khớp khi bằng 1 trong các giá trị đã chọn
+  if (c.op === 'in') {
+    const vs = (c.value || []).map(norm).filter(Boolean);
+    if (!vs.length) return true;
+    const hay = [raw, displayValue(f, raw)].flat().map(norm);
+    return hay.some((h) => vs.includes(h));
+  }
   if (NUMERIC_TYPES.includes(f.type) || f.type === 'date') {
     if (c.value === '' || c.value == null) return true;
     const a = f.type === 'date' ? String(raw || '') : Number(raw);
@@ -63,7 +71,7 @@ function test(f, r, c) {
 
 const isNumDate = (f) => NUMERIC_TYPES.includes(f?.type) || f?.type === 'date';
 const hasOpts = (f) => f?.type === 'checkbox' || !!f?.options?.length;
-const filled = (v) => (v && typeof v === 'object' ? filled(v.from) || filled(v.to) : String(v ?? '').trim() !== '');
+const filled = (v) => (Array.isArray(v) ? v.some(filled) : v && typeof v === 'object' ? filled(v.from) || filled(v.to) : String(v ?? '').trim() !== '');
 
 // Ô tìm theo trường (form) → điều kiện: chữ = Chứa, danh sách chọn = Bằng, số / ngày = Từ… Đến…
 function formConds(form, fields) {
@@ -74,7 +82,8 @@ function formConds(form, fields) {
     if (isNumDate(f)) {
       if (filled(v?.from)) out.push({ c: { op: 'gte', value: v.from }, f });
       if (filled(v?.to)) out.push({ c: { op: 'lte', value: v.to }, f });
-    } else out.push({ c: { op: hasOpts(f) ? 'equals' : 'contains', value: v }, f });
+    } else if (Array.isArray(v)) out.push({ c: { op: 'in', value: v }, f });
+    else out.push({ c: { op: hasOpts(f) ? 'equals' : 'contains', value: v }, f });
   });
   return out;
 }
@@ -273,13 +282,11 @@ function FormInput({ f, value, onChange, onEnter }) {
   const key = (e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter(); } };
   if (f.type === 'checkbox')
     return <Select value={value ?? ''} onChange={(e) => onChange(e.target.value)}><option value="">Tất cả</option><option value="true">Có</option><option value="false">Không</option></Select>;
-  if (f.options?.length)
-    return (
-      <Select searchable value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
-        <option value="">Tất cả</option>
-        {f.options.map((o) => <option key={o} value={o}>{f.labels?.[o] || o}</option>)}
-      </Select>
-    );
+  // Danh sách chọn: chọn được nhiều giá trị (VD nhiều trạng thái), khớp 1 trong các giá trị đã chọn
+  if (f.options?.length) {
+    const vals = Array.isArray(value) ? value : value ? [value] : [];
+    return <MultiPick value={vals} onChange={onChange} opts={f.options.map((o) => ({ value: o, label: f.labels?.[o] || o }))} allLabel="Tất cả" unit="giá trị" style={{ width: '100%' }} />;
+  }
   if (isNumDate(f)) {
     const type = f.type === 'date' ? 'date' : 'number';
     const v = value && typeof value === 'object' ? value : {};
