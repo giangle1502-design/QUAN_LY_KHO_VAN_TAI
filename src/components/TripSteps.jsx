@@ -6,7 +6,7 @@ import { useCollection } from '../lib/hooks';
 import { STEPS, compressImage, doStep } from '../lib/transport';
 import { ErrorBox, Modal } from './ui';
 import { WithAdd } from './FormTools';
-import { driverLink, isGHA, isSelfPickup, newLinkToken } from '../lib/dispatch';
+import { driverLink, isAdminDone, isGHA, isSelfPickup, newLinkToken } from '../lib/dispatch';
 import Select from './Select';
 import PlateDriver from './PlateDriver';
 
@@ -59,7 +59,7 @@ export function StepModal({ t, step, onClose, plate = '', threepl: cur3pl = '' }
       )}
       {step === 'delivered' && (
         <div>
-          <p>Chụp phiếu giao hàng có chữ ký khách (tối đa 4 ảnh).</p>
+          <p>{isAdminDone(t) || isAdminDone(car) ? 'Ảnh phiếu giao hàng (không bắt buộc với xe Admin tự hoàn thành: Grab, Lalamove…), tối đa 4 ảnh.' : 'Chụp phiếu giao hàng có chữ ký khách (tối đa 4 ảnh).'}</p>
           <label className="btn primary" style={{ display: 'inline-block' }}>📷 Chụp / chọn ảnh
             <input type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => addPhotos([...e.target.files])} /></label>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
@@ -124,7 +124,7 @@ export function PhotoModal({ t, onClose }) {
 // Mỗi đơn vị 1 link; tài xế chạy cho nhiều đơn vị thì dùng link của đơn vị đang chạy. Đổi link: link cũ hết hiệu lực.
 export function DriverLinkBox({ compact = false }) {
   const { isAdmin, role, myCarrier, email } = useApp();
-  const carriers = useCollection('carriers').rows.filter((c) => !isSelfPickup(c) && c.active !== false && (isAdmin || c.code === myCarrier));
+  const carriers = useCollection('carriers').rows.filter((c) => !isSelfPickup(c) && !isAdminDone(c) && c.active !== false && (isAdmin || c.code === myCarrier));
   const [links, setLinks] = useState({});
   const [ok, setOk] = useState('');
   const [err, setErr] = useState('');

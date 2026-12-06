@@ -8,7 +8,7 @@ import { useCollection } from '../../lib/hooks';
 import { usePref } from '../../lib/prefs';
 import { OPEN_STATUSES } from '../../lib/orders';
 import PickupSelect from '../../components/PickupSelect';
-import { enrichLine, pickupFrom, navUrl, placeOf, whOf, whText, isGHA, isInternal, kindText, usesVehicleList } from '../../lib/dispatch';
+import { enrichLine, pickupFrom, navUrl, placeOf, whOf, whText, isGHA, isInternal, isAdminDone, canProxySteps, kindText, usesVehicleList } from '../../lib/dispatch';
 import Dispatch from './Dispatch';
 import Statements from './Statements';
 import TripReport from './Report';
@@ -264,7 +264,8 @@ function TripList({ trips, priv }) {
   const info = (t) => {
     const st = nextStep(t); const blocked = st && stepBlocked(t, st);
     const c = carOf(t); const p3 = priv[t.id];
-    const canStep = isAdmin || (isCarrier && t.carrier) || isTpl;
+    // Điều phối làm thay tài xế: mọi đơn vị trừ nhóm xe nội bộ (tài xế nội bộ tự xác nhận trên link)
+    const canStep = (isAdmin || (isCarrier && t.carrier) || isTpl) && canProxySteps(c);
     const open = !['completed', 'cancelled'].includes(t.status);
     return { st, blocked, c, p3, canStep, open };
   };
@@ -272,6 +273,7 @@ function TripList({ trips, priv }) {
     const { st, blocked, c, p3, canStep } = info(t);
     const sz = big ? '' : ' sm';
     return <>
+      {!canStep && st && !blocked && isInternal(c) && (isAdmin || isCarrier) && <span className="small" title="Xe nội bộ: tài xế tự xác nhận các bước trên link tài xế, điều phối không làm thay">🚚 chờ tài xế nội bộ: {STEPS[st].toLowerCase()}</span>}{' '}
       {canStep && st && !blocked && <button className={'btn primary' + sz} style={big ? { width: '100%', padding: 10, fontSize: 15 } : undefined} onClick={() => setStep({ t, st })}>{st === 'reg' && can3PL && isGHA(c) && !p3?.threepl ? 'Đăng ký xe / chọn 3PL' : STEPS[st]}</button>}{big ? null : ' '}
       {/* Quản trị làm thay bảo vệ khi bảo vệ chưa dùng app; thủ kho làm ở trang Thủ kho điều phối */}
       {isAdmin && waitingIn(t) && <button className={'btn' + sz} onClick={() => window.confirm(`Xe ${t.plate} đã đến ${destPhase(t) ? t.destWarehouseName || t.destWarehouse : 'kho'}?`) && guardArrive(gAct, sameCar(t, waitingIn))}>🛡 Xe đã đến kho (thay bảo vệ)</button>}{' '}
@@ -298,7 +300,7 @@ function TripList({ trips, priv }) {
     return (
       <div key={t.id} className="card trip-card" style={{ opacity: t.status === 'cancelled' ? 0.5 : 1 }}>
         <div className="trip-card-head"><b className="mono">{t.id}</b><span>{fmtDate(t.plannedDate)}</span></div>{jobBadge(t)}
-        <div><span className={'badge ' + (STATUS_META[t.status]?.tone || '')}>{statusText(t)}</span>{t.selfPickup ? <span className="badge" style={{ marginLeft: 4 }}>khách tự lấy</span> : null}</div>
+        <div><span className={'badge ' + (STATUS_META[t.status]?.tone || '')}>{statusText(t)}</span>{t.selfPickup ? <span className="badge" style={{ marginLeft: 4 }}>khách tự lấy</span> : null}{isAdminDone(t) ? <span className="badge" style={{ marginLeft: 4 }}>admin tự hoàn thành</span> : null}</div>
         <div>Đơn hàng: <b>{(t.orderIds || []).join(', ')}</b></div>
         {t.company && <div>Công ty xuất hàng: <b>{companyName(t.company)}</b></div>}
         {t.pickup && <div>Điểm nhận hàng: <b>{t.pickupName || t.pickup}</b>{t.pickupAddress ? <div className="small">{t.pickupAddress}</div> : null}</div>}
@@ -349,7 +351,7 @@ function TripList({ trips, priv }) {
               return (
                 <tr key={t.id} style={{ opacity: t.status === 'cancelled' ? 0.5 : 1 }}>
                   {canJob && <td>{t.status === 'planned' && !t.jobId ? <input type="checkbox" checked={!!pick[t.id]} onChange={() => setPick((m) => ({ ...m, [t.id]: !m[t.id] }))} /> : null}</td>}
-                  <td className="mono">{t.id}{t.selfPickup ? <div className="small">khách tự lấy</div> : null}{jobBadge(t)}</td><td className="nowrap">{fmtDate(t.plannedDate)}</td><td>{t.warehouse}{t.pickup ? <div className="small">⚓ {t.pickupName || t.pickup}</div> : null}</td>
+                  <td className="mono">{t.id}{t.selfPickup ? <div className="small">khách tự lấy</div> : null}{isAdminDone(t) ? <div className="small">admin tự hoàn thành</div> : null}{jobBadge(t)}</td><td className="nowrap">{fmtDate(t.plannedDate)}</td><td>{t.warehouse}{t.pickup ? <div className="small">⚓ {t.pickupName || t.pickup}</div> : null}</td>
                   <td>{t.plate ? <b>{t.plate}</b> : <span className="small">{isInternal(c) ? 'chờ tài xế nhóm nhận' : 'chưa có xe'}</span>}{t.driverName ? <div className="small">{t.driverName}{t.driverPhone ? ` · ${t.driverPhone}` : ''}</div> : null}</td>
                   {!isCarrier && !isTpl && <td>{t.carrierName || t.carrier}<div className="small">{kindText(c)}</div></td>}
                   {can3PL && <td>{isGHA(c) ? (p3?.threeplName || p3?.threepl || 'Xe nhà GHA') : ''}</td>}

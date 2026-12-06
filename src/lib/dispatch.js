@@ -9,19 +9,27 @@ import { OPEN_PLAN } from './shipPlans';
 //    xác nhận các bước, nhập cước 3PL ↔ GHA (lưu riêng, admin khách không thấy). Cước GHA ↔ VAP/PLA/DAM do GHA nhập.
 //  • Thuê ngoài (dịch vụ vận tải: Quang Lộc, Quang Khải, Lê Phát…): tự nhập số xe, tài xế, chụp ảnh khi hoàn thành, nhập cước.
 //  • Khách tự lấy: admin nhập số xe, tài xế; chuyến hoàn thành khi xe lấy hàng xong ra về (không có bước giao hàng).
+//  • Admin tự hoàn thành (Grab, Lalamove, xe gọi lẻ…): không có link tài xế; quản trị / điều phối tự nhập xe và bấm mọi bước,
+//    ảnh phiếu giao không bắt buộc.
+// Làm thay tài xế: quản trị / điều phối vận tải làm thay được mọi đơn vị, TRỪ nhóm xe nội bộ (tài xế nội bộ tự xác nhận).
 // Danh mục Xe chỉ dùng cho xe nội bộ và xe nhà GHA; xe thuê ngoài gõ số xe tự do.
 // ============================================================================
-export const KIND = { internal: 'Nội bộ', gha: 'GHA', service: 'Thuê ngoài', self: 'Khách tự lấy' };
+export const KIND = { internal: 'Nội bộ', gha: 'GHA', service: 'Thuê ngoài', self: 'Khách tự lấy', admin: 'Admin tự hoàn thành' };
 export const KIND_LABEL = {
   [KIND.internal]: 'Nhóm xe nội bộ (tài xế tự nhận chuyến)',
   [KIND.gha]: 'GHA',
   [KIND.service]: 'Dịch vụ vận tải (tự nhập xe, tài xế, cước)',
   [KIND.self]: 'Khách tự lấy hàng',
+  [KIND.admin]: 'Admin tự hoàn thành (Grab, Lalamove…)',
 };
 // GHA: loại GHA, hoặc tích 'Được dùng 3PL', hoặc mã GHA (danh mục cũ chưa chọn loại)
 export const isGHA = (c) => !!c && (c.kind === KIND.gha || c.uses3PL === true || String(c.code || '').toUpperCase() === 'GHA');
 export const isSelfPickup = (c) => !!c && c.kind === KIND.self;
 export const isInternal = (c) => !!c && c.kind === KIND.internal;
+// Admin tự hoàn thành: đơn vị (danh mục) hoặc chuyến (carrierKind / adminDone ghi lúc tạo chuyến)
+export const isAdminDone = (c) => !!c && (c.kind === KIND.admin || c.carrierKind === KIND.admin || c.adminDone === true);
+// Điều phối (quản trị, điều phối vận tải, 3PL) được làm thay bước tài xế: mọi đơn vị trừ nhóm xe nội bộ
+export const canProxySteps = (c) => !isInternal(c);
 // Danh mục Xe: mọi đơn vị vận tải tự khai trước xe thường chạy (xe 3PL / thuê thỉnh thoảng thì gõ khi cần, lưu lịch sử)
 export const usesVehicleList = (c) => !!c;
 // Họ tên + CCCD tài xế: mọi loại vận tải đều nhập được (không bắt buộc), lưu lịch sử số xe → tài xế
@@ -61,7 +69,7 @@ export function enrichLine(l, shipto = [], whs = [], locs = []) {
   for (const [k, v] of Object.entries(src)) if (v && !out[k]) out[k] = v;
   return out;
 }
-export const kindText = (c) => (isGHA(c) ? 'GHA' : isSelfPickup(c) ? 'Khách tự lấy' : isInternal(c) ? 'Nội bộ' : 'Dịch vụ');
+export const kindText = (c) => (isGHA(c) ? 'GHA' : isSelfPickup(c) ? 'Khách tự lấy' : isInternal(c) ? 'Nội bộ' : isAdminDone(c) ? 'Admin tự hoàn thành' : 'Dịch vụ');
 
 const n = (v) => (v === '' || v == null ? 0 : Number(v) || 0);
 

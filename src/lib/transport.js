@@ -84,7 +84,8 @@ export async function doStep(t, step, user, data = {}, database = db) {
   }
   else if (step === 'atDest') upd = { driverAtDestAt: at };
   else if (step === 'delivered') {
-    if (!data.photos?.length) throw new Error('Chụp ít nhất 1 ảnh phiếu giao hàng.');
+    // Admin tự hoàn thành (Grab, Lalamove…): ảnh phiếu giao không bắt buộc
+    if (!data.photos?.length && !(t.adminDone || t.carrierKind === 'Admin tự hoàn thành')) throw new Error('Chụp ít nhất 1 ảnh phiếu giao hàng.');
     for (const [i, img] of data.photos.entries()) {
       await setDoc(doc(database, 'tripPhotos', `${t.id}_${(t.photoCount || 0) + i + 1}`), { tripId: t.id, carrier: t.carrier || '', data: img, by: user.email, at });
     }
@@ -154,6 +155,7 @@ export async function createPlannedTrips({ wh, carrier, trips }, user, action = 
         // Nguồn của phần hàng (để biết dự kiến xuất / phân bổ / phiếu xuất nào đã giao vận tải)
         ...(l.planId ? { planId: l.planId } : {}), ...(l.allocId ? { allocId: l.allocId } : {}), ...(l.movementId ? { movementId: l.movementId } : {}) })),
       company: t.company || '', carrierKind: carrier.kind || '', selfPickup: carrier.kind === 'Khách tự lấy',
+      ...(carrier.kind === 'Admin tự hoàn thành' ? { adminDone: true } : {}),
       ...destOf(t.lines, wh.code, whs),
       orderIds: [...new Set(t.lines.map((l) => l.orderId))],
       // Trường bổ sung của biểu mẫu chuyến điều phối (+ Thêm trường)
