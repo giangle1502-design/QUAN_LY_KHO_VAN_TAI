@@ -64,6 +64,7 @@ export const TCODES = {
   // Xe & vận tải
   '/xe/dang-ky': 'DKX',
   '/xe/bao-ve': 'BV',
+  '/xe/qr-cong': 'QRC',
   '/xe/thu-kho': 'TK',
   '/xe/tong-quan': 'TQX',
   '/van-tai?tab=cho-giao': 'CGVT',

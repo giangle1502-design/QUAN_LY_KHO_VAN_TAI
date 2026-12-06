@@ -1241,3 +1241,26 @@ table.out-table select.need, table.out-table .need { border-color: var(--amber);
 /* Nhãn màu pháp nhân (CompanyBadge) */
 .co-badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-weight: 700; font-size: 12px; white-space: nowrap; line-height: 18px; }
 @media print { .co-badge { border: none !important; background: none !important; color: #000 !important; padding: 0; } }
+
+/* Thủ kho: tab Lấy hàng / Nhập hàng + bảng cửa */
+.dock-tabs button { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.dock-tab-sub { font-size: 13px; font-weight: 500; }
+.dock-tabs button.on .count { color: var(--primary); }
+.dock-board { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.dock-cell { display: flex; flex-direction: column; min-width: 96px; padding: 6px 10px; border-radius: 10px; border: 2px solid #9ad3a8; background: #eefaf1; }
+.dock-cell.busy { border-color: #f0b46a; background: #fff5e8; }
+.dock-done { font-size: 15px; padding: 8px 14px; }
+
+/* Trang /cong: tài xế gõ số xe, hiện mã QR cho bảo vệ quét */
+.gate-page { max-width: 460px; margin: 0 auto; padding: 18px 14px 30px; text-align: center; font-size: 16px; }
+.gate-page h1 { font-size: 22px; margin: 6px 0 12px; }
+.gate-input { width: 100%; box-sizing: border-box; font-size: 26px; font-weight: 700; text-align: center; padding: 12px; margin-bottom: 10px; letter-spacing: 1px; text-transform: uppercase; }
+.gate-qr img { width: min(86vw, 340px); height: auto; image-rendering: pixelated; margin: 8px auto; display: block; }
+.gate-note { margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: var(--amber-soft); color: #5d4300; font-size: 14px; }
+/* Tờ QR dán cổng (A4) */
+.gate-poster { max-width: 190mm; margin: 0 auto; text-align: center; border: 3px solid #000; border-radius: 6mm; padding: 10mm; background: #fff; }
+.gate-poster-title { font-size: 30px; font-weight: 800; margin-bottom: 4mm; }
+.gate-poster-steps { font-size: 18px; margin-bottom: 6mm; }
+.gate-poster img { width: 130mm; height: 130mm; image-rendering: pixelated; }
+.gate-poster-link { font-family: monospace; font-size: 14px; margin-top: 4mm; }
+.dock-tabs button:not(.on) .count { background: #eef1f5; }

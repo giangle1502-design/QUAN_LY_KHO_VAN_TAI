@@ -5,6 +5,7 @@ import { configured } from './firebase';
 import { AppProvider } from './context/AppContext';
 import App from './App';
 import LinkDriver from './pages/LinkDriver';
+import GatePage from './pages/Gate';
 import './styles.css';
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
@@ -20,6 +21,9 @@ if (!configured) {
 } else if (window.location.pathname.startsWith('/tx/')) {
   // Link tài xế: không cần tài khoản, không dùng phiên đăng nhập của app
   root.render(<LinkDriver />);
+} else if (/^\/cong\/?$/.test(window.location.pathname)) {
+  // QR chung dán ở cổng bảo vệ: tài xế gõ số xe, hiện mã QR cho bảo vệ quét (không cần tài khoản)
+  root.render(<GatePage />);
 } else {
   root.render(
     <React.StrictMode>

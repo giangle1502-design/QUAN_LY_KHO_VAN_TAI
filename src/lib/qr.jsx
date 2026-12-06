@@ -91,3 +91,42 @@ function TripQrScreen({ trip, onClose }) {
     </div>
   );
 }
+
+// ---- QR chung dán ở cổng bảo vệ: tài xế (có app hay 3PL không dùng app) quét → mở trang /cong → gõ số xe
+// → hiện mã QR theo số xe, tự đổi 30 giây. Bảo vệ quét mã này: app tìm chuyến đang chờ của xe đó để đăng ký.
+// Trang /cong không đọc dữ liệu chuyến (không lộ thông tin cho người ngoài), chỉ tạo mã từ số xe.
+// Nội dung KVT-X-<số xe viết liền>-<khung giờ>-<mã kiểm tra>
+export const gateKey = (p) => String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+async function plateSig(pk, slot) {
+  const data = new TextEncoder().encode(`${pk}|${slot}|kvt-gate`);
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  return [...h.slice(0, 4)].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+export async function plateQrText(plate, slot = slotNow()) { const pk = gateKey(plate); return `KVT-X-${pk}-${slot}-${await plateSig(pk, slot)}`; }
+export function parsePlateQr(raw) {
+  const m = String(raw || '').toUpperCase().match(/KVT-X-([A-Z0-9]+)-(\d+)-([0-9A-F]{8})/);
+  return m ? { plate: m[1], slot: Number(m[2]), sig: m[3] } : null;
+}
+// 'ok' | 'expired' | 'bad'
+export async function verifyPlateQr(p) {
+  if (Math.abs(slotNow() - p.slot) > 2) return 'expired';
+  return (await plateSig(p.plate, p.slot)) === p.sig ? 'ok' : 'bad';
+}
+// Mã QR tự đổi theo số xe (trang /cong)
+export function usePlateQr(plate) {
+  const [url, setUrl] = useState('');
+  const [left, setLeft] = useState(30);
+  useEffect(() => {
+    let live = true; let last = -1;
+    if (gateKey(plate).length < 5) { setUrl(''); return undefined; }
+    const tick = async () => {
+      const s = slotNow();
+      setLeft(Math.ceil(((s + 1) * SLOT_MS - Date.now()) / 1000));
+      if (s !== last) { last = s; const u = await QRCode.toDataURL(await plateQrText(plate, s), { margin: 1, width: 320, errorCorrectionLevel: 'M' }); if (live) setUrl(u); }
+    };
+    tick();
+    const iv = setInterval(tick, 1000);
+    return () => { live = false; clearInterval(iv); };
+  }, [plate]);
+  return { url, left };
+}
