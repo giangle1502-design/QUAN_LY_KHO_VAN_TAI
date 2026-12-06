@@ -1,3 +1,4 @@
+import DatePresets from '../../components/DatePresets';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useScope } from '../../components/ScopeFilter';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
@@ -152,6 +153,7 @@ export default function IOPlan({ wh, co, q }) {
         </div>
         <label className="small">Từ <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="small">đến <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <DatePresets from={from} to={to} onPick={(r) => { setFrom(r.from); setTo(r.to); }} />
         <button type="button" className="btn sm" onClick={() => { setFrom(today); setTo(today); }}>Hôm nay</button>
         <button type="button" className="btn sm" onClick={() => { setFrom(addDays(today, 1)); setTo(addDays(today, 1)); }}>Ngày mai</button>
         <button type="button" className="btn sm" onClick={() => { setFrom(today); setTo(addDays(today, 6)); }}>7 ngày</button>

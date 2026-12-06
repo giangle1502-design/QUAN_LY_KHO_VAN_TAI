@@ -1,3 +1,4 @@
+import DatePresets from '../../components/DatePresets';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { collection, doc, onSnapshot, query, setDoc, updateDoc, where } from 'firebase/firestore';
@@ -327,6 +328,7 @@ function TripList({ trips, priv }) {
       <div className="filters">
         <label>Từ <input type="date" value={f.from} onChange={(e) => setFF('from', e.target.value)} /></label>
         <label>Đến <input type="date" value={f.to} onChange={(e) => setFF('to', e.target.value)} /></label>
+        <DatePresets from={f.from} to={f.to} onPick={(r) => { setFF('from', r.from); setFF('to', r.to); }} />
         <Select value={f.status} onChange={(e) => setFF('status', e.target.value)}><option value="active">Đang chạy</option><option value="">Tất cả</option>
           {Object.entries(STATUS_META).map(([k, m]) => <option key={k} value={k}>{m.label}</option>)}</Select>
         {!isCarrier && !isTpl && <Select value={f.carrier} onChange={(e) => setFF('carrier', e.target.value)}><option value="">Mọi đơn vị vận tải</option>{carriers.map((c) => <option key={c.code} value={c.code}>{c.code} – {c.name}</option>)}</Select>}

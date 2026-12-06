@@ -41,11 +41,13 @@ export function fmtNum(n, _digits, minD = 0) {
 }
 // Số đếm nguyên (số đơn, số ngày trễ, số dòng, STT): không có phần thập phân
 export function fmtInt(n) { return fmtFixed(n, 0); }
+// Số gọn (từ PR #59): nay giống fmtNum, giữ tên để không phải sửa nơi gọi
+export const fmtTrim = (n) => fmtNum(n);
 function fmtFixed(n, d, minD = d) {
   if (n === null || n === undefined || n === '' || Number.isNaN(Number(n))) return '';
   let v = Number(n);
   if (Math.abs(v) < 0.5 / 10 ** d) v = 0; // tránh "-0.000"
-  const s = v.toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: minD });
+  const s = v.toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: Math.min(minD, d) });
   if (FMT.dec === '.' && FMT.group === ',') return s;
   return s.replace(/[,.]/g, (c) => (c === ',' ? FMT.group : FMT.dec));
 }
