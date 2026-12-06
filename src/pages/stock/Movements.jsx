@@ -1,4 +1,5 @@
 import DatePresets, { thisMonth } from '../../components/DatePresets';
+import { vehicleFill } from '../../lib/plates';
 import CompanyBadge from '../../components/CompanyBadge';
 import { HandlingView } from '../../components/Handling';
 import { locWh, printsLabels, whFullName } from '../../lib/whGroups';
@@ -387,10 +388,9 @@ function TransportBox({ m }) {
   const missing = !m.plate && !m.driverName && !m.carrierName && !m.carrier && !m.contNo;
   const set = (k, v) => setH((x) => ({ ...x, [k]: v }));
   const pickPlate = (v) => {
-    const veh = vehicles.find((x) => x.plate === v.trim().toUpperCase());
-    const car = veh && carriers.find((c) => c.code === veh.carrier);
-    // Xe thuê ngoài có thể trùng số với xe của đơn vị vận tải khác: chỉ điền đơn vị vận tải khi còn trống
-    setH((x) => ({ ...x, plate: v.toUpperCase(), ...(veh && !x.carrier ? { carrier: veh.carrier || '', carrierName: car?.name || x.carrierName } : {}) }));
+    const f = vehicleFill(v, vehicles, drivers, carriers);
+    // Xe thuê ngoài có thể trùng số với xe của đơn vị vận tải khác: chỉ điền đơn vị vận tải khi còn trống; tài xế thường chạy của xe tự điền
+    setH((x) => ({ ...x, plate: v.toUpperCase(), ...(f && !x.carrier ? { carrier: f.carrier, carrierName: f.carrierName || x.carrierName } : {}), ...(f?.driver || {}) }));
   };
   const pickCarrier = (v) => { const c = carriers.find((x) => x.code === v); setH((x) => ({ ...x, carrier: v, carrierName: c ? c.name : x.carrierName })); };
   const pickDriver = (v) => { const d = drivers.find((x) => x.idCard === v); setH((x) => ({ ...x, idCard: v, ...(d ? { driverName: d.name || '', driverPhone: d.phone || '' } : {}) })); };
