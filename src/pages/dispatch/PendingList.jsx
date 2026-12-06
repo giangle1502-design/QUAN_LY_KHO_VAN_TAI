@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
+import { whFullName } from '../../lib/whGroups';
 import { ScopeFilters, useOpScope } from '../../components/ScopeFilter';
 import { ColumnPicker } from '../../components/FormTools';
 import { ViewPresets, useTableTools } from '../../components/TableTools';
@@ -59,7 +60,7 @@ export default function PendingList({ kind }) {
     { key: 'stage', label: 'Tình trạng', cls: 'nowrap', sortVal: (r) => STAGES.findIndex((s) => s.key === r.stage), excel: (r) => stageMeta(kind, r.stage).label, render: (r) => <StageBadge r={r} /> },
     { key: 'due', label: isOut ? 'Ngày giao' : 'Ngày về / ETA', cls: 'nowrap', date: true, sortVal: (r) => r.due, render: (r) => <DueCell r={r} today={today} /> },
     { key: 'party', label: isOut ? 'Khách hàng / tuyến' : 'NCC / khách trả / tuyến', sortVal: (r) => r.party, render: (r) => <span className="dp-ell" title={r.party}>{r.party}</span> },
-    { key: 'wh', label: isOut ? 'Kho xuất' : 'Kho nhập', cls: 'nowrap', sortVal: (r) => r.wh, render: (r) => r.wh || <span className="small">chưa chọn</span> },
+    { key: 'wh', label: isOut ? 'Kho xuất' : 'Kho nhập', cls: 'nowrap', sortVal: (r) => r.wh, render: (r) => whFullName(r.wh) || <span className="small">chưa chọn</span> },
     { key: 'company', label: 'Công ty', hideDefault: true, cls: 'nowrap', sortVal: (r) => r.company, render: (r) => r.company },
     { key: 'items', label: 'Mặt hàng', cls: 'nowrap', sortVal: (r) => r.items.join(', '), excel: (r) => r.items.join(', '), render: (r) => <Items r={r} /> },
     { key: 'itemNames', label: 'Tên hàng', hideDefault: true, sortVal: (r) => r.itemNames.join(', '), render: (r) => <span className="dp-ell small">{r.itemNames.join(', ')}</span> },

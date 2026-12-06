@@ -34,12 +34,12 @@ const RO_TYPES = ['formula', 'image', 'multiref'];
 const NUMERIC = ['number', 'currency', 'percent'];
 const REF_NO = { key: 'refNo', label: 'Số Ecount / Số CT', type: 'text' };
 // Thứ tự cột mặc định theo sheet MUA
-const MUA_ORDER = ['x:id', 'h:refNo', 'h:company', 'h:importKind', 'h:orderKind', 'h:partyCode', 'x:partyName', 'l:item', 'x:itemName', 'l:qtyKg', '@lineCustom',
+const MUA_ORDER = ['x:id', 'h:date', 'h:refNo', 'h:company', 'h:importKind', 'h:orderKind', 'h:partyCode', 'x:partyName', 'l:item', 'x:itemName', 'l:qtyKg', '@lineCustom',
   'h:currency', 'h:fxRate', 'h:contractDate', 'h:contractNo', 'h:origin', 'h:bank', 'h:lcDate', 'h:lcNo', 'h:customsDate', 'h:customsNo', 'h:port', 'h:shippingLine',
   'h:bookingNo', 'l:dueDate', 'h:bctNote', 'h:paymentDue', 'h:paymentTerm', 'h:incoterm', 'h:lcStatus', 'h:pledge', 'h:customsStatus', 'h:customsLane',
   'h:localFee', 'h:localFeeInvoice', 'h:insuranceFee', 'h:insuranceInvoice', 'l:warehouse', 'l:goodsStatus', 'l:packing', 'x:done', 'x:left', 'x:status',
-  'h:date', 'h:sales', 'h:tolerancePct', 'h:note', 'l:note', 'x:qtyT'];
-const HIDE_DEFAULT = ['h:orderKind', 'h:date', 'h:sales', 'h:tolerancePct', 'h:note', 'l:note', 'l:packing', 'x:qtyT'];
+  'h:sales', 'h:tolerancePct', 'h:note', 'l:note', 'x:qtyT'];
+const HIDE_DEFAULT = ['h:orderKind', 'h:sales', 'h:tolerancePct', 'h:note', 'l:note', 'l:packing', 'x:qtyT'];
 const keyOf = (oid, no, k) => `${oid}|${no ?? 'h'}|${k}`;
 const same = (a, b) => String(a ?? '') === String(b ?? '');
 
@@ -83,6 +83,14 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
   const [hidden, setHidden] = usePref(`orderListHidden:${type}-grid`, null);
   const hiddenKeys = hidden ?? cols.filter((c) => HIDE_DEFAULT.includes(c.key) || c.formHidden).map((c) => c.key);
   const [colOrder, setColOrder] = usePref(`orderListOrder:${type}-grid`, []);
+  // Cột Ngày tạo (LE 2026-12-06): bật lại 1 lần cho người đã lưu cấu hình cũ (trước đây mặc định ẩn, nằm cuối bảng)
+  const [dateOn, setDateOn] = usePref(`orderListDateOn:${type}-grid`, false);
+  useEffect(() => {
+    if (dateOn) return;
+    if (hidden?.includes('h:date')) setHidden(hidden.filter((k) => k !== 'h:date'));
+    if (colOrder?.includes('h:date')) { const o = colOrder.filter((k) => k !== 'h:date'); o.splice(Math.max(0, o.indexOf('x:id') + 1), 0, 'h:date'); setColOrder(o); }
+    setDateOn(true);
+  }, [dateOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const ordered = orderCols(cols, colOrder);
   const colKeys = ordered.map((c) => c.key);
   const shown = ordered.filter((c) => c.locked || !hiddenKeys.includes(c.key));

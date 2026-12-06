@@ -1,4 +1,4 @@
-import { printsLabels } from '../../lib/whGroups';
+import { printsLabels, whFullNames } from '../../lib/whGroups';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScopeFilters, useOpScope } from '../../components/ScopeFilter';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -277,8 +277,8 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
     { key: 'date', label: 'Ngày tạo đơn', cls: 'nowrap', date: true, render: (o) => fmtDate(o.date) },
     ...(sto ? [] : [{ key: 'party', label: meta.partyLabel, cls: 'nowrap', sortVal: (o) => partyText(o), render: (o) => partyText(o) }, { key: 'sales', label: 'Sale phụ trách', cls: 'small', render: (o) => o.sales || '' }]),
     ...customHead.map((f) => ({ key: f.key, label: f.label, num: NUMERIC.includes(f.type), date: f.type === 'date', sortVal: (o) => (f.key === 'orderKind' ? kindOf(o) : o[f.key]), render: (o) => displayValue(f, f.key === 'orderKind' ? kindOf(o) : o[f.key], false, moneyUnit(f, o, fxLists)) })),
-    ...(sto ? [{ key: 'from', label: 'Kho xuất', sortVal: (o) => uniqText(o, lineFrom), render: (o) => uniqText(o, lineFrom) }, { key: 'to', label: 'Kho nhập', sortVal: (o) => uniqText(o, lineTo), render: (o) => uniqText(o, lineTo) }]
-      : [{ key: 'warehouse', label: so ? 'Kho xuất' : 'Kho nhập', sortVal: (o) => uniqText(o, lineWh), render: (o) => uniqText(o, lineWh) }]),
+    ...(sto ? [{ key: 'from', label: 'Kho xuất', sortVal: (o) => whFullNames(uniqText(o, lineFrom)), render: (o) => whFullNames(uniqText(o, lineFrom)) }, { key: 'to', label: 'Kho nhập', sortVal: (o) => whFullNames(uniqText(o, lineTo)), render: (o) => whFullNames(uniqText(o, lineTo)) }]
+      : [{ key: 'warehouse', label: so ? 'Kho xuất' : 'Kho nhập', sortVal: (o) => whFullNames(uniqText(o, lineWh)), render: (o) => whFullNames(uniqText(o, lineWh)) }]),
     ...(so ? [{ key: 'ship', label: 'Mã giao', sortVal: (o) => uniqText(o, lineShip), render: (o) => uniqText(o, lineShip) }] : []),
     { key: 'items', label: 'Mã hàng', sortVal: (o) => [...new Set(o.lines.map((l) => l.item))], render: (o) => [...new Set(o.lines.map((l) => l.item))].join(', ') },
     { key: 'itemNames', label: 'Tên hàng', sortVal: (o) => [...new Set(o.lines.map((l) => l.itemName).filter(Boolean))].join(', '), render: (o) => [...new Set(o.lines.map((l) => l.itemName).filter(Boolean))].join(', ') },
@@ -306,6 +306,13 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
   const setHidden = (h) => { setHiddenBase(h.filter((k) => !extraKeys.includes(k))); setShownExtra(extraKeys.filter((k) => !h.includes(k))); };
   // Thứ tự cột: mỗi người tự kéo thả (tiêu đề bảng hoặc trong ⚙ Cột hiển thị)
   const [colOrder, setColOrder] = usePref(`orderListOrder:${type}`, []);
+  // Cột Ngày tạo đơn (LE 2026-12-06): bật lại 1 lần nếu người dùng đã ẩn từ trước
+  const [dateOn, setDateOn] = usePref(`orderListDateOn:${type}`, false);
+  useEffect(() => {
+    if (dateOn) return;
+    if (hiddenBase.includes('date')) setHiddenBase(hiddenBase.filter((k) => k !== 'date'));
+    setDateOn(true);
+  }, [dateOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const orderedCols = orderCols(cols, colOrder);
   const colKeys = orderedCols.map((c) => c.key);
   const shownCols = orderedCols.filter((c) => c.locked || !hidden.includes(c.key));

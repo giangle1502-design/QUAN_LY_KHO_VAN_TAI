@@ -1,5 +1,5 @@
 import DatePresets, { thisMonth } from '../../components/DatePresets';
-import { printsLabels } from '../../lib/whGroups';
+import { printsLabels, whFullName } from '../../lib/whGroups';
 import { useMemo, useState } from 'react';
 import { ScopeFilters, useOpScope } from '../../components/ScopeFilter';
 import { Link } from 'react-router-dom';
@@ -226,7 +226,7 @@ export default function SlipList({ kind, loai = '' }) {
       { key: 'shipAddr', label: 'Địa chỉ giao', hideDefault: true, cls: 'small', render: (r) => String(r.m.shipCode || '').split(', ').map(shipName).filter(Boolean).join('; ') },
       { key: 'sales', label: 'Sale phụ trách', hideDefault: true, cls: 'small', render: (r) => r.o?.sales || r.plan?.salesName || '' },
     ] : []),
-    { key: 'warehouse', label: isDO ? 'Kho xuất' : 'Kho nhập', render: (r) => r.m.warehouse },
+    { key: 'warehouse', label: isDO ? 'Kho xuất' : 'Kho nhập', render: (r) => whFullName(r.m.warehouse) },
     { key: 'items', label: 'Mã hàng', render: (r) => uniq(ln(r.m).map((l) => l.item)).join(', ') },
     { key: 'itemNames', label: 'Tên hàng', hideDefault: true, cls: 'small', render: (r) => uniq(ln(r.m).map((l) => l.itemName)).join(', ') },
     { key: 'lots', label: 'Lot', hideDefault: true, cls: 'small', render: (r) => uniq(ln(r.m).map((l) => l.lot)).join(', ') },

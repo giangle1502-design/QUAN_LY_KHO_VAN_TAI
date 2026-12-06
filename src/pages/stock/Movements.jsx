@@ -1,6 +1,6 @@
 import DatePresets, { thisMonth } from '../../components/DatePresets';
 import { HandlingView } from '../../components/Handling';
-import { locWh, printsLabels } from '../../lib/whGroups';
+import { locWh, printsLabels, whFullName } from '../../lib/whGroups';
 import { needsPalletType } from '../../lib/pallets';
 import { useEffect, useMemo, useState } from 'react';
 import { ScopeFilters, useOpScope } from '../../components/ScopeFilter';
@@ -127,7 +127,7 @@ export default function Movements() {
       render: (m) => { const st = stepOf(m); return <span onClick={(e) => e.stopPropagation()}>{m.status === 'pending' ? <Link className={'badge ' + st.tone} to={`/kho/nhan-hang/${m.id}`}>{st.label}</Link>
         : m.status === 'wait_release' ? <Link className={'badge ' + st.tone} to="/kho/giai-chap">{st.label}</Link>
         : <span className={'badge ' + st.tone}>{st.label}</span>}{needsPalletType(m) && <Link className="badge amber" to={`/kho/phieu/${m.id}/in`} target="_blank" title="Hàng Kiện chưa chọn loại pallet (gỗ / nhựa / Kiện) và số pallet: bấm để chọn">⚠ Chọn loại pallet</Link>}</span>; } },
-    { key: 'wh', label: 'Kho', render: (m) => m.warehouse, rev: (m) => m.warehouse },
+    { key: 'wh', label: 'Kho', render: (m) => whFullName(m.warehouse), rev: (m) => m.warehouse },
     { key: 'company', label: 'Công ty', render: (m) => m.company || [...new Set((m.lines || []).map((l) => l.company).filter(Boolean))].join(', '), rev: (m) => <span className="small">{m.cancelReason}</span> },
     { key: 'plate', label: 'Số xe / chuyến', cls: 'mono', render: (m) => (m.plate ? <span className="plate">{m.plate}</span> : m.tripId) },
     { key: 'contNo', label: 'Số cont', hideDefault: true, cls: 'mono', render: (m) => m.contNo || '' },
