@@ -1,10 +1,10 @@
 import { HandlingView } from '../../components/Handling';
-import { printsLabels } from '../../lib/whGroups';
+import { locWh, printsLabels } from '../../lib/whGroups';
 import { needsPalletType } from '../../lib/pallets';
 import { useEffect, useMemo, useState } from 'react';
 import { ScopeFilters, useOpScope } from '../../components/ScopeFilter';
 import { Link, useSearchParams } from 'react-router-dom';
-import { collection, doc, getDocs, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
+import { collection, deleteField, doc, getDocs, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useApp } from '../../context/AppContext';
 import { useCollection } from '../../lib/hooks';
@@ -37,8 +37,38 @@ const qtyCell = (m, k, cancel) => {
 const mvtText = (m, cancel) => moveCodes(m, cancel).join('/');
 const STEP_FILTERS = [['', 'Mọi tình trạng'], ['doing', 'Đang làm (chưa hoàn thành)'], ['done', 'Hoàn thành'], ['cancelled', 'Đã hủy'], ['palletType', '⚠ Chưa chọn loại pallet']];
 
+// Gộp các phiếu xuất đã lập riêng (cùng khách, cùng kho / kho chung) thành 1 phiếu gộp: in chung 1 phiếu soạn, 1 phiếu giao.
+// Không đổi tồn, không đổi đơn: chỉ ghi chung mã gộp (groupId) như phiếu xuất 1 xe nhiều đơn
+const canGroupOut = (m) => m.type === 'out' && m.status !== 'cancelled';
+async function groupOutSlips(sel, user) {
+  // Phiếu đã thuộc phiếu gộp khác: lấy luôn các phiếu con của gộp đó
+  const gids = [...new Set(sel.map((m) => m.groupId).filter(Boolean))];
+  const extra = [];
+  for (const g of gids) {
+    const snap = await getDocs(query(collection(db, 'movements'), where('groupId', '==', g)));
+    snap.docs.forEach((d) => { if (!sel.some((m) => m.id === d.id)) extra.push({ ...d.data(), id: d.id }); });
+  }
+  const all = [...sel, ...extra.filter((m) => m.status !== 'cancelled')]
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id.localeCompare(b.id));
+  const groupId = `GX${Date.now().toString(36).toUpperCase()}`;
+  const at = new Date().toISOString();
+  const groupOrders = [...new Set(all.map((m) => m.orderId || ''))];
+  const groupWarehouses = [...new Set(all.map((m) => m.warehouse))];
+  for (const [k, m] of all.entries()) {
+    await updateDoc(doc(db, 'movements', m.id), {
+      groupId, groupOrders, groupIndex: k, groupWarehouses, groupedManually: true,
+      history: [...(m.history || []), { at, by: user.email, byName: user.name, action: `Gộp ${all.length} phiếu xuất (${all.map((x) => x.id).join(', ')}) thành phiếu gộp ${groupId}${m.groupId ? ` (bỏ mã gộp cũ ${m.groupId})` : ''}` }],
+      updatedAt: at, updatedBy: user.email,
+    });
+  }
+  return { groupId, ids: all.map((m) => m.id) };
+}
+
 export default function Movements() {
-  const { inMyWarehouses } = useApp();
+  const { inMyWarehouses, isAdmin, email, name } = useApp();
+  const [picked, setPicked] = useState(new Set());
+  const [grpMsg, setGrpMsg] = useState(null);
+  const [grpBusy, setGrpBusy] = useState(false);
   const scope = useOpScope();
   const { wh } = scope;
   const [range, setRange] = useState({ from: addDays(vnDate(), -30), to: vnDate() });
@@ -69,6 +99,20 @@ export default function Movements() {
   const current = open && rows.find((m) => m.id === open);
   // Phiếu nhập hàng Kiện đã lưu trước (để in nhãn) mà chưa chọn loại pallet: nhắc cập nhật
   const palTodo = useMemo(() => rows.filter((m) => needsPalletType(m) && inMyWarehouses(m.warehouse)), [rows, inMyWarehouses]);
+
+  const pickedRows = rows.filter((m) => picked.has(m.id));
+  const grpErr = pickedRows.length < 2 ? '' : pickedRows.some((m) => !canGroupOut(m)) ? 'Chỉ gộp được phiếu xuất chưa hủy.'
+    : new Set(pickedRows.map((m) => m.partyCode || '')).size > 1 ? 'Chỉ gộp phiếu cùng khách hàng.'
+      : new Set(pickedRows.map((m) => locWh(m.warehouse))).size > 1 ? 'Chỉ gộp phiếu cùng kho (hoặc cùng kho chung).' : '';
+  const togglePick = (id) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const doGroup = async () => {
+    if (grpErr || pickedRows.length < 2) return;
+    if (!window.confirm(`Gộp ${pickedRows.length} phiếu xuất ${pickedRows.map((m) => m.id).join(', ')} của khách ${pickedRows[0].partyName || pickedRows[0].partyCode} thành 1 phiếu gộp?\nIn chung 1 phiếu soạn hàng, 1 phiếu giao hàng. Tồn kho và đơn hàng không thay đổi.`)) return;
+    setGrpBusy(true); setGrpMsg(null);
+    try { const r = await groupOutSlips(pickedRows, { email, name }); setGrpMsg(r); setPicked(new Set()); }
+    catch (e) { setError(`Chưa gộp được: ${e.message}`); }
+    setGrpBusy(false);
+  };
 
   const exportExcel = () => {
     const out = [];
@@ -104,17 +148,29 @@ export default function Movements() {
         {palTodo.length > 0 && fStep !== 'palletType' && <button className="btn" style={{ borderColor: 'var(--amber, #d97706)' }} onClick={() => setFStep('palletType')} title="Phiếu nhập hàng Kiện đã lưu trước để in nhãn, chưa chọn pallet gỗ / nhựa / Kiện và số pallet">⚠ {palTodo.length} phiếu nhập chưa chọn loại pallet</button>}
       </div>
       <ErrorBox error={error} />
+      {isAdmin && picked.size > 0 && (
+        <div className={grpErr ? 'warn-box' : 'hint'} style={{ marginBottom: 8, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span>Đã chọn <b>{picked.size}</b> phiếu{grpErr ? `: ${grpErr}` : picked.size < 2 ? ': chọn thêm phiếu xuất cùng khách, cùng kho để gộp' : ''}</span>
+          <button className="btn primary sm" disabled={!!grpErr || picked.size < 2 || grpBusy} onClick={doGroup}>🔗 Gộp {picked.size} phiếu xuất thành 1</button>
+          <button className="btn sm" onClick={() => setPicked(new Set())}>Bỏ chọn</button>
+        </div>
+      )}
+      {grpMsg && (
+        <div className="ok-box" style={{ marginBottom: 8 }}>🔗 Đã gộp <b className="mono">{grpMsg.ids.join(', ')}</b> thành phiếu gộp <b className="mono">{grpMsg.groupId}</b>. In chung:{' '}
+          <Link className="btn primary sm" to={`/kho/phieu/${grpMsg.ids[0]}/soan`} target="_blank">📋 Phiếu soạn hàng gộp</Link>{' '}
+          <Link className="btn sm" to={`/kho/phieu/${grpMsg.ids[0]}/in`} target="_blank">🖨 Phiếu giao hàng gộp</Link></div>
+      )}
       <div className="table-wrap">
         {!list.length ? <Empty /> : (
           <table>
-            <thead><tr><th className="row-act"></th><th>Số phiếu</th><th title="Mã nghiệp vụ kiểu SAP, bấm ⓘ Bảng mã movetype để xem">MVT</th><th>Loại</th><th>Ngày</th><th>Tình trạng</th><th>Kho</th><th>Công ty</th><th>Số xe / chuyến</th><th>Đơn</th><th>Khách / NCC</th><th>Mặt hàng</th>
+            <thead><tr>{isAdmin && <th title="Tích các phiếu xuất cùng khách, cùng kho để gộp in chung 1 phiếu soạn" style={{ width: 28 }} />}<th className="row-act"></th><th>Số phiếu</th><th title="Mã nghiệp vụ kiểu SAP, bấm ⓘ Bảng mã movetype để xem">MVT</th><th>Loại</th><th>Ngày</th><th>Tình trạng</th><th>Kho</th><th>Công ty</th><th>Số xe / chuyến</th><th>Đơn</th><th>Khách / NCC</th><th>Mặt hàng</th>
               <th className="num">Số bao</th><th className="num" title="Nhập vào +, xuất đi −">Kg (±)</th><th>Người lập</th><th></th></tr></thead>
             <tbody>
               {view.map(({ m, rev }) => {
                 const st = stepOf(m);
                 if (rev) return (
                   <tr key={m.id + '#rev'} style={{ background: 'var(--red-bg, #fff5f5)' }}>
-                    <td className="row-act"><RowOpen edit={false} onClick={() => setOpen(m.id)} /></td><td className="mono nowrap">{m.id}</td><td className="mono nowrap" title={moveCodes(m, true).map((c) => `${c}: ${MVT[c]?.label}`).join('\n')}><b>{mvtText(m, true)}</b></td>
+                    {isAdmin && <td />}<td className="row-act"><RowOpen edit={false} onClick={() => setOpen(m.id)} /></td><td className="mono nowrap">{m.id}</td><td className="mono nowrap" title={moveCodes(m, true).map((c) => `${c}: ${MVT[c]?.label}`).join('\n')}><b>{mvtText(m, true)}</b></td>
                     <td className="nowrap">↩ Hủy {MOVE_TYPES[m.type]?.label.toLowerCase()}</td><td className="nowrap">{fmtDate(String(m.cancelledAt || '').slice(0, 10))}</td>
                     <td className="nowrap"><span className="badge red">↩ Đảo tồn</span></td><td>{m.warehouse}</td><td colSpan={4} className="small">{m.cancelReason}</td>
                     <td>{[...new Set(m.lines.map((l) => l.item))].join(', ')}</td>
@@ -123,12 +179,13 @@ export default function Movements() {
                 );
                 return (
                 <tr key={m.id} style={{ opacity: m.status === 'cancelled' ? 0.6 : 1 }}>
+                  {isAdmin && <td onClick={(e) => e.stopPropagation()}>{canGroupOut(m) && <input type="checkbox" checked={picked.has(m.id)} onChange={() => togglePick(m.id)} title="Chọn để gộp phiếu xuất" />}</td>}
                   <td className="row-act"><RowOpen edit={false} onClick={() => setOpen(m.id)} /></td><td className="mono nowrap">{m.id}</td><td className="mono nowrap" title={moveCodes(m).map((c) => `${c}: ${MVT[c]?.label}`).join('\n')}><b>{mvtText(m)}</b></td>
                   <td className="nowrap">{MOVE_TYPES[m.type]?.icon} {MOVE_TYPES[m.type]?.label}</td>
                   <td className="nowrap">{fmtDate(m.date)}</td>
                   <td className="nowrap" title={st.title} onClick={(e) => e.stopPropagation()}>{m.status === 'pending' ? <Link className={'badge ' + st.tone} to={`/kho/nhan-hang/${m.id}`}>{st.label}</Link>
                     : m.status === 'wait_release' ? <Link className={'badge ' + st.tone} to="/kho/giai-chap">{st.label}</Link>
-                    : <span className={'badge ' + st.tone}>{st.label}</span>}{needsPalletType(m) && <Link className="badge amber" to={`/kho/phieu/${m.id}/in`} target="_blank" title="Hàng Kiện chưa chọn loại pallet (gỗ / nhựa / Kiện) và số pallet: bấm để chọn">⚠ Chọn loại pallet</Link>}</td><td>{m.warehouse}</td><td>{m.company || [...new Set((m.lines || []).map((l) => l.company).filter(Boolean))].join(', ')}</td><td className="mono">{m.plate ? <span className="plate">{m.plate}</span> : m.tripId}</td><td className="mono">{m.orderId}{m.groupId && <div className="small" title={`Phiếu gộp ${m.groupId}: 1 xe ${m.type === 'in' ? 'về' : 'đi'} nhiều đơn, mỗi đơn 1 phiếu con, in chung 1 bộ phiếu`}>{m.type === 'in' ? '📦' : '🚚'} gộp {m.groupId}: {(m.groupOrders || []).filter((x) => x !== m.orderId).join(', ')}</div>}</td>
+                    : <span className={'badge ' + st.tone}>{st.label}</span>}{needsPalletType(m) && <Link className="badge amber" to={`/kho/phieu/${m.id}/in`} target="_blank" title="Hàng Kiện chưa chọn loại pallet (gỗ / nhựa / Kiện) và số pallet: bấm để chọn">⚠ Chọn loại pallet</Link>}</td><td>{m.warehouse}</td><td>{m.company || [...new Set((m.lines || []).map((l) => l.company).filter(Boolean))].join(', ')}</td><td className="mono">{m.plate ? <span className="plate">{m.plate}</span> : m.tripId}</td><td className="mono">{m.orderId}{m.groupId && <div className="small" title={`Phiếu gộp ${m.groupId}: 1 xe ${m.type === 'in' ? 'về' : 'đi'} nhiều đơn, mỗi đơn 1 phiếu con, in chung 1 bộ phiếu`}>{m.type === 'in' ? '📦' : '🚚'} gộp {m.groupId}{(m.groupOrders || []).some((x) => x && x !== m.orderId) ? `: ${(m.groupOrders || []).filter((x) => x && x !== m.orderId).join(', ')}` : ''}</div>}</td>
                   <td>{m.partyName || m.partyCode}</td><td>{[...new Set(m.lines.map((l) => l.item))].join(', ')}</td>
                   <td className="num">{qtyCell(m, 'bags')}</td><td className="num">{qtyCell(m, 'kg')}</td>
                   <td className="small">{m.createdByName || m.createdBy}</td>
@@ -207,6 +264,20 @@ export function MovementDetail({ m, onClose }) {
     } catch (e) { setErr(`${done.length ? `Đã hủy ${done.join(', ')}; ` : ''}lỗi khi hủy phiếu tiếp theo: ${e.message}`); }
     setBusy(false);
   };
+  // Phiếu gộp tay ở danh sách Phiếu kho: tách phiếu này ra (còn 1 phiếu thì bỏ luôn mã gộp của phiếu đó)
+  const ungroup = async () => {
+    if (!window.confirm(`Tách phiếu ${m.id} khỏi phiếu gộp ${m.groupId}? Tồn kho và đơn hàng không thay đổi.`)) return;
+    setErr(''); setBusy(true);
+    try {
+      const at = new Date().toISOString();
+      const rest = group.filter((x) => x.id !== m.id && x.status !== 'cancelled');
+      const clear = (x, action) => updateDoc(doc(db, 'movements', x.id), { groupId: deleteField(), groupOrders: deleteField(), groupIndex: deleteField(), groupWarehouses: deleteField(), groupedManually: deleteField(),
+        history: [...(x.history || []), { at, by: email, byName: name, action }], updatedAt: at, updatedBy: email });
+      await clear(m, `Tách khỏi phiếu gộp ${m.groupId}`);
+      if (rest.length === 1) await clear(rest[0], `Bỏ phiếu gộp ${m.groupId} (chỉ còn 1 phiếu)`);
+    } catch (e) { setErr(e.message); }
+    setBusy(false);
+  };
   return (
     <Modal title={`${MOVE_TYPES[m.type]?.label} ${m.id}`} onClose={onClose} wide>
       <p>Movetype <b className="mono">{moveCodes(m).join('/')}</b> ({moveCodes(m).map((c) => MVT[c]?.label).join(', ')})
@@ -221,7 +292,9 @@ export function MovementDetail({ m, onClose }) {
       {m.groupId && group.length > 1 && (
         <div className="hint" style={{ marginBottom: 8 }}>{m.type === 'in' ? '📦' : '🚚'} Thuộc <b>phiếu gộp {m.groupId}</b> (1 xe {group.length} đơn, mỗi đơn 1 phiếu con, in chung 1 bộ):{' '}
           {group.map((x) => <span key={x.id} className={'badge ' + (x.status === 'cancelled' ? 'red' : x.id === m.id ? 'blue' : '')} style={{ marginRight: 4 }}>{x.id} · {x.orderId}{x.status === 'cancelled' ? ' (đã hủy)' : ''}</span>)}
-          <Link className="btn sm" to={`/kho/phieu/${m.id}/in`} target="_blank">🖨 In cả phiếu gộp</Link></div>
+          <Link className="btn sm" to={`/kho/phieu/${m.id}/in`} target="_blank">🖨 In cả phiếu gộp</Link>
+          {m.type === 'out' && <> <Link className="btn sm" to={`/kho/phieu/${m.id}/soan`} target="_blank">📋 Phiếu soạn hàng gộp</Link></>}
+          {isAdmin && m.groupedManually && <> <button type="button" className="btn sm" disabled={busy} onClick={ungroup} title="Gộp nhầm: tách phiếu này ra in riêng">✂ Tách khỏi phiếu gộp</button></>}</div>
       )}
       <ExtraView formKey={MV_FORM[m.type]} rec={m} />
       <p><Link className="btn sm" to={`/kho/phieu/${m.id}/in`} target="_blank">🖨 In phiếu</Link>
