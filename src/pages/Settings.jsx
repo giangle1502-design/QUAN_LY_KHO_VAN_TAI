@@ -59,7 +59,7 @@ export default function Settings() {
           </label>
           <label className="field"><span>Số chữ số thập phân</span>
             <Select value={String(f.decimals ?? DEFAULT_FORMAT.decimals)} onChange={(e) => set('decimals', Number(e.target.value))}>
-              {DECIMAL_COUNTS.map((d) => <option key={d} value={String(d)}>{d} → {preview(() => { setFormat({ ...f, decimals: d }); return fmtNum(1375); })}</option>)}
+              {DECIMAL_COUNTS.map((d) => <option key={d} value={String(d)}>{d} → {preview(() => { setFormat({ ...f, decimals: d }); return fmtNum(1375.12345); })}</option>)}
             </Select>
           </label>
         </div>
