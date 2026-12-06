@@ -1,5 +1,5 @@
 // Nhập PO từ file MUA 2026.xlsm (LE, 04/12/2026):
-//  - Mỗi dòng sheet "COST CONT" có ĐIỂM GIAO = "KHO ĐỨC HÒA 1" (trước 05/12/2026 ghi "KHO VAP") là 1 cont → 1 dòng PO, Số lượng = SỐ LƯỢNG 1 CONT.
+//  - Mỗi dòng sheet "COST CONT" có ĐIỂM GIAO chứa "ĐỨC HÒA 1" (trước 05/12/2026 ghi "KHO VAP") là 1 cont → 1 dòng PO, Số lượng = SỐ LƯỢNG 1 CONT.
 //  - Kho nhập theo cột PHÁP NHÂN (LE 05/12/2026): VAP → VAPD, PLA → PLAD, DAM → DKDH (MUA_WH).
 //  - Cột "Hình thức vận chuyển": pallet → Kiện, xá → Xá (dòng trống lấy theo dòng khác cùng BCT).
 //  - Tìm thông tin mua ở sheet "MUA" theo BCT (cột Số CT), ưu tiên dòng cùng MÃ HÀNG:
@@ -97,10 +97,15 @@ export function parseMuaWorkbook(wb, dest = MUA_DESTS) {
     if (!byBct.has(k)) byBct.set(k, []);
     byBct.get(k).push(x);
   }
-  const wants = (Array.isArray(dest) ? dest : [dest]).map(destKey);
-  // Điểm giao ghi thêm chữ phía sau vẫn nhận (VD "KHO ĐỨC HÒA 1 - NHẬN EIR", "KHO ĐỨC HÒA 1 "):
-  // so khớp phần đầu sau khi bỏ dấu, bỏ ký tự lạ (Ð Latin, khoảng trắng đặc biệt, gạch nối)
-  const isWanted = (v) => { const k = destKey(v); return !!k && wants.some((w) => k === w || k.startsWith(`${w} `)); };
+  // Điểm giao chỉ cần CHỨA "ĐỨC HÒA 1" là nhận (LE 06/12/2026): bỏ qua chữ hoa / thường, dấu, Ð Latin,
+  // chữ "KHO" phía trước, mọi chữ / ký tự trước và sau (VD "Kho Đức Hòa 1 - Nhận EIR", "ĐH: DUC HOA 1", "ĐỨCHÒA1").
+  // Không nhận "ĐỨC HÒA 10", "ĐỨC HÒA 11"… (số 1 phải đứng riêng).
+  const wants = (Array.isArray(dest) ? dest : [dest]).map(destKey).filter(Boolean).map((w) => {
+    const core = w.split(' ').length > 2 ? w.replace(/^kho /, '') : w; // "kho duc hoa 1" → "duc hoa 1"; "kho vap" giữ nguyên
+    const pat = core.split(' ').map((t) => t.replace(/[^a-z0-9]/g, '')).join(' ?');
+    return new RegExp(`(^|[^a-z0-9])${pat}(?![0-9])`);
+  });
+  const isWanted = (v) => { const k = destKey(v); return !!k && wants.some((re) => re.test(k)); };
   const near = new Map(); // điểm giao gần giống (có "duc hoa" / "kho vap") mà không khớp: báo cho người dùng
   // Hình thức vận chuyển thường chỉ ghi ở dòng đầu của BCT: dòng trống lấy theo BCT
   const packByBct = new Map();
