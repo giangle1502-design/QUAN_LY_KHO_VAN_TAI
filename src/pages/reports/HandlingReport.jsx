@@ -1,14 +1,15 @@
+import DatePresets, { thisMonth } from '../../components/DatePresets';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useApp } from '../../context/AppContext';
 import { useCollection } from '../../lib/hooks';
 import { useScope } from '../../components/ScopeFilter';
-import { ErrorBox } from '../../components/ui';
+import { ErrorBox, Modal } from '../../components/ui';
+import { HandlingView, canEditHandling, saveHandlingChanges } from '../../components/Handling';
 import Select from '../../components/Select';
 import { exportSheets } from '../../lib/excel';
 import { pageToPdf, savePdf } from '../../lib/pdf';
-import { vnDate } from '../../lib/trips';
 import { fmtDate, fmtDateTime, fmtInt, fmtNum, norm } from '../../lib/utils';
 import { ReportTable, shownOf, toSheet } from './Reports';
 
@@ -21,10 +22,9 @@ import { ReportTable, shownOf, toSheet } from './Reports';
 const n = (v) => Number(v) || 0;
 const TYPE_LABEL = { in: 'Nhập kho', out: 'Xuất kho' };
 const STATUS_LABEL = { posted: 'Đã ghi tồn', pending: 'Chờ thủ kho nhận', wait_release: 'Chờ giải chấp' };
-const firstOfMonth = (d) => `${d.slice(0, 8)}01`;
 const uniq = (xs) => [...new Set(xs.filter(Boolean))];
 
-const DETAIL_COLS = [
+const BASE_DETAIL_COLS = [
   { key: 'date', label: 'Ngày', date: true, nowrap: true },
   { key: 'id', label: 'Số phiếu', nowrap: true },
   { key: 'typeLabel', label: 'Loại phiếu' },
@@ -57,11 +57,37 @@ const SUM_COLS = [
   { key: 'amount', label: 'Thành tiền (đ)', num: true, int: true, sum: true },
 ];
 
+// Ô Đơn giá nhập thẳng trên bảng kê: gõ giá rồi Enter / bấm ra ngoài là lưu, Thành tiền = Số lượng × Đơn giá
+function PriceCell({ r, can, onSave }) {
+  const [v, setV] = useState(null); // null = đang không sửa
+  const [busy, setBusy] = useState(false);
+  if (!can) return fmtInt(r.price);
+  const cur = v ?? (r.price ? fmtInt(r.price) : '');
+  const commit = async () => {
+    if (v == null) return;
+    const num = Number(String(v).replace(/[^\d.-]/g, '')) || 0;
+    if (num === n(r.price)) { setV(null); return; }
+    setBusy(true);
+    try { await onSave(r, num); setV(null); } finally { setBusy(false); }
+  };
+  return (
+    <input className={'num price-cell' + (!r.price ? ' price-empty' : '')} inputMode="numeric" value={cur} placeholder="Nhập giá" disabled={busy}
+      title="Gõ đơn giá rồi Enter để lưu (Thành tiền = Số lượng × Đơn giá)"
+      onFocus={(e) => { setV(r.price ? String(r.price) : ''); setTimeout(() => e.target.select(), 0); }}
+      onChange={(e) => setV(e.target.value.replace(/[^\d.,]/g, ''))}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setV(null); e.currentTarget.blur(); } }}
+      onBlur={commit} style={{ width: 110, textAlign: 'right' }} />
+  );
+}
+
 export default function HandlingReport({ wh, co, q }) {
-  const { inMyWarehouses } = useApp();
+  const { inMyWarehouses, hasRole, email, name } = useApp();
+  const [editId, setEditId] = useState(null); // số phiếu đang mở sửa bốc xếp
+  const [bulk, setBulk] = useState(false);
+  const [msg, setMsg] = useState('');
   const S = useScope(wh, co);
   const handlers = useCollection('handlers').rows;
-  const [range, setRange] = useState(() => ({ from: firstOfMonth(vnDate()), to: vnDate() }));
+  const [range, setRange] = useState(thisMonth);
   const [unit, setUnit] = useState('');
   const [type, setType] = useState('');
   const [mode, setMode] = useState('detail');
@@ -113,6 +139,22 @@ export default function HandlingReport({ wh, co, q }) {
       qtyText: Object.entries(x.qty).map(([u, v]) => `${fmtNum(v)} ${u}`).join('; ') }));
   }, [rows]);
 
+  const mvMap = useMemo(() => new Map(mvs.map((m) => [m.id, m])), [mvs]);
+  const canOf = (r) => { const m = mvMap.get(r.id); return !!m && canEditHandling(m, { hasRole, inMyWarehouses }); };
+  const savePrice = async (r, price) => {
+    setError(''); setMsg('');
+    const m = mvMap.get(r.id);
+    const j = Number(String(r._k).split('-').pop());
+    try { await saveHandlingChanges(m, { [j]: { price, recalc: true } }, { email, name }); }
+    catch (e) { setError(e.code === 'permission-denied' ? 'Bạn không có quyền sửa bốc xếp của phiếu này (thủ kho của kho, kế toán, quản trị).' : e.message); throw e; }
+  };
+  const DETAIL_COLS = useMemo(() => [
+    { key: 'edit', label: 'Sửa', noSort: true, noFilter: true, noExcel: true, locked: true,
+      render: (r) => (canOf(r) ? <button type="button" className="btn sm" onClick={() => setEditId(r.id)} title="Sửa bốc xếp của phiếu này: đơn vị, số lượng, đơn giá, thành tiền">✏️ Sửa</button> : null) },
+    ...BASE_DETAIL_COLS.map((c) => (c.key === 'price' ? { ...c, render: (r) => <PriceCell r={r} can={canOf(r)} onSave={savePrice} /> } : c)),
+  ], [mvMap, hasRole, inMyWarehouses]); // eslint-disable-line react-hooks/exhaustive-deps
+  const noPrice = rows.filter((r) => !r.price).length;
+
   const total = rows.reduce((s, r) => s + r.amount, 0);
   const fileTag = `${range.from}_${range.to}${unit ? `_${unit}` : ''}`;
   const excel = () => exportSheets(`Bang_ke_boc_xep_${fileTag}`, { 'Bảng kê chi tiết': toSheet(DETAIL_COLS, rows), 'Tổng hợp theo đơn vị': toSheet(SUM_COLS, sumRows) });
@@ -154,6 +196,7 @@ export default function HandlingReport({ wh, co, q }) {
       <div className="filters no-print" style={{ alignItems: 'flex-end' }}>
         <label className="field"><span>Từ ngày</span><input type="date" value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} /></label>
         <label className="field"><span>Đến ngày</span><input type="date" value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} /></label>
+        <DatePresets from={range.from} to={range.to} onPick={setRange} />
         <label className="field" style={{ minWidth: 260 }}><span>Đơn vị bốc xếp</span>
           <Select searchable value={unit} onChange={(e) => setUnit(e.target.value)}>
             <option value="">-- Tất cả đơn vị bốc xếp --</option>
@@ -171,17 +214,29 @@ export default function HandlingReport({ wh, co, q }) {
         </div>
       </div>
       <div className="actions no-print" style={{ justifyContent: 'flex-end', marginBottom: 10 }}>
-        <span className="small grow">{rows.length} dòng · {sumRows.length} đơn vị · Tổng tiền <b>{fmtInt(total)} đ</b></span>
+        <span className="small grow">{rows.length} dòng · {sumRows.length} đơn vị · Tổng tiền <b>{fmtInt(total)} đ</b>
+          {noPrice > 0 && <> · <span className="badge amber">{noPrice} dòng chưa có đơn giá</span></>}</span>
+        {mode === 'detail' && rows.length > 0 && <button className="btn" onClick={() => { setMsg(''); setBulk(true); }} title="Nhập 1 đơn giá cho nhiều dòng đang hiện trên bảng">💲 Nhập đơn giá hàng loạt</button>}
         <button className="btn" onClick={excel}>⬇ Excel</button>
         <button className="btn" onClick={makePdf} disabled={!!pdf} title={mode === 'detail' ? 'PDF A4 ngang theo các cột đang hiện, mỗi đơn vị bốc xếp 1 bảng kê có chỗ ký' : 'PDF theo bảng chi tiết (các cột mặc định)'}>⬇ PDF</button>
         <button className="btn" onClick={() => window.print()}>🖨 In</button>
       </div>
       {pdfMsg && <div className="warn-box no-print">{pdfMsg}</div>}
+      {msg && <div className="ok-box no-print">{msg}</div>}
+      {mode === 'detail' && rows.length > 0 && <p className="hint no-print">Gõ đơn giá ngay ở cột <b>Đơn giá (đ)</b> rồi Enter để lưu, Thành tiền tự tính = Số lượng × Đơn giá. Bấm <b>✏️ Sửa</b> để sửa đơn vị, số lượng, thành tiền của phiếu.</p>}
       <div className="print-only hl-print-title"><h2>BẢNG KÊ BỐC XẾP</h2>
         <p>Từ ngày {fmtDate(range.from)} đến ngày {fmtDate(range.to)}{unitName ? ` · Đơn vị bốc xếp: ${unitName}` : ''}{type ? ` · ${TYPE_LABEL[type]}` : ''}</p></div>
       {mode === 'detail'
         ? <ReportTable id="bang-ke-boc-xep|detail" cols={DETAIL_COLS} rows={rows} empty="Không có phiếu nhập / xuất nào có bốc xếp trong khoảng ngày này. Chỉ định bốc xếp ở phiếu nhập, phiếu xuất (mục 🏗️ Bốc xếp) hoặc Phiếu kho → mở phiếu → Bốc xếp." />
         : <ReportTable id="bang-ke-boc-xep|sum" cols={SUM_COLS} rows={sumRows} empty="Không có dữ liệu bốc xếp." />}
+      {editId && mvMap.get(editId) && (
+        <Modal title={`🏗️ Bốc xếp phiếu ${editId}`} wide onClose={() => setEditId(null)}>
+          <HandlingView m={mvMap.get(editId)} autoEdit onDone={() => setEditId(null)} />
+        </Modal>
+      )}
+      {bulk && <BulkPrice rows={(shownOf(DETAIL_COLS)?.rows || rows).filter(canOf)} handlers={handlers} defUnit={unit} mvMap={mvMap} user={{ email, name }}
+        canCatalog={hasRole('thu_kho', 'ke_toan')}
+        onClose={() => setBulk(false)} onDone={(t) => { setBulk(false); setMsg(t); }} />}
       {pdf && (
         <div style={{ position: 'fixed', left: -20000, top: 0 }} aria-hidden>
           <div ref={sheetRef}><PdfSheets pdf={pdf} range={range} type={type} scopeText={S.text()} /></div>
@@ -251,4 +306,61 @@ function PdfSheets({ pdf, range, type, scopeText }) {
     });
   });
   return <>{sheets}</>;
+}
+
+// Nhập 1 đơn giá cho nhiều dòng bốc xếp đang hiện (lọc theo đơn vị bốc xếp, ĐVT; mặc định chỉ dòng chưa có giá)
+function BulkPrice({ rows, handlers, defUnit, mvMap, user, canCatalog, onClose, onDone }) {
+  const units = uniq(rows.map((r) => r.unit));
+  const [unit, setUnit] = useState(defUnit && units.includes(defUnit) ? defUnit : units[0] || '');
+  const uoms = uniq(rows.filter((r) => r.unit === unit).map((r) => r.uom));
+  const [uom, setUom] = useState('');
+  const [onlyEmpty, setOnlyEmpty] = useState(true);
+  const h = handlers.find((x) => x.code === unit);
+  const [price, setPrice] = useState(h?.price ? String(h.price) : '');
+  const [saveDefault, setSaveDefault] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const curUom = uoms.includes(uom) ? uom : uoms[0] || '';
+  const pick = rows.filter((r) => r.unit === unit && r.uom === curUom && (!onlyEmpty || !r.price));
+  const p = Number(String(price).replace(/[^\d.]/g, '')) || 0;
+  const run = async () => {
+    setErr('');
+    if (!p) return setErr('Nhập đơn giá.');
+    if (!pick.length) return setErr('Không có dòng nào khớp.');
+    setBusy(true);
+    try {
+      const by = new Map();
+      for (const r of pick) {
+        const j = Number(String(r._k).split('-').pop());
+        const x = by.get(r.id) || {};
+        x[j] = { price: p, recalc: true };
+        by.set(r.id, x);
+      }
+      for (const [id, changes] of by) await saveHandlingChanges(mvMap.get(id), changes, user);
+      if (saveDefault && h) await updateDoc(doc(db, 'handlers', h._id || h.code), { price: p, ...(curUom ? { uom: curUom } : {}) }).catch(() => null);
+      onDone(`Đã nhập đơn giá ${fmtInt(p)} đ/${curUom} cho ${pick.length} dòng của ${unit}.`);
+    } catch (e) { setErr(e.code === 'permission-denied' ? 'Bạn không có quyền sửa bốc xếp của một số phiếu (thủ kho của kho, kế toán, quản trị).' : e.message); }
+    setBusy(false);
+  };
+  return (
+    <Modal title="💲 Nhập đơn giá bốc xếp hàng loạt" onClose={onClose} dirty={!!price}>
+      <p className="small" style={{ marginTop: 0 }}>Áp cho các dòng đang hiện trên bảng kê (theo bộ lọc hiện tại). Thành tiền tự tính lại = Số lượng × Đơn giá.</p>
+      <div className="form-grid">
+        <label className="field"><span>Đơn vị bốc xếp</span>
+          <Select searchable value={unit} onChange={(e) => { setUnit(e.target.value); const x = handlers.find((y) => y.code === e.target.value); if (x?.price) setPrice(String(x.price)); }}>
+            {units.map((u) => <option key={u} value={u}>{u} – {rows.find((r) => r.unit === u)?.unitName}</option>)}
+          </Select></label>
+        <label className="field"><span>ĐVT</span>
+          <Select value={curUom} onChange={(e) => setUom(e.target.value)}>{uoms.map((u) => <option key={u} value={u}>{u}</option>)}</Select></label>
+        <label className="field"><span>Đơn giá (đ / {curUom || 'ĐVT'})</span>
+          <input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^\d.,]/g, ''))} placeholder="VD: 25000" style={{ textAlign: 'right' }} autoFocus /></label>
+      </div>
+      <label className="check"><input type="checkbox" checked={onlyEmpty} onChange={(e) => setOnlyEmpty(e.target.checked)} /> Chỉ dòng chưa có đơn giá</label>
+      {canCatalog && h && <label className="check"><input type="checkbox" checked={saveDefault} onChange={(e) => setSaveDefault(e.target.checked)} /> Lưu làm đơn giá mặc định của {unit} (phiếu sau tự lấy giá này)</label>}
+      <p>Sẽ cập nhật <b>{pick.length}</b> dòng · Thành tiền mới: <b>{fmtInt(pick.reduce((a, r) => a + Math.round(n(r.qty) * p), 0))} đ</b></p>
+      <ErrorBox error={err} />
+      <div className="form-actions"><button type="button" className="btn" onClick={onClose}>Thôi</button>
+        <button type="button" className="btn primary" disabled={busy || !pick.length || !p} onClick={run}>{busy ? 'Đang lưu…' : `Lưu giá cho ${pick.length} dòng`}</button></div>
+    </Modal>
+  );
 }

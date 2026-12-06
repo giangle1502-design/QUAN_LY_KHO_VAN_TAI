@@ -1,3 +1,4 @@
+import DatePresets from '../../components/DatePresets';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { collection, getDocs, query, where } from 'firebase/firestore';
@@ -207,6 +208,7 @@ function Ledger({ mine, carrierOnly }) {
       <div className="filters">
         <label className="small">Từ ngày <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="small">Đến ngày <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <DatePresets from={from} to={to} onPick={(r) => { setFrom(r.from); setTo(r.to); }} />
         <button className="btn primary" disabled={busy} onClick={run}>{busy ? 'Đang tải…' : 'Xem sổ pallet'}</button>
         {rows?.length ? <button className="btn" onClick={excel}>⬇ Excel</button> : null}
         {rows?.length ? <input type="search" placeholder="Tìm chứng từ, mã pallet, kho, vận tải / khách…" value={q} onChange={(e) => setQ(e.target.value)} /> : null}

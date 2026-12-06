@@ -1,3 +1,4 @@
+import DatePresets from '../../components/DatePresets';
 import { useMemo, useState } from 'react';
 import { useScope } from '../../components/ScopeFilter';
 import { Link } from 'react-router-dom';
@@ -187,6 +188,7 @@ export default function Overview({ wh, co, q }) {
       <div className="filters no-print">
         <label>Từ <input type="date" value={from} onChange={(e) => setRange([e.target.value, to])} /></label>
         <label>đến <input type="date" value={to} onChange={(e) => setRange([from, e.target.value])} /></label>
+        <DatePresets from={from} to={to} onPick={(r) => setRange([r.from, r.to])} />
         {PRESETS.map(([l, f]) => <button key={l} className="chip" onClick={() => setRange(f())}>{l}</button>)}
         <div style={{ flex: 1 }} />
         <button className="btn" onClick={excel}>⬇ Excel</button>

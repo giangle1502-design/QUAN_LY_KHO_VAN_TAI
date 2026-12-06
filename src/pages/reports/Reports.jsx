@@ -6,16 +6,16 @@ import { displayValue } from '../../components/FieldInput';
 import { usePref } from '../../lib/prefs';
 import { dragHeadProps, orderCols } from '../../lib/colOrder';
 import { useApp } from '../../context/AppContext';
-import { useCollection, useCollections, useOrders, useStock } from '../../lib/hooks';
+import { useCollection, useCollections, useCompanies, useOrders, useStock } from '../../lib/hooks';
 import { OPEN_STATUSES, ORDER_STATUS, leftKg, transitKg } from '../../lib/orders';
 import { ageDays } from '../../lib/stock';
 import { vnDate } from '../../lib/trips';
 import { exportSheets } from '../../lib/excel';
 import { useOrderSecrets, viewOrder } from '../../lib/orderSecrets';
 import { moneyUnit } from '../../lib/currency';
-import { fmtDate, fmtDateTime, fmtInt, fmtNum, norm } from '../../lib/utils';
+import { fmtDate, fmtDateTime, fmtInt, fmtNum, fmtTrim, norm } from '../../lib/utils';
 import { ScopeContext, ScopeFilters, useOpScope, useScope } from '../../components/ScopeFilter';
-import { locWh, whFullName, whFullNames } from '../../lib/whGroups';
+import { companyOfWh, locWh, whFullName, whFullNames } from '../../lib/whGroups';
 import { Empty, ErrorBox, RowOpen } from '../../components/ui';
 import { ViewPresets, useTableTools } from '../../components/TableTools';
 import { StockDetailModal } from '../../components/StockDetail';
@@ -119,7 +119,7 @@ export function ReportTable({ cols: rawCols, rows, empty = 'Không có dữ li�
   SHOWN.set(rawCols, { cols, rows: list });
 
   if (!rows.length) return <Empty text={empty} />;
-  const show = (c, r) => (c.render ? c.render(r) : c.ton ? t3(r[c.key]) : c.int ? fmtInt(r[c.key]) : c.num ? fmtNum(r[c.key]) : c.date ? fmtDate(r[c.key]) : r[c.key]);
+  const show = (c, r) => (c.render ? c.render(r) : c.trim ? fmtTrim(r[c.key]) : c.ton ? t3(r[c.key]) : c.int ? fmtInt(r[c.key]) : c.num ? fmtNum(r[c.key]) : c.date ? fmtDate(r[c.key]) : r[c.key]);
   const hasSum = cols.some((c) => c.sum);
   return (
     <>
@@ -158,7 +158,7 @@ export function ReportTable({ cols: rawCols, rows, empty = 'Không có dữ li�
           {hasSum && list.length > 0 && (
             <tfoot><tr><td />{onRowClick && <td className="no-print" />}{cols.map((c, i) => (
               <td key={c.key} className={c.num || c.ton ? 'num' : ''}>
-                {c.sum ? (c.ton ? t3(list.reduce((s, r) => s + n(r[c.key]), 0)) : (c.int ? fmtInt : fmtNum)(list.reduce((s, r) => s + n(r[c.key]), 0))) : i === 0 ? 'Cộng' : ''}
+                {c.sum ? (c.trim ? fmtTrim(list.reduce((s, r) => s + n(r[c.key]), 0)) : c.ton ? t3(list.reduce((s, r) => s + n(r[c.key]), 0)) : (c.int ? fmtInt : fmtNum)(list.reduce((s, r) => s + n(r[c.key]), 0))) : i === 0 ? 'Cộng' : ''}
               </td>
             ))}</tr></tfoot>
           )}
@@ -256,24 +256,38 @@ const DetailBtn = ({ onClick }) => <button type="button" className="btn sm" onCl
 
 function ByWarehouse({ wh, co, q }) {
   const { stock, error, warehouses } = useBase(wh, co);
+  const companies = useCompanies();
   const [detail, setDetail] = useState(null); // { item?, warehouse? } → bảng tồn theo vị trí
   const list = stock.filter((r) => matchItem(q, r.item, r.itemName));
 
+  // Pháp nhân của từng dòng tồn (công ty chủ hàng; dòng cũ chưa ghi công ty → công ty của kho)
+  const coOf = (r) => String(r.company || companyOfWh(r.warehouse) || '').trim();
   const pivot = useMemo(() => {
     const m = new Map();
     for (const r of list) {
       const x = m.get(r.item) || { _k: r.item, item: r.item, itemName: r.itemName, total: 0 };
       x[`w_${r.warehouse}`] = n(x[`w_${r.warehouse}`]) + n(r.kg);
+      const c = coOf(r);
+      x[`c_${c}`] = n(x[`c_${c}`]) + n(r.kg);
       x.total += n(r.kg);
       m.set(r.item, x);
     }
     return [...m.values()].sort((a, b) => a.item.localeCompare(b.item));
-  }, [list]);
+  }, [list]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Cột tổng theo pháp nhân: chỉ pháp nhân đang có tồn trong phạm vi lọc
+  const cos = useMemo(() => {
+    const set = new Set(list.filter((r) => n(r.kg)).map(coOf));
+    const order = companies.map((c) => c.code);
+    return [...set].sort((a, b) => ((order.indexOf(a) + 1 || 999) - (order.indexOf(b) + 1 || 999)) || a.localeCompare(b));
+  }, [list, companies]); // eslint-disable-line react-hooks/exhaustive-deps
+  const coName = (c) => companies.find((x) => x.code === c)?.name || '';
   // Bấm ô số lượng → hàng đó trong kho đó đang ở vị trí nào (vd. KVAC: Cảng Cát Lái 2,000 kg, VICT 30,000 kg)
+  // Số kg: chỉ hiện phần thập phân khi số thật sự lẻ (trim)
   const pivotCols = [{ key: 'item', label: 'Mã hàng', nowrap: true, onClick: (r) => setDetail({ item: r.item }), clickTitle: 'Bấm để xem mã hàng ở các kho / vị trí' }, { key: 'itemName', label: 'Tên hàng' },
-    ...warehouses.map((w) => ({ key: `w_${w.code}`, label: whFullName(w.code), ton: true, sum: true,
+    ...warehouses.map((w) => ({ key: `w_${w.code}`, label: whFullName(w.code), ton: true, trim: true, sum: true,
       onClick: (r) => n(r[`w_${w.code}`]) && setDetail({ item: r.item, warehouse: w.code }), clickTitle: `Bấm để xem ${whFullName(w.code)} (${w.code}) đang để ở vị trí nào` })),
-    { key: 'total', label: 'Tổng', ton: true, sum: true, onClick: (r) => setDetail({ item: r.item }) },
+    ...cos.map((c) => ({ key: `c_${c}`, label: c ? `Tổng ${c}${coName(c) ? ` - ${coName(c)}` : ''}` : 'Tổng (chưa ghi pháp nhân)', ton: true, trim: true, sum: true, style: () => ({ background: '#f3f7fc', fontWeight: 600 }) })),
+    { key: 'total', label: 'Tổng', ton: true, trim: true, sum: true, onClick: (r) => setDetail({ item: r.item }) },
     { key: 'detail', label: 'Chi tiết', noSort: true, noFilter: true, noExcel: true, render: (r) => <DetailBtn onClick={() => setDetail({ item: r.item })} /> }];
 
   const excel = () => exportSheets(`BC_ton_theo_kho_${vnDate()}`, { 'Mã hàng x kho': toSheet(pivotCols, pivot) });
