@@ -86,12 +86,12 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
         const same = live.filter((o) => String(o.refNo || '').trim().toUpperCase() === x.bct);
         const dupCont = same.find((o) => (o.lines || []).some((l) => x.contNo && (l.contNo === x.contNo || String(l.note || '').includes(x.contNo))));
         return {
-          key: i, sel: !same.length, bct: x.bct, rowNo: x.rowNo, muaFound: x.muaFound,
+          key: i, sel: x.contNo ? !dupCont : !same.length, bct: x.bct, rowNo: x.rowNo, muaFound: x.muaFound,
           date: allDate, company: co, companyRead: x.company, partyCode: sp?.code || '', supplierRead: x.supplier, supplierName: x.supplierName,
           fxRate: num(x.fx), price: num(x.price), item: im.rec?.code || '', itemHow: im.how, itemRead: x.item, itemName: x.itemName,
           qtyKg: x.qtyKg || '', goodsStatus: x.goodsStatus, pledgedRead: x.pledgedRead, contNo: x.contNo, contType: x.contType, warehouse: wh, whWant: MUA_WH[x.company] && !fixed ? MUA_WH[x.company] : '',
           packing: x.packing || '', packingRead: x.packingRead || '', dueDate: x.deliveryDate || x.eta || '', head: x.head,
-          dup: dupCont ? `Cont đã có ở ${dupCont.id}` : same.length ? `BCT đã có ${same.map((o) => o.id).join(', ')}` : '',
+          dup: dupCont ? `Cont đã có ở ${dupCont.id}` : same.length ? `BCT đã có ${same.map((o) => o.id).join(', ')}${x.contNo ? ' (cont này chưa có PO)' : ''}` : '',
         };
       });
       setRows(list);
