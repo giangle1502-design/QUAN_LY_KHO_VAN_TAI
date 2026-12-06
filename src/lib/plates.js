@@ -53,3 +53,19 @@ export function plateOptions(carrier, vehicles = [], hist = []) {
   return [...m.values()];
 }
 export const findPlate = (opts, plate) => opts.find((o) => plateKey(o.plate) === plateKey(plate));
+
+// Chọn số xe đã khai trong danh mục Xe → thông tin điền vào form: đơn vị vận tải, loại xe, tài xế thường chạy (họ tên, CCCD, ĐT).
+// Họ tên / điện thoại ưu tiên theo danh mục Tài xế (theo CCCD), thiếu thì lấy ở xe. Không có xe → null.
+export function vehicleFill(plate, vehicles = [], drivers = [], carriers = []) {
+  const k = plateKey(plate);
+  if (!k) return null;
+  const v = vehicles.find((x) => plateKey(x.plate) === k);
+  if (!v) return null;
+  const d = v.idCard ? drivers.find((x) => String(x.idCard || '').trim() === String(v.idCard).trim()) : null;
+  const car = v.carrier ? carriers.find((c) => c.code === v.carrier) : null;
+  const driverName = d?.name || v.driverName || '';
+  const idCard = v.idCard || '';
+  const driverPhone = d?.phone || v.driverPhone || '';
+  return { vehicle: v, carrier: v.carrier || '', carrierName: car?.name || '', vehicleType: v.vehicleType || '', payload: v.payload || '',
+    driver: driverName || idCard ? { driverName, idCard, driverPhone } : null };
+}

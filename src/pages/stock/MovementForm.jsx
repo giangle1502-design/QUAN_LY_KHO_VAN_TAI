@@ -1,4 +1,5 @@
 import { allGroups, whGroupsReady, buysInto, buyWhText, companyOfWh, groupByCode, groupOf, locWh, locsOfWh, printsLabels, siblingsOf, whsForCo, whsOfLocWh } from '../../lib/whGroups';
+import { vehicleFill } from '../../lib/plates';
 import { MV_FORM, blockLocSet, inBlockLoc, kindOf, withBlock } from '../../catalogs';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { RETURN_CONDITIONS } from '../../lib/orders';
@@ -839,10 +840,10 @@ function Form({ type }) {
   // Dòng phiếu đang lấy tồn của công ty khác công ty xuất
   const crossPicked = type === 'out' && head.company ? lines.map((l) => stockById.get(l.stockId)).filter((r) => r && (r.company || '') && r.company !== head.company) : [];
   const pickPlate = (v) => {
-    const veh = vehicles.find((x) => x.plate === v.trim().toUpperCase());
-    const car = veh && carriers.find((c) => c.code === veh.carrier);
+    // Xe đã khai trong danh mục Xe: tự điền tài xế thường chạy (họ tên, CCCD, ĐT); tài xế khác thì sửa lại sau
+    const f = vehicleFill(v, vehicles, drivers, carriers);
     // Xe thuê ngoài có thể trùng số với xe của đơn vị khác: chỉ điền đơn vị vận tải khi còn trống
-    setHead((h) => ({ ...h, plate: v.toUpperCase(), ...(veh && !h.carrier ? { carrier: veh.carrier || '', carrierName: car?.name || h.carrierName } : {}) }));
+    setHead((h) => ({ ...h, plate: v.toUpperCase(), ...(f && !h.carrier ? { carrier: f.carrier, carrierName: f.carrierName || h.carrierName } : {}), ...(f?.driver || {}) }));
   };
   const pickCarrier = (v) => { const c = carriers.find((x) => x.code === v); setHead((h) => ({ ...h, carrier: v, carrierName: c ? c.name : h.carrierName, carrierAuto: false })); };
   // Đơn vị vận tải tự lấy từ đơn khi danh mục chưa tải xong: điền tên khi có

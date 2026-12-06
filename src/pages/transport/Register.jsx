@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { vehicleFill } from '../../lib/plates';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useApp } from '../../context/AppContext';
@@ -63,9 +64,8 @@ export default function Register() {
 
   const pickPlate = (v) => {
     const plate = v.toUpperCase();
-    const veh = vehicles.find((x) => x.plate === plate);
-    const car = veh && carriers.find((c) => c.code === veh.carrier);
-    setForm((f) => ({ ...f, plate, ...(veh ? { carrier: veh.carrier || '', carrierName: car?.name || f.carrierName, vehicleType: veh.vehicleType || '' } : {}) }));
+    const vf = vehicleFill(plate, vehicles, drivers, carriers);
+    setForm((f) => ({ ...f, plate, ...(vf ? { carrier: vf.carrier, carrierName: vf.carrierName || f.carrierName, vehicleType: vf.vehicleType, ...(vf.driver || {}) } : {}) }));
   };
   const pickDriver = (v) => {
     const d = drivers.find((x) => x.idCard === v);

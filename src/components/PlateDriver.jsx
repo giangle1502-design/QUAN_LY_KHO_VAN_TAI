@@ -1,6 +1,6 @@
 import { useId, useMemo } from 'react';
 import { useCollection } from '../lib/hooks';
-import { findPlate, plateOptions, usePlateHistory } from '../lib/plates';
+import { findPlate, plateKey, plateOptions, usePlateHistory, vehicleFill } from '../lib/plates';
 import { WithAdd } from './FormTools';
 
 // Ô Số xe + Tài xế + CCCD + điện thoại dùng chung (Shipment, đăng ký xe, chia xe):
@@ -19,9 +19,15 @@ export default function PlateDriver({ carrier, value, onChange, showDriver = tru
   const pickPlate = (v) => {
     const p = v.toUpperCase();
     const o = findPlate(opts, p);
-    const d = o?.drivers?.[0];
+    // Xe đã khai: tài xế thường chạy của xe (họ tên / ĐT theo danh mục Tài xế); xe đã chạy trước: tài xế chạy gần nhất.
+    // Đổi sang xe khác là điền lại tài xế của xe đó (tài xế khác thì chọn lại ở ô Tên tài xế / CCCD).
+    const vf = vehicleFill(p, vehicles.filter((x) => !carrier || x.carrier === carrier), drivers);
+    const d0 = o?.drivers?.[0];
+    const d = vf?.driver || (d0 ? { driverName: d0.name || '', idCard: d0.idCard || '', driverPhone: d0.phone || '' } : null);
+    const changed = plateKey(p) !== plateKey(value.plate);
+    if (d && !d.driverPhone && d.idCard) d.driverPhone = drivers.find((x) => x.idCard === d.idCard)?.phone || '';
     onChange({ plate: p, ...(o ? { vehicleType: o.vehicleType || value.vehicleType || '', ...(o.payload ? { payload: o.payload } : {}) } : {}),
-      ...(o && d && !value.driverName && !value.idCard ? { driverName: d.name || '', idCard: d.idCard || '', driverPhone: d.phone || '' } : {}) });
+      ...(o && d && (changed || (!value.driverName && !value.idCard)) ? d : {}) });
   };
   const pickName = (v) => {
     const d = drvOpts.find((x) => x.name === v || `${x.name} · ${x.idCard}` === v);
