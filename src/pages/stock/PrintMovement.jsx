@@ -101,6 +101,7 @@ export default function PrintMovement({ pick = false }) {
   const meta = MOVE_TYPES[m.type];
   const tot = (k) => m.lines.reduce((s, l) => s + (Number(l[k]) || 0), 0);
   const pend = m.status === 'pending';
+  const pal = m.palletMode !== 'xa'; // hàng Xá (không pallet): không in cột Pallet
   // Phiếu xuất (giao cho khách/tài xế) chỉ cần mã hàng + số lượng; chi tiết lot, vị trí, TTHH nằm ở phiếu soạn hàng
   const summary = m.type === 'out' && !pick;
   const groups = [];
@@ -178,27 +179,27 @@ export default function PrintMovement({ pick = false }) {
       </table>
       ) : pick ? (<>
       <table className="print-lines">
-        <thead><tr><th>STT</th><th>Vị trí</th><th>Mã hàng</th><th>Tên hàng</th><th>Lot</th>{hasDates && <><th>NSX</th><th>HSD</th></>}<th>Tình trạng</th>{multi && <th>Số đơn</th>}<th className="num">Số kg</th><th className="num">Pallet</th><th className="num">Số bao</th><th>Đã soạn</th></tr></thead>
+        <thead><tr><th>STT</th><th>Vị trí</th><th>Mã hàng</th><th>Tên hàng</th><th>Lot</th>{hasDates && <><th>NSX</th><th>HSD</th></>}<th>Tình trạng</th>{multi && <th>Số đơn</th>}<th className="num">Số kg</th>{pal && <th className="num">Pallet</th>}<th className="num">Số bao</th><th>Đã soạn</th></tr></thead>
         <tbody>{pickLines.map((l, i) => (
           <tr key={i}><td>{i + 1}</td><td><b>{l.location}</b></td><td>{l.item}</td><td>{l.itemName}</td><td>{lotReq(l.item) ? <b>🔖 {l.lot || '(chưa có lot)'}</b> : l.lot}</td>{hasDates && <><td>{fmtDate(l.mfgDate)}</td><td>{fmtDate(l.expDate)}</td></>}
-            <td>{l.goodsStatus}{l.pledgee ? ` (${l.pledgee})` : ''}</td>{multi && <td className="small">{l.sos.join(', ')}</td>}<td className="num">{fmtNum(l.kg, 2)}</td><td className="num">{fmtNum(l.pallets, 2)}</td><td className="num">{fmtNum(l.bags)}</td><td style={{ textAlign: 'center' }}>☐</td></tr>
+            <td>{l.goodsStatus}{l.pledgee ? ` (${l.pledgee})` : ''}</td>{multi && <td className="small">{l.sos.join(', ')}</td>}<td className="num">{fmtNum(l.kg, 2)}</td>{pal && <td className="num">{fmtNum(l.pallets, 2)}</td>}<td className="num">{fmtNum(l.bags)}</td><td style={{ textAlign: 'center' }}>☐</td></tr>
         ))}</tbody>
-        <tfoot><tr><td colSpan={(hasDates ? 8 : 6) + (multi ? 1 : 0)}>Cộng</td><td className="num">{fmtNum(tot('kg'), 2)}<div className="small">= {fmtNum(tot('kg') / 1000, 3)} tấn</div></td><td className="num">{fmtNum(tot('pallets'), 2)}</td><td className="num">{fmtNum(tot('bags'))}</td><td></td></tr></tfoot>
+        <tfoot><tr><td colSpan={(hasDates ? 8 : 6) + (multi ? 1 : 0)}>Cộng</td><td className="num">{fmtNum(tot('kg'), 2)}<div className="small">= {fmtNum(tot('kg') / 1000, 3)} tấn</div></td>{pal && <td className="num">{fmtNum(tot('pallets'), 2)}</td>}<td className="num">{fmtNum(tot('bags'))}</td><td></td></tr></tfoot>
       </table>
       {pickLines.some((l) => lotReq(l.item)) && <p className="small" style={{ margin: '4px 0' }}>🔖 Mã bắt buộc quản lý lot: phải lấy <b>đúng lot</b> ghi trên phiếu. Mã khác: trong cùng vị trí lấy lot ở phía ngoài (lot ít) trước.</p>}
       </>) : (
       <table className="print-lines">
         <thead><tr><th>STT</th>{multi && <th>Số đơn</th>}<th>Mã hàng</th><th>Tên hàng</th><th>Lot</th><th>Vị trí</th>{m.type === 'move' && <th>Đến vị trí</th>}
-          <th>Tình trạng</th>{m.type === 'status' && <th>Tình trạng mới</th>}<th className="num">{pend ? 'Dự kiến (kg)' : 'Số kg'}</th><th className="num">Pallet</th><th className="num">Số bao</th>{pend && <><th>Thực nhận (kg)</th><th>Vị trí thực</th></>}</tr></thead>
+          <th>Tình trạng</th>{m.type === 'status' && <th>Tình trạng mới</th>}<th className="num">{pend ? 'Dự kiến (kg)' : 'Số kg'}</th>{pal && <th className="num">Pallet</th>}<th className="num">Số bao</th>{pend && <><th>Thực nhận (kg)</th><th>Vị trí thực</th></>}</tr></thead>
         <tbody>
           {(multi ? byOrder.flatMap((x) => m.lines.filter((l) => l.orderId === x.oid)) : m.lines).map((l, i) => (
             <tr key={i}><td>{i + 1}</td>{multi && <td className="mono">{l.orderId}</td>}<td>{l.item}</td><td>{l.itemName}</td><td>{l.lot}</td><td>{l.location}</td>{m.type === 'move' && <td>{l.toLocation}</td>}
               <td>{l.goodsStatus}</td>{m.type === 'status' && <td>{l.toStatus}{l.toPledgee ? ` (${l.toPledgee})` : ''}</td>}
-              <td className="num">{fmtNum(l.kg, 2)}</td><td className="num">{fmtNum(l.pallets, 2)}</td><td className="num">{fmtNum(l.bags)}</td>{pend && <><td style={{ minWidth: 90 }}></td><td style={{ minWidth: 70 }}></td></>}</tr>
+              <td className="num">{fmtNum(l.kg, 2)}</td>{pal && <td className="num">{fmtNum(l.pallets, 2)}</td>}<td className="num">{fmtNum(l.bags)}</td>{pend && <><td style={{ minWidth: 90 }}></td><td style={{ minWidth: 70 }}></td></>}</tr>
           ))}
         </tbody>
-        <tfoot>{byOrder.map((x) => <tr key={x.oid} className="sub-total"><td colSpan={7}>Cộng đơn {x.oid}{x.ref ? ` (${x.ref})` : ''} · {x.n} dòng</td><td className="num">{fmtNum(x.kg, 2)}</td><td className="num">{fmtNum(x.pallets, 2)}</td><td className="num">{fmtNum(x.bags)}</td>{pend && <><td></td><td></td></>}</tr>)}
-          <tr><td colSpan={(m.type === 'move' || m.type === 'status' ? 7 : 6) + (multi ? 1 : 0)}>{multi ? 'Tổng cộng cả xe' : 'Cộng'}</td><td className="num">{fmtNum(tot('kg'), 2)}<div className="small">= {fmtNum(tot('kg') / 1000, 3)} tấn</div></td><td className="num">{fmtNum(tot('pallets'), 2)}</td><td className="num">{fmtNum(tot('bags'))}</td>{pend && <><td></td><td></td></>}</tr></tfoot>
+        <tfoot>{byOrder.map((x) => <tr key={x.oid} className="sub-total"><td colSpan={7}>Cộng đơn {x.oid}{x.ref ? ` (${x.ref})` : ''} · {x.n} dòng</td><td className="num">{fmtNum(x.kg, 2)}</td>{pal && <td className="num">{fmtNum(x.pallets, 2)}</td>}<td className="num">{fmtNum(x.bags)}</td>{pend && <><td></td><td></td></>}</tr>)}
+          <tr><td colSpan={(m.type === 'move' || m.type === 'status' ? 7 : 6) + (multi ? 1 : 0)}>{multi ? 'Tổng cộng cả xe' : 'Cộng'}</td><td className="num">{fmtNum(tot('kg'), 2)}<div className="small">= {fmtNum(tot('kg') / 1000, 3)} tấn</div></td>{pal && <td className="num">{fmtNum(tot('pallets'), 2)}</td>}<td className="num">{fmtNum(tot('bags'))}</td>{pend && <><td></td><td></td></>}</tr></tfoot>
       </table>
       )}
       {(summary || m.type === 'in') && <PalletTable m={m} rows={summary ? palRows(copy) : m.palletMode === 'pallet' && managed ? m.pallets || [] : []} />}
