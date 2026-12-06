@@ -36,6 +36,7 @@ import LotListImport from '../../components/LotListImport';
 import { LOT_REQ_HINT, lotPickOrder, lotRequired } from '../../lib/lots';
 import { HandlingEditor, cleanHandling, handlingSummary } from '../../components/Handling';
 import { CO_SHORT_MSG, groupCodes, notifyLegalTransfer } from '../../lib/legalTransfer';
+import { MoveViews } from './MoveTable';
 
 // Thông tin vận tải gắn trên phiếu xuất (SO và STO). Phiếu nhập không cần.
 const EMPTY_TRANSPORT = { plate: '', carrier: '', carrierName: '', idCard: '', driverName: '', driverPhone: '' };
@@ -74,7 +75,9 @@ export default function MovementForm() {
   const [sp] = useSearchParams();
   if (type === 'in' && !isAdmin && hasRole('thu_kho')) return <Navigate to="/kho/nhan-hang" />;
   if (!MOVE_TYPES[type] || !canMove(hasRole, type, isAdmin)) return <Navigate to="/kho/ton" />;
-  return <Form key={[type, sp.get('src'), sp.get('plan'), sp.get('plans'), sp.get('ship')].join('|')} type={type} />;
+  const form = <Form key={[type, sp.get('src'), sp.get('plan'), sp.get('plans'), sp.get('ship')].join('|')} type={type} />;
+  // Chuyển vị trí: dạng bảng nhiều vị trí 1 lần (mặc định) hoặc phiếu từng dòng
+  return type === 'move' ? <MoveViews form={form} /> : form;
 }
 
 function Form({ type }) {
