@@ -14,7 +14,12 @@ export function TemplateSheets({ tpl, data, preview = false, max = 0 }) {
     const now = data.now || new Date();
     if (DOC_TYPES[tpl.docType]?.perLabel) {
       const lbs = max ? (data.labels || []).slice(0, max) : data.labels || [];
-      return lbs.map((line) => renderBody(tpl, { ...data, docType: tpl.docType, now, line }, fieldsOf, { preview }));
+      // Nhãn in lại: mẫu chưa đặt trường "Dấu in lại" thì tự ghi nhỏ ở góc nhãn
+      const hasMark = /d[aấ]u\s*in\s*l[aạ]i/i.test(String(tpl.body || ''));
+      return lbs.map((line) => {
+        const html = renderBody(tpl, { ...data, docType: tpl.docType, now, line }, fieldsOf, { preview });
+        return line.reprintMark && !hasMark ? `${html}<div class="tpl-reprint">${String(line.reprintMark).replace(/[<>&]/g, '')}</div>` : html;
+      });
     }
     return [renderBody(tpl, { ...data, docType: tpl.docType, now }, fieldsOf, { preview })];
   }, [tpl, data, fieldsOf, preview, max]);
