@@ -46,7 +46,7 @@ export default function FieldInput({ field: f, value, onChange, disabled, onPick
     );
   return (
     <input
-      type={{ number: 'number', date: 'date', datetime: 'datetime-local', email: 'email', phone: 'tel', url: 'url' }[f.type] || 'text'}
+      type={{ number: 'number', date: 'date', datetime: 'datetime-local', email: 'email', phone: 'tel', url: 'url', color: 'color' }[f.type] || 'text'}
       placeholder={f.type === 'url' ? 'https://…' : undefined}
       step="any"
       value={value ?? ''}

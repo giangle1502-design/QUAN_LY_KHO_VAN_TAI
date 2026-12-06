@@ -1,4 +1,5 @@
 import { printsLabels, whFullNames } from '../../lib/whGroups';
+import CompanyBadge from '../../components/CompanyBadge';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScopeFilters, useOpScope } from '../../components/ScopeFilter';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -276,7 +277,7 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
   const uniqText = (o, f) => [...new Set((o.lines || []).map((l) => f(o, l)).filter(Boolean))].join(', ');
   const cols = [
     { key: 'id', label: 'Số đơn', locked: true, cls: 'mono nowrap', render: (o) => <>{o.id}{o.direct ? <span className="badge" title="Lập tự động khi nhập kho trực tiếp" style={{ marginLeft: 4 }}>trực tiếp</span> : null}</> },
-    { key: 'company', label: 'Công ty', render: (o) => <b>{o.company}</b> },
+    { key: 'company', label: 'Công ty', render: (o) => <CompanyBadge code={o.company} /> },
     { key: 'refNo', label: 'Số Ecount', cls: 'mono', render: (o) => o.refNo, hideDefault: true },
     { key: 'date', label: 'Ngày tạo đơn', cls: 'nowrap', date: true, render: (o) => fmtDate(o.date) },
     ...(sto ? [] : [{ key: 'party', label: meta.partyLabel, cls: 'nowrap', sortVal: (o) => partyText(o), render: (o) => partyText(o) }, { key: 'sales', label: 'Sale phụ trách', cls: 'small', render: (o) => o.sales || '' }]),

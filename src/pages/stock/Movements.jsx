@@ -1,4 +1,5 @@
 import DatePresets, { thisMonth } from '../../components/DatePresets';
+import CompanyBadge from '../../components/CompanyBadge';
 import { HandlingView } from '../../components/Handling';
 import { locWh, printsLabels, whFullName } from '../../lib/whGroups';
 import { needsPalletType } from '../../lib/pallets';
@@ -66,6 +67,9 @@ async function groupOutSlips(sel, user) {
   return { groupId, ids: all.map((m) => m.id) };
 }
 
+// Pháp nhân của phiếu (phiếu nhiều pháp nhân: lấy theo dòng)
+const coCodes = (m) => (m.company ? [m.company] : [...new Set((m.lines || []).map((l) => l.company).filter(Boolean))]);
+
 export default function Movements() {
   const { inMyWarehouses, isAdmin, email, name, hasRole } = useApp();
   const [picked, setPicked] = useState(new Set());
@@ -128,7 +132,7 @@ export default function Movements() {
         : m.status === 'wait_release' ? <Link className={'badge ' + st.tone} to="/kho/giai-chap">{st.label}</Link>
         : <span className={'badge ' + st.tone}>{st.label}</span>}{needsPalletType(m) && <Link className="badge amber" to={`/kho/phieu/${m.id}/in`} target="_blank" title="Hàng Kiện chưa chọn loại pallet (gỗ / nhựa / Kiện) và số pallet: bấm để chọn">⚠ Chọn loại pallet</Link>}</span>; } },
     { key: 'wh', label: 'Kho', render: (m) => whFullName(m.warehouse), rev: (m) => m.warehouse },
-    { key: 'company', label: 'Công ty', render: (m) => m.company || [...new Set((m.lines || []).map((l) => l.company).filter(Boolean))].join(', '), rev: (m) => <span className="small">{m.cancelReason}</span> },
+    { key: 'company', label: 'Công ty', sortVal: (m) => coCodes(m).join(', '), render: (m) => <CompanyBadge codes={coCodes(m)} />, rev: (m) => <span className="small">{m.cancelReason}</span> },
     { key: 'plate', label: 'Số xe / chuyến', cls: 'mono', render: (m) => (m.plate ? <span className="plate">{m.plate}</span> : m.tripId) },
     { key: 'contNo', label: 'Số cont', hideDefault: true, cls: 'mono', render: (m) => m.contNo || '' },
     { key: 'carrier', label: 'Đơn vị vận tải', render: (m) => m.carrierName || m.carrier || '' },

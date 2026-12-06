@@ -1230,3 +1230,6 @@ table.out-table select.need, table.out-table .need { border-color: var(--amber);
   .hl-report td, .hl-report th { vertical-align: middle; }
   .hl-report th .col-grip, .hl-report th .th-mark { display: none; }
 }
+/* Nhãn màu pháp nhân (CompanyBadge) */
+.co-badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-weight: 700; font-size: 12px; white-space: nowrap; line-height: 18px; }
+@media print { .co-badge { border: none !important; background: none !important; color: #000 !important; padding: 0; } }
