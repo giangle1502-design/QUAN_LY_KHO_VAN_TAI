@@ -8,8 +8,10 @@ let byWh = new Map(); // mã kho pháp nhân → bản ghi kho chung
 let groups = new Map(); // mã kho chung → bản ghi
 let whRows = new Map(); // mã kho → bản ghi kho
 let tick = 0;
+let ready = false; // đã nạp xong cả danh mục kho chung và danh mục kho
 
-export function setWhGroups(groupRows = [], warehouseRows = []) {
+export function setWhGroups(groupRows = [], warehouseRows = [], isReady = true) {
+  ready = isReady;
   groups = new Map(groupRows.filter((g) => g.active !== false).map((g) => [g.code || g._id, { ...g, code: g.code || g._id, members: g.members || [] }]));
   byWh = new Map();
   for (const g of groups.values()) for (const m of g.members) if (!byWh.has(m)) byWh.set(m, g);
@@ -18,6 +20,7 @@ export function setWhGroups(groupRows = [], warehouseRows = []) {
   return tick;
 }
 export const whGroupsTick = () => tick;
+export const whGroupsReady = () => ready;
 
 // Mã "kho" của vị trí: kho chung nếu kho thuộc kho chung, không thì chính kho đó
 export const locWh = (wh) => (wh && byWh.get(wh)?.code) || wh || '';
@@ -108,12 +111,14 @@ export const whFullNames = (codes) => String(codes || '').split(/\s*,\s*/).filte
 // Kho theo pháp nhân: chọn công ty VAP thì ô chọn kho chỉ hiện kho có ô "Pháp nhân" = VAP (tương tự PLA, DAM…),
 // cộng kho chưa ghi pháp nhân (dùng chung). Công ty chưa có kho nào trong danh mục (VD Công ty khách) hoặc chưa chọn công ty → mọi kho.
 // Kho chung (mã nhóm) không có pháp nhân → luôn hiện.
-const coHasWh = (co) => [...whRows.values()].some((w) => w.active !== false && String(w.company || '').trim() === co);
+// Kho thuộc nhiều pháp nhân: ô "Pháp nhân" (chính) + "Pháp nhân khác dùng chung kho" (alsoCompanies), VD VAPD thuộc VAPC và DAMC
+export const companiesOfWh = (w) => [String(w?.company || '').trim(), ...(Array.isArray(w?.alsoCompanies) ? w.alsoCompanies : [])].map((c) => String(c || '').trim()).filter(Boolean);
+const coHasWh = (co) => [...whRows.values()].some((w) => w.active !== false && companiesOfWh(w).includes(co));
 export const whOfCo = (code, co) => {
   co = String(co || '').trim();
   if (!co || !code) return true;
-  const wc = String(whRows.get(code)?.company || '').trim();
-  return !wc || wc === co || !coHasWh(co);
+  const cs = companiesOfWh(whRows.get(code));
+  return !cs.length || cs.includes(co) || !coHasWh(co);
 };
 // Lọc danh sách kho (bản ghi có code) theo công ty; `keep` = mã kho đang chọn (1 mã hoặc mảng), luôn giữ lại để không mất giá trị cũ
 export const whsForCo = (rows, co, keep) => {

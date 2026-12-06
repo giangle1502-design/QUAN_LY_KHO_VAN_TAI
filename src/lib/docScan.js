@@ -557,6 +557,23 @@ export function ducHoaWarehouse(rows, company) {
   const co = norm(company || '');
   return dh.find((x) => co && norm(`${x.code} ${x.name}`).split(/[^a-z0-9]+/).includes(co)) || (dh.length === 1 ? dh[0] : null);
 }
+// Kho nhập trên phiếu Ecount → kho trong danh mục (LE 05/12/2026): "VAP - KHO ĐỨC HÒA 1" → VAPD, "PLA - KHO ĐỨC HÒA 1" → PLAD, "DAM - …ĐỨC HÒA…" → DKDH.
+// Kho khác: theo mã / tên kho (matchWarehouse).
+export const ECOUNT_DH_WH = { VAP: 'VAPD', PLA: 'PLAD', DAM: 'DKDH' };
+export function ecountWarehouse(text, rows) {
+  if (!text) return null;
+  const act = rows.filter((x) => x.active !== false);
+  const nn = norm(text);
+  if (/duc\s*hoa/.test(nn)) {
+    const pre = (nn.match(/^([a-z]{3})\b/) || [])[1]?.toUpperCase() || '';
+    const code = ECOUNT_DH_WH[pre];
+    const hit = code && act.find((x) => String(x.code).toUpperCase() === code);
+    if (hit) return hit;
+    const dh = ducHoaWarehouse(act, pre);
+    if (dh) return dh;
+  }
+  return matchWarehouse(text, act);
+}
 export function matchCarrier(text, rows) {
   if (!text) return null;
   const k = norm(text).replace(/\s/g, '');

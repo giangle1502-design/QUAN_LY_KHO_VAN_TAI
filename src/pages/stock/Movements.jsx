@@ -1,5 +1,6 @@
 import { HandlingView } from '../../components/Handling';
 import { printsLabels } from '../../lib/whGroups';
+import { needsPalletType } from '../../lib/pallets';
 import { useEffect, useMemo, useState } from 'react';
 import { ScopeFilters, useOpScope } from '../../components/ScopeFilter';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -34,7 +35,7 @@ const qtyCell = (m, k, cancel) => {
   return live ? <b style={{ color: v > 0 ? 'var(--green)' : 'var(--red)' }}>{txt}</b> : <span className="small" title="Chưa ghi vào tồn kho">({txt})</span>;
 };
 const mvtText = (m, cancel) => moveCodes(m, cancel).join('/');
-const STEP_FILTERS = [['', 'Mọi tình trạng'], ['doing', 'Đang làm (chưa hoàn thành)'], ['done', 'Hoàn thành'], ['cancelled', 'Đã hủy']];
+const STEP_FILTERS = [['', 'Mọi tình trạng'], ['doing', 'Đang làm (chưa hoàn thành)'], ['done', 'Hoàn thành'], ['cancelled', 'Đã hủy'], ['palletType', '⚠ Chưa chọn loại pallet']];
 
 export default function Movements() {
   const { inMyWarehouses } = useApp();
@@ -59,13 +60,15 @@ export default function Movements() {
   const list = useMemo(() => {
     const f = q.trim().toLowerCase();
     return rows
-      .filter((m) => inMyWarehouses(m.warehouse) && scope.inWh(m.warehouse) && (!type || m.type === type) && (!fStep || (fStep === 'cancelled' ? m.status === 'cancelled' : fStep === 'doing' ? ['pending', 'wait_release'].includes(m.status) : m.status === 'posted')) && (!scope.cos.length || scope.inCo(m.company) || (m.lines || []).some((l) => scope.inCo(l.company))) && (!scope.locs.length || (m.lines || []).some((l) => scope.inLoc(m.warehouse, l.location) || scope.inLoc(m.warehouse, l.toLocation))))
+      .filter((m) => inMyWarehouses(m.warehouse) && scope.inWh(m.warehouse) && (!type || m.type === type) && (!fStep || (fStep === 'palletType' ? needsPalletType(m) : fStep === 'cancelled' ? m.status === 'cancelled' : fStep === 'doing' ? ['pending', 'wait_release'].includes(m.status) : m.status === 'posted')) && (!scope.cos.length || scope.inCo(m.company) || (m.lines || []).some((l) => scope.inCo(l.company))) && (!scope.locs.length || (m.lines || []).some((l) => scope.inLoc(m.warehouse, l.location) || scope.inLoc(m.warehouse, l.toLocation))))
       .filter((m) => !f || [m.id, ...moveCodes(m), ...(m.status === 'cancelled' ? moveCodes(m, true) : []), m.tripId, m.plate, m.driverName, m.carrierName, m.orderId, m.orderRef, m.partyCode, m.partyName, ...(m.lines || []).flatMap((l) => [l.item, l.lot, l.location])].join(' ').toLowerCase().includes(f))
       .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   }, [rows, inMyWarehouses, scope, type, q, fStep]);
   // Phiếu đã ghi tồn rồi mới hủy: thêm 1 dòng đảo (mã hủy, số lượng ngược dấu) như SAP
   const view = useMemo(() => list.flatMap((m) => (m.status === 'cancelled' && wasPosted(m) ? [{ m }, { m, rev: true }] : [{ m }])), [list]);
   const current = open && rows.find((m) => m.id === open);
+  // Phiếu nhập hàng Kiện đã lưu trước (để in nhãn) mà chưa chọn loại pallet: nhắc cập nhật
+  const palTodo = useMemo(() => rows.filter((m) => needsPalletType(m) && inMyWarehouses(m.warehouse)), [rows, inMyWarehouses]);
 
   const exportExcel = () => {
     const out = [];
@@ -98,6 +101,7 @@ export default function Movements() {
           {STEP_FILTERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </Select>
         <input type="search" placeholder="Tìm số phiếu, movetype, mã hàng, lot, khách…" value={q} onChange={(e) => setQ(e.target.value)} />
+        {palTodo.length > 0 && fStep !== 'palletType' && <button className="btn" style={{ borderColor: 'var(--amber, #d97706)' }} onClick={() => setFStep('palletType')} title="Phiếu nhập hàng Kiện đã lưu trước để in nhãn, chưa chọn pallet gỗ / nhựa / Kiện và số pallet">⚠ {palTodo.length} phiếu nhập chưa chọn loại pallet</button>}
       </div>
       <ErrorBox error={error} />
       <div className="table-wrap">
@@ -124,7 +128,7 @@ export default function Movements() {
                   <td className="nowrap">{fmtDate(m.date)}</td>
                   <td className="nowrap" title={st.title} onClick={(e) => e.stopPropagation()}>{m.status === 'pending' ? <Link className={'badge ' + st.tone} to={`/kho/nhan-hang/${m.id}`}>{st.label}</Link>
                     : m.status === 'wait_release' ? <Link className={'badge ' + st.tone} to="/kho/giai-chap">{st.label}</Link>
-                    : <span className={'badge ' + st.tone}>{st.label}</span>}</td><td>{m.warehouse}</td><td>{m.company || [...new Set((m.lines || []).map((l) => l.company).filter(Boolean))].join(', ')}</td><td className="mono">{m.plate ? <span className="plate">{m.plate}</span> : m.tripId}</td><td className="mono">{m.orderId}{m.groupId && <div className="small" title={`Phiếu gộp ${m.groupId}: 1 xe ${m.type === 'in' ? 'về' : 'đi'} nhiều đơn, mỗi đơn 1 phiếu con, in chung 1 bộ phiếu`}>{m.type === 'in' ? '📦' : '🚚'} gộp {m.groupId}: {(m.groupOrders || []).filter((x) => x !== m.orderId).join(', ')}</div>}</td>
+                    : <span className={'badge ' + st.tone}>{st.label}</span>}{needsPalletType(m) && <Link className="badge amber" to={`/kho/phieu/${m.id}/in`} target="_blank" title="Hàng Kiện chưa chọn loại pallet (gỗ / nhựa / Kiện) và số pallet: bấm để chọn">⚠ Chọn loại pallet</Link>}</td><td>{m.warehouse}</td><td>{m.company || [...new Set((m.lines || []).map((l) => l.company).filter(Boolean))].join(', ')}</td><td className="mono">{m.plate ? <span className="plate">{m.plate}</span> : m.tripId}</td><td className="mono">{m.orderId}{m.groupId && <div className="small" title={`Phiếu gộp ${m.groupId}: 1 xe ${m.type === 'in' ? 'về' : 'đi'} nhiều đơn, mỗi đơn 1 phiếu con, in chung 1 bộ phiếu`}>{m.type === 'in' ? '📦' : '🚚'} gộp {m.groupId}: {(m.groupOrders || []).filter((x) => x !== m.orderId).join(', ')}</div>}</td>
                   <td>{m.partyName || m.partyCode}</td><td>{[...new Set(m.lines.map((l) => l.item))].join(', ')}</td>
                   <td className="num">{qtyCell(m, 'bags')}</td><td className="num">{qtyCell(m, 'kg')}</td>
                   <td className="small">{m.createdByName || m.createdBy}</td>

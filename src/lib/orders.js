@@ -2,6 +2,7 @@ import { doc, runTransaction } from 'firebase/firestore';
 import { db } from '../firebase';
 import { catalogByKey } from '../catalogs';
 import { writeSecrets } from './orderSecrets';
+import { locWh } from './whGroups';
 
 // ============================================================================
 // Đơn bán (SO) và đơn mua (PO). Mỗi dòng đơn: số dòng cố định (no), mã hàng,
@@ -176,7 +177,9 @@ export function applyOrder(order, m, sign) {
     if (lines[i].item !== ml.item) throw new Error(`Mã hàng ${ml.item} khác mã hàng dòng đơn (${lines[i].item}).`);
     // Hàng trả về nhận ở kho nào cũng được
     const lw = returning || ['DRT', 'RTV'].includes(order.type) ? '' : lineWh(order, lines[i], m.type);
-    if (lw && lw !== m.warehouse) throw new Error(`Dòng ${ml.item} của ${order.id} ${m.type === 'out' ? 'xuất từ' : 'nhập về'} kho ${lw}, phiếu đang ở kho ${m.warehouse}.`);
+    // Xuất bán trong kho chung (VD Kho Đức Hòa = VAPD + PLAD): dòng đơn ghi VAPD vẫn xuất được từ PLAD (chuyển pháp nhân)
+    const sameGroup = lw && m.type === 'out' && !sto && locWh(lw) !== lw && locWh(lw) === locWh(m.warehouse);
+    if (lw && lw !== m.warehouse && !sameGroup) throw new Error(`Dòng ${ml.item} của ${order.id} ${m.type === 'out' ? 'xuất từ' : 'nhập về'} kho ${lw}, phiếu đang ở kho ${m.warehouse}.`);
     lines[i][k] = Math.round((n(lines[i][k]) + sign * Math.abs(n(ml.kg))) * 1000) / 1000;
     if (lines[i][k] < -EPS) lines[i][k] = 0;
     // PO chưa chỉ định kho (lập từ ảnh Ecount…): phiếu nhập đầu tiên ghi kho nhận vào dòng đơn;

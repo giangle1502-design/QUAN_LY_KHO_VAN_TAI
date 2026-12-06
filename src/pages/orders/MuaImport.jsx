@@ -6,7 +6,7 @@ import { splitSecrets } from '../../lib/orderSecrets';
 import { defaultsOf } from '../../lib/fields';
 import { guessMoneyFields, isMoneyField } from '../../lib/orderMoney';
 import { matchParty, matchWarehouse } from '../../lib/docScan';
-import { MUA_DEST, MUA_HEAD_KEYS, pickOption, readMuaFile } from '../../lib/muaImport';
+import { MUA_DEST, MUA_DESTS, MUA_HEAD_KEYS, MUA_WH, pickOption, readMuaFile } from '../../lib/muaImport';
 import { fmtNum, today } from '../../lib/utils';
 import { whOfCo, whsForCo } from '../../lib/whGroups';
 import { WithAdd } from '../../components/FormTools';
@@ -15,7 +15,8 @@ import { ErrorBox, Modal } from '../../components/ui';
 
 // ============================================================================
 // 📥 Nhập PO từ file MUA 2026.xlsm (LE, 04/12/2026)
-// Lấy các cont ở sheet COST CONT có ĐIỂM GIAO = "KHO VAP", tìm sheet MUA theo BCT → bảng xem trước sửa được:
+// Lấy các cont ở sheet COST CONT có ĐIỂM GIAO = "KHO ĐỨC HÒA 1" (tên cũ "KHO VAP"), tìm sheet MUA theo BCT → bảng xem trước sửa được:
+// Kho nhập theo pháp nhân trong file: VAP → VAPD, PLA → PLAD, DAM → DKDH. Hình thức vận chuyển pallet → Kiện, xá → Xá.
 // Ngày tạo (mặc định hôm nay), Pháp nhân, Nhà cung cấp (MÃ NCC), USD, Đơn giá (ĐƠN GIÁ USD), Tỷ giá (TỶ GIÁ VNĐ),
 // Mã hàng, Tên hàng, Số lượng = SỐ LƯỢNG 1 CONT, TTHH theo cột Hàng cầm (Cầm hàng = HTC, Không = KTC). Ô nào không khớp danh mục thì chọn lại (ô chọn có tìm kiếm) hoặc bấm + thêm mới.
 // Các cont cùng BCT + pháp nhân + NCC lập chung 1 PO (Số Ecount / Số CT = BCT), mỗi cont 1 dòng.
@@ -28,7 +29,7 @@ export function MuaImportButton({ existing, headSeen, lineSeen, onDone }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button className="btn" title={`Lập PO từ file MUA 2026.xlsm: cont ở sheet COST CONT có ĐIỂM GIAO = ${MUA_DEST}, thông tin mua lấy ở sheet MUA theo BCT`} onClick={() => setOpen(true)}>📥 Nhập PO từ file MUA</button>
+      <button className="btn" title={`Lập PO từ file MUA 2026.xlsm: cont ở sheet COST CONT có ĐIỂM GIAO = ${MUA_DESTS.join(' hoặc ')}, thông tin mua lấy ở sheet MUA theo BCT`} onClick={() => setOpen(true)}>📥 Nhập PO từ file MUA</button>
       {open && <MuaImportModal existing={existing} headSeen={headSeen} lineSeen={lineSeen} onClose={() => setOpen(false)} onDone={(m) => { setOpen(false); onDone(m); }} />}
     </>
   );
@@ -65,12 +66,16 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
     try {
       const r = await readMuaFile(file);
       const live = existing.filter((o) => o.type === 'PO' && o.status !== 'cancelled');
-      const wh0 = matchWarehouse(r.dest, warehouses)?.code || '';
+      const wh0 = MUA_DESTS.map((d) => matchWarehouse(d, warehouses)?.code).find(Boolean) || '';
       const list = r.rows.map((x, i) => {
-        const co = companies.find((c) => String(c.code).toUpperCase() === x.company)?.code || '';
-        // Kho nhập: ưu tiên kho thuộc pháp nhân của dòng (VD "KHO VAP" + PLA → kho PLA tương ứng)
+        // Pháp nhân: đúng mã, hoặc mã công ty bắt đầu bằng chữ trong file (VAP → VAPC) nếu chỉ có 1 công ty như vậy
+        const coUp = (c) => String(c.code).toUpperCase();
+        const coPre = x.company ? companies.filter((c) => coUp(c).startsWith(x.company)) : [];
+        const co = companies.find((c) => coUp(c) === x.company)?.code || (coPre.length === 1 ? coPre[0].code : '');
+        // Kho nhập theo pháp nhân trong file: VAP → VAPD, PLA → PLAD, DAM → DKDH (kho phải có trong danh mục)
+        const fixed = MUA_WH[x.company] && warehouses.find((w) => String(w.code).toUpperCase() === MUA_WH[x.company]);
         const coWhs = whsForCo(warehouses, co);
-        const wh = (wh0 && whOfCo(wh0, co) ? wh0 : matchWarehouse(r.dest, coWhs)?.code) || '';
+        const wh = fixed ? fixed.code : (wh0 && whOfCo(wh0, co) ? wh0 : matchWarehouse(r.dest, coWhs)?.code) || '';
         const sp = suppliers.find((s) => String(s.code).toUpperCase() === x.supplier) || (x.supplierName ? matchParty({ name: x.supplierName }, suppliers).rec : null);
         // File Excel ghi đúng mã: chỉ nhận mã trùng (bỏ qua khoảng trắng / gạch), không đoán theo tên để tránh nhầm mã gần giống
         const ck = (c) => String(c || '').toUpperCase().replace(/[\s\-_.]/g, '');
@@ -82,7 +87,8 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
           key: i, sel: !same.length, bct: x.bct, rowNo: x.rowNo, muaFound: x.muaFound,
           date: allDate, company: co, companyRead: x.company, partyCode: sp?.code || '', supplierRead: x.supplier, supplierName: x.supplierName,
           fxRate: num(x.fx), price: num(x.price), item: im.rec?.code || '', itemHow: im.how, itemRead: x.item, itemName: x.itemName,
-          qtyKg: x.qtyKg || '', goodsStatus: x.goodsStatus, pledgedRead: x.pledgedRead, contNo: x.contNo, contType: x.contType, warehouse: wh, dueDate: x.deliveryDate || x.eta || '', head: x.head,
+          qtyKg: x.qtyKg || '', goodsStatus: x.goodsStatus, pledgedRead: x.pledgedRead, contNo: x.contNo, contType: x.contType, warehouse: wh, whWant: MUA_WH[x.company] && !fixed ? MUA_WH[x.company] : '',
+          packing: x.packing || '', packingRead: x.packingRead || '', dueDate: x.deliveryDate || x.eta || '', head: x.head,
           dup: dupCont ? `Cont đã có ở ${dupCont.id}` : same.length ? `BCT đã có ${same.map((o) => o.id).join(', ')}` : '',
         };
       });
@@ -149,7 +155,7 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
         }
         const lines = g.map((r) => ({
           item: r.item, itemName: itemName.get(r.item) || r.itemName || '', qtyKg: Math.round(Number(r.qtyKg) * 1000) / 1000,
-          dueDate: r.dueDate || '', warehouse: r.warehouse || '', goodsStatus: r.goodsStatus || '', packing: '', contNo: r.contNo || '',
+          dueDate: r.dueDate || '', warehouse: r.warehouse || '', goodsStatus: r.goodsStatus || '', packing: r.packing || '', contNo: r.contNo || '',
           note: [mergeAll && `BCT ${r.bct}`, r.contNo && `Cont ${r.contNo}${r.contType ? ` (${r.contType})` : ''}`].filter(Boolean).join(' · '),
           ...(priceKey && r.price !== '' ? { [priceKey]: Number(r.price) } : {}),
         }));
@@ -191,8 +197,8 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
   );
 
   return (
-    <Modal title="📥 Nhập PO từ file MUA (COST CONT → KHO VAP)" onClose={onClose} wide cls="mua-import" dirty={() => !!rows && !busy}>
-      <p className="hint">Chọn file <b>MUA 2026.xlsm</b>. Lấy các cont ở sheet <b>COST CONT</b> có cột <b>ĐIỂM GIAO = {MUA_DEST}</b>, tìm sheet <b>MUA</b> theo số <b>BCT</b> để lấy Nhà cung cấp (MÃ NCC), Đơn giá (USD), Tỷ giá. Các cont cùng BCT lập chung 1 PO, mỗi cont 1 dòng. Ô viền đỏ là chưa khớp danh mục: chọn lại hoặc bấm <b>+</b> để thêm mới.</p>
+    <Modal title={`📥 Nhập PO từ file MUA (COST CONT → ${MUA_DEST})`} onClose={onClose} wide cls="mua-import" dirty={() => !!rows && !busy}>
+      <p className="hint">Chọn file <b>MUA 2026.xlsm</b>. Lấy các cont ở sheet <b>COST CONT</b> có cột <b>ĐIỂM GIAO = {MUA_DESTS.join(' hoặc ')}</b>, tìm sheet <b>MUA</b> theo số <b>BCT</b> để lấy Nhà cung cấp (MÃ NCC), Đơn giá (USD), Tỷ giá. Các cont cùng BCT lập chung 1 PO, mỗi cont 1 dòng. Kho nhập theo pháp nhân: <b>VAP → {MUA_WH.VAP}, PLA → {MUA_WH.PLA}, DAM → {MUA_WH.DAM}</b>. Hàng pallet ghi <b>Kiện</b> (loại pallet thủ kho chọn khi nhập), hàng xá ghi <b>Xá</b>. Ô viền đỏ là chưa khớp danh mục: chọn lại hoặc bấm <b>+</b> để thêm mới.</p>
       <div className="filters">
         <button className="btn" disabled={busy || catLoading} onClick={() => fileRef.current.click()}>{catLoading ? 'Đang tải danh mục…' : busy && !rows ? 'Đang đọc…' : '📂 Chọn file Excel'}</button>
         {fileName && <span className="small">{fileName}</span>}
@@ -228,7 +234,7 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
                 <thead><tr>
                   <th className="mua-pick"><label title="Tích / bỏ tích tất cả"><input type="checkbox" checked={!!allSel} onChange={(e) => setAll('sel', e.target.checked)} /> Chọn</label></th>
                   <th>BCT</th><th>Ngày tạo</th><th>Pháp nhân</th><th>Nhà cung cấp</th><th>Tiền tệ</th><th className="num">Đơn giá (USD)</th><th className="num">Tỷ giá (VNĐ)</th>
-                  <th>Mã hàng</th><th>Tên hàng</th><th className="num">Số lượng (kg)</th><th>Số cont</th><th title="Theo cột Hàng cầm của COST CONT: Cầm hàng = HTC, Không = KTC">TTHH</th><th>Kho nhập</th><th>Ngày giao (ETA)</th><th>Kiểm tra</th>
+                  <th>Mã hàng</th><th>Tên hàng</th><th className="num">Số lượng (kg)</th><th>Số cont</th><th title="Theo cột Hàng cầm của COST CONT: Cầm hàng = HTC, Không = KTC">TTHH</th><th title="Theo cột Hình thức vận chuyển: pallet = Kiện (loại pallet thủ kho chọn khi nhập), xá = Xá">Kiện / Xá</th><th>Kho nhập</th><th>Ngày giao (ETA)</th><th>Kiểm tra</th>
                 </tr></thead>
                 <tbody>
                   {rows.map((r) => {
@@ -274,12 +280,19 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
                           </Select>
                           {r.pledgedRead && <div className="small">{r.pledgedRead}</div>}
                         </td>
+                        <td>
+                          <Select value={r.packing} onChange={(e) => setRow(r.key, 'packing', e.target.value)} style={{ width: 80 }}>
+                            <option value="">--</option><option value="Kiện">Kiện</option><option value="Xá">Xá</option>
+                          </Select>
+                          {r.packingRead && <div className="small">{r.packingRead}</div>}
+                        </td>
                         <td style={{ minWidth: 170 }}>
                           <WithAdd cat="warehouses" preset={r.company ? { company: r.company } : undefined} onAdded={(id) => setRow(r.key, 'warehouse', id)}>
                             <Select value={r.warehouse} onChange={(e) => setRow(r.key, 'warehouse', e.target.value)}>
                               <option value="">-- Chọn sau --</option>{whOptsOf(r.company, r.warehouse)}
                             </Select>
                           </WithAdd>
+                          {r.whWant && !r.warehouse && <div className="small req">Chưa có kho {r.whWant} trong Danh sách kho</div>}
                         </td>
                         <td><input type="date" value={r.dueDate} onChange={(e) => setRow(r.key, 'dueDate', e.target.value)} /></td>
                         <td>

@@ -16,7 +16,7 @@ import PalletChoice from '../../components/PalletChoice';
 import { ExtraView } from '../../components/ExtraFields';
 import { PRINTED_KEY, clearLabelState, labelSig, readLabelsPrinted, saveLabelDraft } from '../../lib/labelDraft';
 import { fmtTime } from '../../lib/trips';
-import { cleanPallets, packingMode, palletError, palletManaged } from '../../lib/pallets';
+import { cleanPallets, packingMode, palletError, palletLater, palletManaged } from '../../lib/pallets';
 import LotListImport from '../../components/LotListImport';
 import { lotRequired } from '../../lib/lots';
 
@@ -207,7 +207,8 @@ function ReceiveForm({ id }) {
     const { out } = r;
     if (!labelsOk) return setErr(printed ? 'Số liệu hàng thực nhận đã thay đổi sau khi in nhãn. Bấm "🏷️ In lại nhãn pallet" trước khi xác nhận.' : 'Chưa in nhãn pallet. Bấm "🏷️ In nhãn pallet", dán nhãn lên pallet rồi mới xác nhận nhận hàng.');
     const managed = palletManaged(warehouses.find((w) => w.code === mv.warehouse));
-    const pe = palletError(pal, mv, 'in', { managed });
+    // Hàng Kiện chưa biết loại pallet: cho xác nhận trước, chọn loại pallet sau (phiếu ghi palletPending, Phiếu kho nhắc)
+    const pe = palletLater(pal, mv, 'in', { managed }) ? '' : palletError(pal, mv, 'in', { managed });
     if (pe) return setErr(pe);
     // Phiếu gộp: phiếu con nào cũng phải có ít nhất 1 dòng thực nhận
     const list = pieces.length ? pieces : [mv];
@@ -224,7 +225,7 @@ function ReceiveForm({ id }) {
         const res = await confirmIn(p.id, mine, { email, name }, { ...(k === 0 ? pals : { palletMode: pals.palletMode, pallets: [] }), ...lab });
         ok.push(typeof res === 'string' ? { id: res } : res);
       }
-      setDone({ ...ok[0], ids: ok.map((x) => x.id), group: list.length > 1 });
+      setDone({ ...ok[0], ids: ok.map((x) => x.id), group: list.length > 1, palLater: !!pals.palletPending });
       clearLabelState([id]);
     } catch (e2) {
       const msg = e2.code === 'permission-denied' ? 'Bạn không có quyền nhận hàng cho kho này.' : e2.message;
@@ -238,6 +239,7 @@ function ReceiveForm({ id }) {
       <div className="page-head"><h1>📥 Nhận hàng {id}</h1><CloseButton to="/kho/nhan-hang" /></div>
       <div className="ok-box">Đã xác nhận nhận hàng phiếu <b className="mono">{done.group ? done.ids.join(', ') : done.id}</b>{done.group ? ` (phiếu nhập gộp ${mv.groupId}, ${done.ids.length} đơn)` : ''}{done.orderId ? <> và lập đơn mua <b className="mono">{done.orderId}</b> theo số thực nhận</> : null}. Tồn kho đã cập nhật.{' '}
         <Link to={`/kho/phieu/${done.id}/in`} target="_blank">🖨 In phiếu</Link> · {needLabels && (done.ids || [done.id]).map((x) => <Link key={x} className="btn primary" to={`/kho/phieu/${x}/nhan`} target="_blank" style={{ marginRight: 4 }}>🏷️ In lại nhãn{done.group ? ` ${x}` : ''}</Link>)} · <Link to="/kho/nhan-hang">← Phiếu chờ nhận khác</Link></div>
+      {done.palLater && <div className="warn-box" style={{ marginTop: 8 }}>⚠ Hàng Kiện <b>chưa chọn loại pallet</b>: nhớ cập nhật loại pallet và số pallet ở <Link to={`/kho/phieu/${done.id}/in`} target="_blank">phiếu {done.id} → Chọn loại pallet</Link> (Phiếu kho có lọc ⚠ Chưa chọn loại pallet).</div>}
     </div>
   );
   const pending = mv.status === 'pending';
