@@ -153,7 +153,7 @@ export default function PrintMovement({ pick = false }) {
       {m.status === 'wait_release' && <p className="small" style={{ textAlign: 'center' }}>Phiếu chờ giải chấp hàng HTC: soạn hàng được, chỉ giao hàng khi đã lập lệnh giải chấp.</p>}
       {m.status === 'pending' && <p className="small" style={{ textAlign: 'center' }}>Phiếu chờ nhận hàng: thủ kho ghi số thực nhận, vị trí vào cột trống và xác nhận trên hệ thống.</p>}
       <table className="print-info"><tbody>
-        {co && <tr><td>Công ty chủ hàng</td><td>{co.code}{co.name && co.name !== co.code ? ` – ${co.name}` : ''}</td></tr>}
+        {co && <tr><td>Công ty chủ hàng</td><td>{co.code}{co.name && co.name !== co.code ? ` – ${co.name}` : ''}{(() => { const others = [...new Set((m.lines || []).map((l) => l.company).filter((c) => c && c !== co.code))]; return others.length ? ` · có hàng của ${others.join(', ')}` : ''; })()}</td></tr>}
         {(m.partyCode || m.partyName) && <tr><td>{m.type === 'in' && m.source !== 'SO' && m.orderType !== 'SO' ? 'Nhà cung cấp' : m.type === 'in' ? 'Khách hàng trả hàng' : 'Khách hàng'}</td><td>{m.partyCode} {m.partyName}</td></tr>}
         {m.shipCode && <tr><td>Giao đến</td><td>{m.shipCode}</td></tr>}
         {carrierText(m, trip, carrierDoc) && <tr><td>Đơn vị vận tải</td><td>{carrierText(m, trip, carrierDoc)}</td></tr>}
