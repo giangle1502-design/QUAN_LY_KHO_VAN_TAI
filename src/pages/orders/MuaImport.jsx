@@ -93,7 +93,7 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
         };
       });
       setRows(list);
-      setInfo({ total: r.total, dest: r.dest, wh, near: r.near || [], sampleDests: r.sampleDests || [] });
+      setInfo({ total: r.total, dest: r.dest, wh: wh0, near: r.near || [], sampleDests: r.sampleDests || [] });
     } catch (e) { setErr(e.message || String(e)); setRows(null); }
     setBusy(false);
   };
