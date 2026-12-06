@@ -6,7 +6,7 @@ import { QuickAdd } from './FormTools';
 import { fmtClock, fmtDate, fmtNum } from '../lib/utils';
 import Select from './Select';
 import { addChoice, canChoose, editChoice } from '../lib/fields';
-import { locWh } from '../lib/whGroups';
+import { locWh, whFullName } from '../lib/whGroups';
 
 import { isSaleUser } from '../lib/plasticSales';
 // Ô nhập cho 1 trường theo kiểu dữ liệu
@@ -182,6 +182,8 @@ export function displayValue(f, v, forExcel, unit = 'đ') {
   if (f.type === 'checkbox') return v ? (forExcel ? 'x' : '✓') : '';
   if (f.type === 'image') return forExcel ? '' : '🖼 Có';
   if (f.type === 'multiref') return (v || []).join(', ');
+  // Kho: hiện tên kho (VD "PLA - Việt An Pha Kho Đức Hòa") thay vì mã; Excel giữ mã để nhập lại được
+  if (f.type === 'ref' && f.ref === 'warehouses' && !forExcel) return whFullName(v);
   if (f.type === 'select') return f.labels?.[v] || v;
   if (f.type === 'number') return forExcel ? v : fmtNum(v, 2);
   if (f.type === 'date') return forExcel ? v : fmtDate(v);
