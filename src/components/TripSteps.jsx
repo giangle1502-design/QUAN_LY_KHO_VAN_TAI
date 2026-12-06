@@ -21,7 +21,7 @@ export function StepModal({ t, step, onClose, plate = '', threepl: cur3pl = '' }
   const [tp, setTp] = useState(cur3pl);
   // Họ tên, CCCD và danh mục xe chỉ cho xe nội bộ nhóm (Sơn, Hậu, Quân…) và xe nhà GHA; xe dịch vụ, 3PL, khách tự lấy chỉ nhập số xe
   const [f, setF] = useState(() => ({ plate: t.plate || plate || '', vehicleType: t.vehicleType || '', idCard: t.idCard || myIdCard || '',
-    driverName: t.driverName || (myIdCard || role === 'tai_xe' ? userDoc?.name || name : ''), driverPhone: t.driverPhone || (myIdCard || role === 'tai_xe' ? userDoc?.phone || '' : ''), note: '' }));
+    driverName: t.driverName || (myIdCard || role === 'tai_xe' ? userDoc?.name || name : ''), driverPhone: t.driverPhone || (myIdCard || role === 'tai_xe' ? userDoc?.phone || '' : ''), note: '', noPhotoReason: '' }));
   const [photos, setPhotos] = useState([]);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -59,7 +59,7 @@ export function StepModal({ t, step, onClose, plate = '', threepl: cur3pl = '' }
       )}
       {step === 'delivered' && (
         <div>
-          <p>{isAdminDone(t) || isAdminDone(car) ? 'Ảnh phiếu giao hàng (không bắt buộc với xe Admin tự hoàn thành: Grab, Lalamove…), tối đa 4 ảnh.' : 'Chụp phiếu giao hàng có chữ ký khách (tối đa 4 ảnh).'}</p>
+          <p>{isAdminDone(t) || isAdminDone(car) ? 'Ảnh phiếu giao hàng (không bắt buộc với xe Admin tự hoàn thành: Grab, Lalamove…), tối đa 4 ảnh.' : 'Chụp phiếu giao hàng có chữ ký khách (tối đa 4 ảnh), hoặc nhập lý do không có ảnh bên dưới.'}</p>
           <label className="btn primary" style={{ display: 'inline-block' }}>📷 Chụp / chọn ảnh
             <input type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => addPhotos([...e.target.files])} /></label>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
@@ -67,6 +67,10 @@ export function StepModal({ t, step, onClose, plate = '', threepl: cur3pl = '' }
               <button type="button" className="btn ghost sm" style={{ position: 'absolute', top: 2, right: 2 }} onClick={() => setPhotos((x) => x.filter((_, j) => j !== i))}>✕</button></div>)}
           </div>
         </div>
+      )}
+      {step === 'delivered' && !photos.length && !(isAdminDone(t) || isAdminDone(car)) && (
+        <label className="field"><span>Lý do không có ảnh (nhập lý do thì bỏ qua bước chụp ảnh)</span>
+          <input value={f.noPhotoReason} placeholder="VD: tài xế quên chụp, khách ký điện tử, sẽ bổ sung ảnh sau…" onChange={(e) => set('noPhotoReason', e.target.value)} /></label>
       )}
       {['arrive', 'loaded', 'atDest'].includes(step) && <p>Xác nhận <b>{STEPS[step].toLowerCase()}</b> lúc này?</p>}
       {step !== 'reg' && <label className="field"><span>Ghi chú</span><input value={f.note} onChange={(e) => set('note', e.target.value)} /></label>}

@@ -85,12 +85,16 @@ export async function doStep(t, step, user, data = {}, database = db) {
   else if (step === 'atDest') upd = { driverAtDestAt: at };
   else if (step === 'delivered') {
     // Admin tự hoàn thành (Grab, Lalamove…): ảnh phiếu giao không bắt buộc
-    if (!data.photos?.length && !(t.adminDone || t.carrierKind === 'Admin tự hoàn thành')) throw new Error('Chụp ít nhất 1 ảnh phiếu giao hàng.');
+    // Điều phối / quản trị làm thay: không có ảnh thì nhập lý do (lưu noPhotoReason) là bỏ qua bước chụp ảnh
+    const noPhoto = String(data.noPhotoReason || '').trim();
+    if (!data.photos?.length && !noPhoto && !(t.adminDone || t.carrierKind === 'Admin tự hoàn thành')) throw new Error('Chụp ít nhất 1 ảnh phiếu giao hàng, hoặc nhập lý do không có ảnh.');
     for (const [i, img] of data.photos.entries()) {
       await setDoc(doc(database, 'tripPhotos', `${t.id}_${(t.photoCount || 0) + i + 1}`), { tripId: t.id, carrier: t.carrier || '', data: img, by: user.email, at });
     }
     upd = { status: ST.COMPLETED, deliveryCompleteTime: at, driverDeliveredAt: at, photoCount: (t.photoCount || 0) + data.photos.length,
-      lines: t.lines.map((l) => ({ ...l, delivered: true, deliveredTime: l.deliveredTime || at })) };
+      lines: t.lines.map((l) => ({ ...l, delivered: true, deliveredTime: l.deliveredTime || at })),
+      ...(!data.photos?.length && noPhoto ? { noPhotoReason: noPhoto } : {}) };
+    if (!data.photos?.length && noPhoto) data = { ...data, note: `không ảnh, lý do: ${noPhoto}${data.note ? ` · ${data.note}` : ''}` };
   }
   // 3PL làm bước: lịch sử chuyến ghi tên đơn vị (GHA), admin công ty không thấy tên / email 3PL
   const shown = user.as ? { email: user.as, name: user.as } : user;

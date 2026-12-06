@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, doc, onSnapshot, query, runTransaction, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useApp } from '../../context/AppContext';
@@ -7,7 +7,7 @@ import { createPlan, updatePlan, usePlans } from '../../lib/shipPlans';
 import { PlanForm } from '../orders/ShipPlans';
 import { useMovesRange } from '../../lib/slips';
 import { setCarrier as setAllocCarrier } from '../../lib/allocations';
-import { KIND_LABEL, SRC_LABEL, kindText, pendingDispatch, pickupFrom, pointOf, pointText } from '../../lib/dispatch';
+import { KIND_LABEL, SRC_LABEL, isAdminDone, kindText, pendingDispatch, pickupFrom, pointOf, pointText } from '../../lib/dispatch';
 import PickupSelect from '../../components/PickupSelect';
 import PlateDriver from '../../components/PlateDriver';
 import { createPlannedTrips, splitLoads } from '../../lib/transport';
@@ -41,7 +41,9 @@ export default function Dispatch({ orders, trips, onSplit }) {
   const [allocs, setAllocs] = useState([]);
   useEffect(() => onSnapshot(query(collection(db, 'allocations'), where('status', '==', 'ordered')),
     (s) => setAllocs(s.docs.map((d) => ({ ...d.data(), _id: d.id }))), () => setAllocs([])), []);
-  const all = useMemo(() => pendingDispatch({ orders, plans, allocs, moves, trips, shipto }), [orders, plans, allocs, moves, trips, shipto]);
+  // Vận tải "Admin tự hoàn thành" (Grab, Lalamove…): không qua DO chờ vận tải, tự tạo Shipment (AutoAdminDone)
+  const all = useMemo(() => pendingDispatch({ orders, plans, allocs, moves, trips, shipto })
+    .filter((r) => !isAdminDone(carriers.find((c) => c.code === r.carrier))), [orders, plans, allocs, moves, trips, shipto, carriers]);
   const [f, setF] = useState({ q: '', src: '', carrier: '', st: 'need' });
   const [sel, setSel] = useState({});
   const [err, setErr] = useState('');
@@ -74,12 +76,7 @@ export default function Dispatch({ orders, trips, onSplit }) {
     return null;
   };
   // SO chưa có DO: sinh DO cho phần còn lại (cùng điểm giao, cùng kho)
-  const materialize = async (r, code = r.carrier, items = r.items, note = 'Tự sinh từ SO ở DO chờ vận tải') => {
-    const id = await createPlan({ orderId: r.orderId, orderRef: r.orderRef || '', company: r.company || '', partyCode: r.partyCode || '', partyName: r.partyName || '',
-      sales: r.sales || '', salesName: r.salesName || '', date: r.date && r.date > today() ? r.date : today(), note, carrier: code || '',
-      lines: items.map((i) => ({ orderLine: i.no, item: i.item, itemName: i.itemName || '', qtyKg: Math.round(i.kg), shipCode: i.shipCode || '', shipAddress: i.address || '', packing: i.packing || '', warehouse: r.warehouse || '' })) }, user);
-    return id;
-  };
+  const materialize = (r, code = r.carrier, items = r.items, note = 'Tự sinh từ SO ở DO chờ vận tải') => materializeDO(r, code, items, note, user);
   // Dòng gửi vận tải: SO chưa có DO thì sinh DO trước để Shipment ghi đúng DO
   const asDO = async (r) => {
     if (!(r.src === 'order' && r.orderType === 'SO')) return r;
@@ -188,6 +185,60 @@ export default function Dispatch({ orders, trips, onSplit }) {
       {cut && <SplitDO row={cut} carrier={car(cut.carrier)} materialize={materialize} onClose={(m) => { setCut(null); if (m) { setMsg(m); setSel({}); } }} />}
     </div>
   );
+}
+
+// SO chưa có DO: sinh DO cho phần còn lại (cùng điểm giao, cùng kho)
+async function materializeDO(r, code, items, note, user) {
+  return createPlan({ orderId: r.orderId, orderRef: r.orderRef || '', company: r.company || '', partyCode: r.partyCode || '', partyName: r.partyName || '',
+    sales: r.sales || '', salesName: r.salesName || '', date: r.date && r.date > today() ? r.date : today(), note, carrier: code || '',
+    lines: items.map((i) => ({ orderLine: i.no, item: i.item, itemName: i.itemName || '', qtyKg: Math.round(i.kg), shipCode: i.shipCode || '', shipAddress: i.address || '', packing: i.packing || '', warehouse: r.warehouse || '' })) }, user);
+}
+
+// ============================================================================
+// Vận tải "Admin tự hoàn thành" (Grab, Lalamove…): DO / SO / STO / phân bổ / phiếu xuất chọn đơn vị loại này
+// thì KHÔNG nằm chờ ở "DO chờ vận tải": tự tạo Shipment ngay (SO chưa có DO thì sinh DO trước) để admin / điều phối
+// vào Shipment bấm các bước đến hoàn thành. Chạy khi quản trị mở trang Vận chuyển (mọi tab).
+// ============================================================================
+export function AutoAdminDone({ orders, trips, ready }) {
+  const { email, name, isAdmin } = useApp();
+  const carriers = useCollection('carriers').rows;
+  const warehouses = useCollection('warehouses').rows;
+  const shipto = useCollection('shipto').rows;
+  const plans = usePlans();
+  const moves = useMovesRange(daysAgo(30), '9999');
+  const [allocs, setAllocs] = useState(null);
+  const done = useRef(new Set());
+  const busy = useRef(false);
+  const adminCars = carriers.filter(isAdminDone);
+  useEffect(() => (isAdmin && adminCars.length ? onSnapshot(query(collection(db, 'allocations'), where('status', '==', 'ordered')),
+    (s) => setAllocs(s.docs.map((d) => ({ ...d.data(), _id: d.id }))), () => setAllocs([])) : undefined), [isAdmin, adminCars.length]);
+  useEffect(() => {
+    // Chờ đủ dữ liệu (chuyến, DO, phiếu xuất, phân bổ) để không tạo trùng Shipment
+    if (!isAdmin || !ready || !adminCars.length || plans.loading || moves.loading || !allocs || busy.current) return;
+    const car = (code) => adminCars.find((c) => c.code === code);
+    const rows = pendingDispatch({ orders, plans: plans.rows, allocs, moves: moves.rows, trips, shipto })
+      .filter((r) => car(r.carrier) && !done.current.has(r.key));
+    if (!rows.length) return;
+    busy.current = true;
+    const user = { email, name };
+    (async () => {
+      for (const r0 of rows) {
+        done.current.add(r0.key);
+        try {
+          let r = r0;
+          if (r.src === 'order' && r.orderType === 'SO') {
+            const id = await materializeDO(r, r.carrier, r.items, 'Tự sinh: vận tải Admin tự hoàn thành', user);
+            r = { ...r, src: 'plan', srcId: id, items: r.items.map((i) => ({ ...i, planId: id })) };
+          }
+          const wh = warehouses.find((w) => w.code === r.warehouse) || { code: r.warehouse };
+          await createPlannedTrips({ wh, carrier: car(r.carrier), trips: [{ date: r.date && r.date > today() ? r.date : today(), company: r.company, lines: r.items,
+            extra: { doIds: r.src === 'plan' ? [r.srcId] : [] } }] }, user, 'Tự tạo Shipment (Admin tự hoàn thành)');
+        } catch (e) { console.warn('AutoAdminDone', r0.key, e.message); }
+      }
+      busy.current = false;
+    })();
+  }, [isAdmin, ready, orders, trips, plans, moves, allocs, adminCars.length, shipto, warehouses]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
 }
 
 // Chỉ định vận tải cho dòng lệnh chuyển kho (STO)
