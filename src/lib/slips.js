@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { collection, query, where } from 'firebase/firestore';
+import { collection, doc, getDocs, query, updateDoc, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { listenShared, useShared } from './live';
 import { applyMovementToOrderPlans, applyMovementToPlan, revertMovementFromOrderPlans, revertMovementFromPlan } from './shipPlans';
@@ -55,8 +55,24 @@ export function doSource(m, order, allocs = []) {
 export const DO_SOURCES = [['order', '🆕 SO / STO chưa có DO'], ['plan', '📅 Dự kiến xuất'], ['alloc', '📋 Kế hoạch phân bổ'], ['trip', '🚚 Theo chuyến xe'], ['direct', '📤 Lập trực tiếp']];
 
 // Sửa phiếu rồi cập nhật dự kiến xuất (nếu phiếu lập từ dự kiến): trả số cũ, cộng số mới
-export async function saveSlipEdit(m, patch, reason, user) {
-  const { old, next } = await editMovement(m.id, patch, reason, user);
+// retag: đổi luôn mã hàng dòng đơn (đơn cũng ghi nhầm) → dự kiến xuất / DO của đơn đổi mã hàng theo
+export async function saveSlipEdit(m, patch, reason, user, opts = {}) {
+  const { old, next } = await editMovement(m.id, patch, reason, user, opts);
+  const tags = Object.entries(opts.retag || {}).filter(([, v]) => v?.item);
+  if (tags.length && old.orderId) {
+    const snap = await getDocs(query(collection(db, 'shipPlans'), where('orderId', '==', old.orderId))).catch(() => null);
+    for (const d of snap?.docs || []) {
+      const p = d.data();
+      let hit = false;
+      const lines = (p.lines || []).map((l) => {
+        const t = tags.find(([no]) => String(no) === String(l.orderLine));
+        if (!t) return l;
+        hit = true;
+        return { ...l, item: t[1].item, itemName: t[1].itemName || '' };
+      });
+      if (hit) await updateDoc(doc(db, 'shipPlans', d.id), { lines, updatedAt: new Date().toISOString(), updatedBy: user.email }).catch(() => {});
+    }
+  }
   if (old.type === 'out' && old.planId) {
     await revertMovementFromPlan(old.planId, old, user);
     await applyMovementToPlan(old.planId, next, user);

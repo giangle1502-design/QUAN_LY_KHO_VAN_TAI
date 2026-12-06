@@ -187,7 +187,11 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
   const [edit, setEdit] = useState(null); // null | 'new' | order
   const [made, setMade] = useState(''); // số đơn vừa lập (báo nếu bộ lọc đang ẩn)
   // Đơn nháp đọc từ ảnh phiếu Ecount (có thể khác loại đơn đang xem: dán Phiếu đề nghị nhập kho ở thẻ SO → PO)
-  const [draft, setDraft] = useState(null);
+  // Nhiều ảnh → nhiều đơn nháp (VD 2 pháp nhân): mở lần lượt, lưu / đóng đơn này thì mở đơn kế tiếp
+  const [drafts, setDrafts] = useState([]);
+  const draft = drafts[0] || null;
+  const setDraft = (d) => setDrafts(Array.isArray(d) ? d : d ? [d] : []);
+  const [draftMade, setDraftMade] = useState([]);
   const navigate = useNavigate();
   const [msg, setMsg] = useState('');
   // Mở thẳng form lập đơn mới từ menu / thanh yêu thích (?new=1)
@@ -419,9 +423,14 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
       </div>}
       {current && !edit && <OrderDetail o={current} onClose={() => setOpen(null)} onEdit={() => setEdit(current)} />}
       {edit && <SOForm type={type} order={edit === 'new' ? null : edit} onClose={(id) => { if (id && edit === 'new') setMade(id); setEdit(null); if (id) setOpen(id); if (startNew) onNewDone?.(); }} />}
-      {draft && <SOForm key={draft.scan.slipNo + draft.type} type={draft.type} draft={draft} onClose={(id) => {
+      {draft && <SOForm key={`${draft.seq || 1}-${draft.scan.slipNo}-${draft.type}`} type={draft.type} draft={draft} onClose={(id) => {
         const t = draft.type;
-        setDraft(null);
+        const rest = drafts.slice(1);
+        const made = id ? [...draftMade, id] : draftMade;
+        setDrafts(rest);
+        if (rest.length) { setDraftMade(made); return; }
+        setDraftMade([]);
+        if (made.length > 1) { setMsg(`Đã lập ${made.length} đơn từ ảnh: ${made.join(', ')}.`); setQ(''); return; }
         if (!id) return;
         if (t === type) setOpen(id); else navigate(`/don-hang?tab=${t}&q=${id}`);
       }} />}
@@ -500,6 +509,7 @@ function OrderDetail({ o, onClose, onEdit }) {
           {' '}(điền sẵn vào phiếu {o.type === 'SO' ? 'xuất' : 'nhập'} kho)</p>
       )}
       {o.direct && <p className="small">Đơn mua lập tự động khi <b>nhập kho trực tiếp</b> (hàng về không có PO trước).</p>}
+      {o.transport && Object.values(o.transport).some(Boolean) && <p className="small">🚚 Vận tải: {[o.transport.carrierName || o.transport.carrier, o.transport.plate && `xe ${o.transport.plate}`, o.transport.driverName && `tài xế ${o.transport.driverName}`, o.transport.idCard && `CCCD ${o.transport.idCard}`, o.transport.driverPhone && `ĐT ${o.transport.driverPhone}`].filter(Boolean).join(' · ')}</p>}
       {o.note && <p className="small">Ghi chú: {o.note}</p>}
       {o.closeReason && <p className="small">Lý do {o.status === 'cancelled' ? 'hủy' : 'đóng'}: {o.closeReason}</p>}
       <div className="stats">

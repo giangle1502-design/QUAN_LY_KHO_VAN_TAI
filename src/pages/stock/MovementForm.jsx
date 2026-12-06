@@ -308,6 +308,12 @@ function Form({ type }) {
       else setHead((h) => ({ ...h, plate: h.plate || ec.plate || '', idCard: h.idCard || ec.idCard || '', driverName: h.driverName || ec.driverName || '', refNo: h.refNo || ec.slipNo || '',
         ...((!h.carrier || h.carrierAuto) && (ec.carrier || ec.carrierName) ? { carrier: ec.carrier || '', carrierName: ec.carrierName || '', carrierAuto: false } : {}) }));
     }
+    // Vận tải ghi trên SO / STO (đơn vị vận tải, số xe, tài xế, CCCD): điền sẵn vào phiếu xuất, ô nào phiếu đã ghi thì giữ
+    const tr = o.transport;
+    if (tr && type === 'out' && Object.values(tr).some(Boolean)) {
+      setHead((h) => ({ ...h, plate: h.plate || tr.plate || '', idCard: h.idCard || tr.idCard || '', driverName: h.driverName || tr.driverName || '', driverPhone: h.driverPhone || tr.driverPhone || '',
+        ...((!h.carrier || h.carrierAuto) && (tr.carrier || tr.carrierName) ? { carrier: tr.carrier || '', carrierName: tr.carrierName || '', carrierAuto: false } : {}) }));
+    }
     // SO trả hàng: ghi chú sẵn SO gốc, lý do, tình trạng hàng để thủ kho kiểm khi nhận
     if (o.type === 'DRT') setHead((h) => ({ ...h, note: h.note || `Khách trả hàng theo ${o.originalSoId}: ${[...new Set(o.lines.map((l) => [l.reason, l.condition].filter(Boolean).join(', ')).filter(Boolean))].join('; ')}` }));
     if (o.type === 'RTV') setHead((h) => ({ ...h, note: h.note || `Trả hàng NCC theo ${o.originalPoId}: ${[...new Set(o.lines.map((l) => l.reason).filter(Boolean))].join('; ')}` }));
@@ -1250,10 +1256,29 @@ function Form({ type }) {
             </WithAdd>
           </Field>
         )}
+        {/* Vận tải hiện luôn trên phiếu xuất (lấy sẵn từ SO nếu đơn đã ghi): biết thì điền, chưa biết để trống, bổ sung sau ở Danh sách phiếu */}
+        <Field label="Đơn vị vận tải" help="Không bắt buộc. Lấy sẵn từ SO nếu đơn đã ghi">
+          <div className="cell-add">
+            <input list="dl-mv-carrier2" value={head.carrier} placeholder="Mã / chọn" className="code" onChange={(e) => pickCarrier(e.target.value)} title={head.carrierName} />
+            <QuickAdd catKey="carriers" value={head.carrier} onAdded={(id, r) => setHead((h) => ({ ...h, carrier: id, carrierName: r?.name || h.carrierName, carrierAuto: false }))} />
+          </div>
+          {head.carrierName && <small className="small">{head.carrierName}</small>}
+        </Field>
+        <Field label="Số xe"><WithAdd cat="vehicles" preset={{ plate: head.plate, carrier: head.carrier }} onAdded={(id, r) => pickPlate(r?.plate || id)}><input list="dl-mv-plate2" value={head.plate} onChange={(e) => pickPlate(e.target.value)} placeholder="VD: 51C-12345" /></WithAdd></Field>
+        <Field label="Tên tài xế"><input value={head.driverName} onChange={(e) => setH('driverName', e.target.value)} /></Field>
+        <Field label="CCCD tài xế">
+          <div className="cell-add">
+            <input list="dl-mv-driver2" value={head.idCard} inputMode="numeric" onChange={(e) => pickDriver(e.target.value)} />
+            <QuickAdd catKey="drivers" value={head.idCard} preset={{ idCard: head.idCard, name: head.driverName, phone: head.driverPhone, carrier: head.carrier }} onAdded={(id, r) => setHead((h) => ({ ...h, idCard: r?.idCard || id, driverName: r?.name || h.driverName, driverPhone: r?.phone || h.driverPhone }))} />
+          </div>
+        </Field>
+        <datalist id="dl-mv-plate2">{vehicles.map((v) => <option key={v.plate} value={v.plate}>{v.carrier}</option>)}</datalist>
+        <datalist id="dl-mv-carrier2">{carriers.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</datalist>
+        <datalist id="dl-mv-driver2">{drivers.map((d) => <option key={d.idCard} value={d.idCard}>{d.name}</option>)}</datalist>
       </div>
       {ordPicking && <OrderPicker orders={orders.filter((o) => ['SO', 'STO'].includes(o.type))} type={type} openK={openK} myWh={warehouses} whCode={whCode} onClose={() => setOrdPicking(false)} onPick={onOrdersPicked} />}
       <div className="out-chips">
-        <button type="button" className={`out-chip${trSummary ? ' ok' : ''}${openBox === 'tr' ? ' open' : ''}`} onClick={() => toggleBox('tr')}>🚚 Vận tải: <b>{trSummary || 'chưa có (bổ sung sau được)'}</b> ▾</button>
+        <button type="button" className={`out-chip${trSummary ? ' ok' : ''}${openBox === 'tr' ? ' open' : ''}`} onClick={() => toggleBox('tr')}>🚚 Chuyến xe · ĐT tài xế: <b>{[head.tripId, head.driverPhone].filter(Boolean).join(' · ') || trSummary || 'chưa có (bổ sung sau được)'}</b> ▾</button>
         <button type="button" className={`out-chip${pal.palletMode ? ' ok' : ' need'}${openBox === 'pal' ? ' open' : ''}`} onClick={() => toggleBox('pal')}>🪵 Kiện / Xá <span className="req">*</span>: <b>{palSummary || 'chưa chọn'}</b> ▾</button>
         <button type="button" className={`out-chip${noteSummary ? ' ok' : ''}${openBox === 'note' ? ' open' : ''}`} onClick={() => toggleBox('note')}>📝 Lý do · Ghi chú{noteSummary ? <>: <b>{noteSummary.slice(0, 40)}</b></> : ''} ▾</button>
         <button type="button" className={`out-chip${hlSummary ? ' ok' : ''}${openBox === 'bx' ? ' open' : ''}`} onClick={() => toggleBox('bx')}>🏗️ Bốc xếp: <b>{hlSummary || 'chưa chỉ định'}</b> ▾</button>

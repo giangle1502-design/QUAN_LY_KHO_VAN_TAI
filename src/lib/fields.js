@@ -151,17 +151,22 @@ export function toStored(list) {
   });
 }
 
+// Tạm tắt tự điền giá bán theo mã hàng (Giá hiện tại của danh mục mã hàng) vào đơn: hệ thống giá chưa đồng bộ
+// (LE, 06/12/2026). Khi dùng chung 1 hệ thống thì đổi thành true để trường liên kết "Mã hàng → Giá" tự điền lại.
+export const AUTO_ITEM_PRICE = false;
+const skipLink = (f) => !AUTO_ITEM_PRICE && f.link?.via === 'item' && ['price', 'priceOld'].includes(f.link.field);
+
 // Trường liên kết: chọn bản ghi ở trường `via` (vd. khách hàng) thì tự lấy giá trị từ trường tương ứng của bản ghi đó
 export function linkPatch(fields, via, rec) {
   const p = {};
-  for (const f of fields) if (f.link?.via === via) p[f.key] = rec ? rec[f.link.field] ?? '' : '';
+  for (const f of fields) if (f.link?.via === via && !skipLink(f)) p[f.key] = rec ? rec[f.link.field] ?? '' : '';
   return p;
 }
 // Chỉ điền các trường liên kết đang trống (dùng khi giá trị mặc định / dữ liệu danh mục vừa tải xong)
 export function fillEmptyLinks(fields, row, recFor) {
   const p = {};
   for (const f of fields) {
-    if (!f.link || (row[f.key] !== undefined && row[f.key] !== '' && row[f.key] !== null)) continue;
+    if (!f.link || skipLink(f) || (row[f.key] !== undefined && row[f.key] !== '' && row[f.key] !== null)) continue;
     const rec = recFor(f.link.via);
     if (rec && rec[f.link.field] !== undefined && rec[f.link.field] !== '') p[f.key] = rec[f.link.field];
   }
