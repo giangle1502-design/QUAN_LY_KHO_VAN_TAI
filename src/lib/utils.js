@@ -31,20 +31,18 @@ export function setFormat(f) {
   if (FMT.group === FMT.dec) FMT.group = FMT.dec === ',' ? '.' : ',';
 }
 
-// Số: dấu ngăn cách theo cài đặt của người dùng. Quy ước công ty: MỌI số (số lượng, tiền, tỷ lệ…) hiển thị
-// đúng FMT.decimals chữ số thập phân (mặc định 3: 1,375.000). Tham số digits cũ được giữ để không phải sửa
-// nơi gọi nhưng không còn quyết định số chữ số; chỉ số đếm (số dòng, số ngày, số đơn…) dùng fmtInt.
-export function fmtNum(n) {
+// Số: dấu ngăn cách theo cài đặt của người dùng. Quy ước công ty (2026-12-06): chỉ hiện phần thập phân khi số có lẻ,
+// tối đa FMT.decimals chữ số (mặc định 3): 1,375 · 1,375.5 · 0.125. Tham số digits cũ được giữ để không phải sửa
+// nơi gọi nhưng không còn quyết định số chữ số; số đếm (số dòng, số ngày, số đơn…) dùng fmtInt.
+// minD: số chữ số lẻ luôn hiện (chỉ dùng cho mẫu in bắt buộc, VD đề nghị giải chấp gửi ngân hàng: 25.000 tấn)
+export function fmtNum(n, _digits, minD = 0) {
   const d = Number.isInteger(FMT.decimals) ? FMT.decimals : DEFAULT_FORMAT.decimals;
-  return fmtFixed(n, d);
+  return fmtFixed(n, Math.max(d, minD), minD);
 }
 // Số đếm nguyên (số đơn, số ngày trễ, số dòng, STT): không có phần thập phân
 export function fmtInt(n) { return fmtFixed(n, 0); }
-// Số gọn: chỉ hiện phần thập phân khi số thật sự lẻ (18,000 · 1,375.5 · 0.125), tối đa số chữ số đã cài đặt
-export function fmtTrim(n) {
-  const d = Number.isInteger(FMT.decimals) ? FMT.decimals : DEFAULT_FORMAT.decimals;
-  return fmtFixed(n, d, 0);
-}
+// Số gọn (từ PR #59): nay giống fmtNum, giữ tên để không phải sửa nơi gọi
+export const fmtTrim = (n) => fmtNum(n);
 function fmtFixed(n, d, minD = d) {
   if (n === null || n === undefined || n === '' || Number.isNaN(Number(n))) return '';
   let v = Number(n);
@@ -53,10 +51,10 @@ function fmtFixed(n, d, minD = d) {
   if (FMT.dec === '.' && FMT.group === ',') return s;
   return s.replace(/[,.]/g, (c) => (c === ',' ? FMT.group : FMT.dec));
 }
-// Định dạng số cho ô Excel khi xuất (cùng số chữ số thập phân với màn hình)
-export const excelNumFmt = () => {
+// Định dạng số cho ô Excel khi xuất (giống màn hình): số chẵn #,##0; số lẻ hiện tối đa FMT.decimals chữ số thập phân
+export const excelNumFmt = (v) => {
   const d = Number.isInteger(FMT.decimals) ? FMT.decimals : DEFAULT_FORMAT.decimals;
-  return d ? `#,##0.${'0'.repeat(d)}` : '#,##0';
+  return d && v !== undefined && !Number.isInteger(Number(v)) ? `#,##0.${'#'.repeat(d)}` : '#,##0';
 };
 
 const pad = (x) => String(x).padStart(2, '0');

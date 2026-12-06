@@ -57,9 +57,9 @@ export default function Settings() {
               {GROUP_SEPS.filter(([k]) => k !== f.dec).map(([k, l]) => <option key={k || 'none'} value={k}>{l}</option>)}
             </Select>
           </label>
-          <label className="field"><span>Số chữ số thập phân</span>
+          <label className="field"><span>Số chữ số thập phân tối đa (số chẵn không hiện phần lẻ)</span>
             <Select value={String(f.decimals ?? DEFAULT_FORMAT.decimals)} onChange={(e) => set('decimals', Number(e.target.value))}>
-              {DECIMAL_COUNTS.map((d) => <option key={d} value={String(d)}>{d} → {preview(() => { setFormat({ ...f, decimals: d }); return fmtNum(1375); })}</option>)}
+              {DECIMAL_COUNTS.map((d) => <option key={d} value={String(d)}>{d} → {preview(() => { setFormat({ ...f, decimals: d }); return fmtNum(1375.1255); })}</option>)}
             </Select>
           </label>
         </div>

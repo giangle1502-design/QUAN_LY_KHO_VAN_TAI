@@ -173,7 +173,7 @@ export default function PrintMovement({ pick = false }) {
           <td className="num">{fmtNum(g.kg, 2)}</td><td className="num">{fmtNum(g.bags)}</td></tr>)}
           </tbody>
         <tfoot>{byOrder.map((x) => <tr key={x.oid} className="sub-total"><td colSpan={4}>Cộng đơn {x.oid}{x.ref ? ` (${x.ref})` : ''}</td><td className="num">{fmtNum(x.kg, 2)}</td><td className="num">{fmtNum(x.bags)}</td></tr>)}
-          <tr><td colSpan={multi ? 4 : 3}>{multi ? 'Tổng cộng cả xe' : 'Cộng'}</td><td className="num">{fmtNum(tot('kg'), 2)}<div className="small">= {fmtNum(tot('kg') / 1000, 3, 3)} tấn</div></td><td className="num">{fmtNum(tot('bags'))}</td></tr></tfoot>
+          <tr><td colSpan={multi ? 4 : 3}>{multi ? 'Tổng cộng cả xe' : 'Cộng'}</td><td className="num">{fmtNum(tot('kg'), 2)}<div className="small">= {fmtNum(tot('kg') / 1000, 3)} tấn</div></td><td className="num">{fmtNum(tot('bags'))}</td></tr></tfoot>
       </table>
       ) : pick ? (<>
       <table className="print-lines">
@@ -182,7 +182,7 @@ export default function PrintMovement({ pick = false }) {
           <tr key={i}><td>{i + 1}</td><td><b>{l.location}</b></td><td>{l.item}</td><td>{l.itemName}</td><td>{lotReq(l.item) ? <b>🔖 {l.lot || '(chưa có lot)'}</b> : l.lot}</td>{hasDates && <><td>{fmtDate(l.mfgDate)}</td><td>{fmtDate(l.expDate)}</td></>}
             <td>{l.goodsStatus}{l.pledgee ? ` (${l.pledgee})` : ''}</td>{multi && <td className="small">{l.sos.join(', ')}</td>}<td className="num">{fmtNum(l.kg, 2)}</td><td className="num">{fmtNum(l.pallets, 2)}</td><td className="num">{fmtNum(l.bags)}</td><td style={{ textAlign: 'center' }}>☐</td></tr>
         ))}</tbody>
-        <tfoot><tr><td colSpan={(hasDates ? 8 : 6) + (multi ? 1 : 0)}>Cộng</td><td className="num">{fmtNum(tot('kg'), 2)}<div className="small">= {fmtNum(tot('kg') / 1000, 3, 3)} tấn</div></td><td className="num">{fmtNum(tot('pallets'), 2)}</td><td className="num">{fmtNum(tot('bags'))}</td><td></td></tr></tfoot>
+        <tfoot><tr><td colSpan={(hasDates ? 8 : 6) + (multi ? 1 : 0)}>Cộng</td><td className="num">{fmtNum(tot('kg'), 2)}<div className="small">= {fmtNum(tot('kg') / 1000, 3)} tấn</div></td><td className="num">{fmtNum(tot('pallets'), 2)}</td><td className="num">{fmtNum(tot('bags'))}</td><td></td></tr></tfoot>
       </table>
       {pickLines.some((l) => lotReq(l.item)) && <p className="small" style={{ margin: '4px 0' }}>🔖 Mã bắt buộc quản lý lot: phải lấy <b>đúng lot</b> ghi trên phiếu. Mã khác: trong cùng vị trí lấy lot ở phía ngoài (lot ít) trước.</p>}
       </>) : (
@@ -197,7 +197,7 @@ export default function PrintMovement({ pick = false }) {
           ))}
         </tbody>
         <tfoot>{byOrder.map((x) => <tr key={x.oid} className="sub-total"><td colSpan={7}>Cộng đơn {x.oid}{x.ref ? ` (${x.ref})` : ''} · {x.n} dòng</td><td className="num">{fmtNum(x.kg, 2)}</td><td className="num">{fmtNum(x.pallets, 2)}</td><td className="num">{fmtNum(x.bags)}</td>{pend && <><td></td><td></td></>}</tr>)}
-          <tr><td colSpan={(m.type === 'move' || m.type === 'status' ? 7 : 6) + (multi ? 1 : 0)}>{multi ? 'Tổng cộng cả xe' : 'Cộng'}</td><td className="num">{fmtNum(tot('kg'), 2)}<div className="small">= {fmtNum(tot('kg') / 1000, 3, 3)} tấn</div></td><td className="num">{fmtNum(tot('pallets'), 2)}</td><td className="num">{fmtNum(tot('bags'))}</td>{pend && <><td></td><td></td></>}</tr></tfoot>
+          <tr><td colSpan={(m.type === 'move' || m.type === 'status' ? 7 : 6) + (multi ? 1 : 0)}>{multi ? 'Tổng cộng cả xe' : 'Cộng'}</td><td className="num">{fmtNum(tot('kg'), 2)}<div className="small">= {fmtNum(tot('kg') / 1000, 3)} tấn</div></td><td className="num">{fmtNum(tot('pallets'), 2)}</td><td className="num">{fmtNum(tot('bags'))}</td>{pend && <><td></td><td></td></>}</tr></tfoot>
       </table>
       )}
       {(summary || m.type === 'in') && <PalletTable m={m} rows={summary ? palRows(copy) : m.palletMode === 'pallet' && managed ? m.pallets || [] : []} />}
