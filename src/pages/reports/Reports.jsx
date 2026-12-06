@@ -6,7 +6,7 @@ import { displayValue } from '../../components/FieldInput';
 import { usePref } from '../../lib/prefs';
 import { dragHeadProps, orderCols } from '../../lib/colOrder';
 import { useApp } from '../../context/AppContext';
-import { useCollection, useCollections, useCompanies, useOrders, useStock } from '../../lib/hooks';
+import { useCollection, useCollections, useCompanies, useOrders } from '../../lib/hooks';
 import { OPEN_STATUSES, ORDER_STATUS, leftKg, transitKg } from '../../lib/orders';
 import { ageDays } from '../../lib/stock';
 import { vnDate } from '../../lib/trips';
@@ -26,6 +26,8 @@ import LegalTransfer from './LegalTransfer';
 import StockInbound, { SaleItemInline } from './StockInbound';
 import StockLedger from './StockLedger';
 import HandlingReport from './HandlingReport';
+import { AsOfContext, futureOrderQty, useAsOf, useStockAsOf } from '../../lib/stockAsOf';
+import AsOfPicker from '../../components/AsOfPicker';
 
 // ============================================================================
 // Báo cáo: mỗi báo cáo = bộ lọc + 1 hoặc nhiều bảng; bảng nào cũng xuất Excel và in được.
@@ -195,6 +197,9 @@ export const toSheet = (baseCols, rows0) => {
   }));
 };
 
+// Báo cáo tồn tại 1 thời điểm: có ô "Tồn đến ngày" (Xuất nhập tồn đã có Từ ngày – Đến ngày riêng)
+const AS_OF_REPORTS = ['ton-theo-kho', 'ton-theo-vi-tri', 'ton-theo-trang-thai', 'ton-kho-hang-ve', 'ton-cho-sale'];
+
 export default function Reports() {
   const { report } = useParams();
   const cur = REPORTS.find((r) => r[0] === report) || REPORTS[0];
@@ -202,6 +207,9 @@ export default function Reports() {
   const scope = useOpScope();
   const { wh, co } = scope;
   const [q, setQ] = useState('');
+  // Tồn đến ngày (mặc định hôm nay): phiếu có ngày sau ngày này chưa tính vào tồn (vd. phiếu xuất ngày mai)
+  const [asOf, setAsOf] = useState(vnDate());
+  const snap = AS_OF_REPORTS.includes(cur[0]);
   const props = { wh, co, q: norm(q) };
   const Body = { 'xuat-nhap-ton': StockLedger, 'ton-theo-kho': ByWarehouse, 'ton-theo-vi-tri': ByLocation, 'ton-theo-trang-thai': ByStatus,
     'ton-kho-hang-ve': StockInbound, 'ton-cho-sale': ForSales, 'don-chua-giao': OpenSO, 'po-chua-nhap': OpenPO, 'phan-tich-ban-hang': SalesAnalysis, 'ke-hoach-xuat-nhap': IOPlan, 'tong-quan': Overview, 'chuyen-phap-nhan': LegalTransfer, 'bang-ke-boc-xep': HandlingReport }[cur[0]];
@@ -209,7 +217,7 @@ export default function Reports() {
     <div className="report-page">
       <div className="page-head">
         <h1>{cur[1]} {cur[2]}</h1>
-        <div className="actions no-print"><span className="small">Ngày {fmtDate(vnDate())}</span></div>
+        <div className="actions no-print"><span className="small">{snap ? `Tồn đến hết ngày ${fmtDate(asOf || vnDate())}` : `Ngày ${fmtDate(vnDate())}`}</span></div>
       </div>
       <div className="report-tabs no-print">
         {REPORTS.map(([k, ic, l]) => <NavLink key={k} to={`/bao-cao/${k}`} className={({ isActive }) => (isActive || (k === cur[0]) ? 'on' : '')}>{ic} {l}</NavLink>)}
@@ -217,9 +225,10 @@ export default function Reports() {
       <div className="filters no-print">
         <ScopeFilters scope={scope} />
         <input type="search" placeholder="Tìm mã hàng, tên hàng, khách, NCC…" value={q} onChange={(e) => setQ(e.target.value)} />
+        {snap && <AsOfPicker value={asOf} onChange={setAsOf} />}
       </div>
-      <p className="print-only small">{scope.text()}{q ? ` · Lọc: ${q}` : ''} · In lúc {fmtDateTime(new Date())}</p>
-      <ScopeContext.Provider value={scope}><Body key={cur[0]} {...props} /></ScopeContext.Provider>
+      <p className="print-only small">{snap ? `Tồn đến hết ngày ${fmtDate(asOf || vnDate())} · ` : ''}{scope.text()}{q ? ` · Lọc: ${q}` : ''} · In lúc {fmtDateTime(new Date())}</p>
+      <ScopeContext.Provider value={scope}><AsOfContext.Provider value={snap ? asOf : ''}><Body key={cur[0]} {...props} /></AsOfContext.Provider></ScopeContext.Provider>
     </div>
   );
 }
@@ -237,7 +246,8 @@ function Actions({ onExcel }) {
 function useBase(wh, co) {
   const { inMyWarehouses } = useApp();
   const S = useScope(wh, co);
-  const { rows: all, error } = useStock(S.wh);
+  const asOf = useAsOf();
+  const { rows: all, error, future } = useStockAsOf(S.wh, asOf);
   const stock = useMemo(() => all.filter(S.row), [all, S]);
   const items = useCollection('items').rows;
   const statuses = useCollection('goodsStatus').rows;
@@ -246,7 +256,7 @@ function useBase(wh, co) {
   const itemMap = useMemo(() => new Map(items.map((i) => [i.code, i])), [items]);
   const locked = useMemo(() => new Set(statuses.filter((s) => s.allowOutbound === false).map((s) => s.code)), [statuses]);
   const statusCodes = (statuses.length ? statuses.map((s) => s.code) : STATUS_ORDER).sort((a, b) => rankSt(a) - rankSt(b) || a.localeCompare(b));
-  return { stock, error, itemMap, locked, statusCodes, statuses, warehouses, inMyWarehouses, S };
+  return { stock, future, error, itemMap, locked, statusCodes, statuses, warehouses, inMyWarehouses, S };
 }
 const matchItem = (q, ...xs) => !q || norm(xs.join(' ')).includes(q);
 
@@ -478,7 +488,7 @@ function useOpenOrders(wh, co) {
 
 // 4. Tồn kho cho Sale: tồn, sắp về, chưa giao, có thể bán
 function ForSales({ wh, co, q }) {
-  const { stock, error, locked, itemMap, S } = useBase(wh, co);
+  const { stock, future, error, locked, itemMap, S } = useBase(wh, co);
   const [pick, setPick] = useState(''); // mã hàng đang mở chi tiết ngay dưới dòng (đơn chưa xuất, hàng về theo ngày, NCC, khách)
   const { orders, inScope } = useOpenOrders(wh, co);
   const today = vnDate();
@@ -493,6 +503,10 @@ function ForSales({ wh, co, q }) {
       x.stock += n(r.kg);
       if (locked.has(r.goodsStatus)) x.locked += n(r.kg);
     }
+    // Phiếu sau ngày xem tồn: hàng đó chưa xuất / chưa nhập tại ngày xem → cộng lại vào chưa giao / sắp về
+    const fq = futureOrderQty(future, S.row);
+    for (const [it, kg] of fq.so) { const x = get(it); x.pending += kg; x.soN += 1; }
+    for (const [it, kg] of fq.po) { const x = get(it); x.incoming += kg; x.poN += 1; }
     for (const o of orders) {
       for (const l of o.lines) {
         if (o.type === 'SO' && inScope(l.warehouse || o.warehouse) && leftKg(l) > 0) {
@@ -523,7 +537,7 @@ function ForSales({ wh, co, q }) {
       const usable = x.stock - x.locked;
       return { ...x, usable, sellNow: usable - x.pending, sellAll: usable + x.incoming - x.pending };
     }).filter((x) => matchItem(q, x.item, x.itemName)).sort((a, b) => a.item.localeCompare(b.item));
-  }, [stock, orders, locked, itemMap, q, wh, S]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stock, future, orders, locked, itemMap, q, wh, S]); // eslint-disable-line react-hooks/exhaustive-deps
   const neg = (k) => (r) => (r[k] < 0 ? { color: 'var(--red)', fontWeight: 700 } : { fontWeight: 600 });
   const cols = [
     { key: 'item', label: 'Mã hàng', nowrap: true, onClick: (r) => setPick(pick === r.item ? '' : r.item), clickTitle: 'Bấm để xem / đóng chi tiết: đơn chưa xuất, hàng sắp về (ETA, NCC), khách hàng',

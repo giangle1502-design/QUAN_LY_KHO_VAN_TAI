@@ -1,7 +1,8 @@
 import { Fragment, useMemo, useState } from 'react';
 import { useScope } from '../../components/ScopeFilter';
 import { useApp } from '../../context/AppContext';
-import { useCollection, useCompanies, useOrders, useStock } from '../../lib/hooks';
+import { useCollection, useCompanies, useOrders } from '../../lib/hooks';
+import { useAsOf, useStockAsOf } from '../../lib/stockAsOf';
 import { useOrderSecrets, viewOrder } from '../../lib/orderSecrets';
 import { useOrderMoney } from '../../lib/orderMoney';
 import { OPEN_STATUSES, leftKg, lineFrom, lineTo, transitKg } from '../../lib/orders';
@@ -47,7 +48,9 @@ export function useSaleStock(wh, co) {
   const saleAdmin = isAdmin || (role === 'kinh_doanh' && !salesOnly);
   // Báo cáo chọn nhiều kho / công ty / vị trí (S); ô chi tiết mặt hàng dùng 1 kho như cũ
   const S = useScope(wh, co);
-  const { rows: stockAll, error: e1 } = useStock(S.wh);
+  // Tồn đến ngày đang chọn ở trang báo cáo (mặc định hôm nay): phiếu có ngày sau ngày đó trừ ngược
+  const asOf = useAsOf();
+  const { rows: stockAll, error: e1, future } = useStockAsOf(S.wh, asOf);
   const { rows: ordersAll, error: e2 } = useOrders('');
   const items = useCollection('items').rows;
   const warehouses = useCollection('warehouses').rows;
@@ -88,6 +91,22 @@ export function useSaleStock(wh, co) {
       const w = x.wh.get(k) || { kg: 0, locked: 0, code: r.warehouse };
       w.kg += n(r.kg); if (r.goodsStatus === 'HTC') w.locked += n(r.kg);
       x.wh.set(k, w);
+    }
+    // Phiếu sau ngày xem tồn (đã trừ ngược khỏi tồn): xuất theo SO → còn chưa giao, nhập theo PO → còn chưa về tại ngày xem
+    for (const e of future) {
+      if (!S.row(e) || !e.orderId) continue;
+      const kgv = Math.abs(n(e.dKg));
+      if (e.mvType === 'out' && e.orderType === 'SO' && n(e.dKg) < 0) {
+        const x = get(e.item, e.itemName); if (!x) continue;
+        x.unshipped += kgv;
+        x.sos.push({ id: e.orderId, due: e.mvDate, date: '', party: `Phiếu ${e.mvId} xuất ngày ${fmtDate(e.mvDate)}`, partyCode: '', left: kgv, qty: kgv, done: 0,
+          wh: whName.get(e.warehouse) || e.warehouse, sales: '', by: '', refNo: '', company: e.company || '' });
+      }
+      if (e.mvType === 'in' && e.orderType === 'PO' && n(e.dKg) > 0) {
+        const x = get(e.item, e.itemName); if (!x) continue;
+        x.incoming += kgv;
+        x.lots.push({ eta: e.mvDate, kg: kgv, place: whName.get(e.warehouse) || e.warehouse, bct: '', sup: `Phiếu ${e.mvId} nhập ngày ${fmtDate(e.mvDate)}`, po: e.orderId, buy: 0 });
+      }
     }
     for (const o0 of ordersAll) {
       if (!S.inCo(o0.company)) continue;
@@ -138,7 +157,7 @@ export function useSaleStock(wh, co) {
       const next = x.lots.find((l) => l.eta && l.eta >= today) || x.lots.find((l) => l.eta);
       return { ...x, avail: x.onHand - x.unshipped + x.incoming, next };
     });
-  }, [stockAll, ordersAll, itemMap, whName, coShort, co, wh, soSec, poSec, soMoney, poMoney, saleAdmin, today, S]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stockAll, future, ordersAll, itemMap, whName, coShort, co, wh, soSec, poSec, soMoney, poMoney, saleAdmin, today, S]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return { all, saleName, saleAdmin, salesOnly, soMoney, poMoney, stockAll, error: e1 || e2, today, S };
 }
