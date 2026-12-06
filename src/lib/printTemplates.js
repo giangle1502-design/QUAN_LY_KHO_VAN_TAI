@@ -289,7 +289,10 @@ function groupBy(lines, key) {
 
 export function tableHtml(tpl, d, defs, headMap, preview) {
   const t = tpl.table || {};
-  const cols = (t.columns || []).filter((c) => c.field || c.formula);
+  // Hàng Xá (không pallet): không in cột Pallet trên phiếu
+  const xa = d.m?.palletMode === 'xa';
+  const isPalletCol = (c) => !c.formula && ['pallet', 'pallets'].includes(norm(c.field || '')) ;
+  const cols = (t.columns || []).filter((c) => (c.field || c.formula) && !(xa && isPalletCol(c)));
   if (!cols.length) return preview ? '<p class="tpl-unknown">Bảng hàng chưa có cột nào: thêm cột ở mục Bảng hàng.</p>' : '';
   let lines = [...(d.lines || [])];
   if (t.groupBy) lines = groupBy(lines, t.groupBy);
