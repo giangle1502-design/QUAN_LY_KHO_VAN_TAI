@@ -50,7 +50,7 @@ export default function SlipList({ kind, loai = '' }) {
   const orderMap = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
   const pendIn = usePendingIn();
   const waitOut = useWaitingOut();
-  const types = isDO ? ['SO', 'STO'] : ['PO', 'STO', 'DRT'];
+  const types = isDO ? ['SO', 'STO', 'RTV', 'NONE'] : ['PO', 'STO', 'DRT'];
   // DO: thêm các dòng chờ lập phiếu xuất từ Dự kiến xuất kho và Kế hoạch phân bổ (đã gắn / đã tạo SO)
   const { rows: plans } = usePlans();
   const allocs = useCollection(isDO ? 'allocations' : '').rows;
@@ -58,11 +58,12 @@ export default function SlipList({ kind, loai = '' }) {
   const shiptoMap = useMemo(() => new Map(shipto.map((x) => [x.shipCode || x._id, x])), [shipto]);
 
   const rows = useMemo(() => {
+    // DO: mọi phiếu xuất kho đều hiện (kể cả xuất trả NCC và xuất không theo đơn); IB: phiếu nhập theo PO / STO / DRT
     const out = slips
-      .filter((m) => m.orderId && types.includes(orderTypeOf(m)))
+      .filter((m) => (isDO ? true : m.orderId && types.includes(orderTypeOf(m))))
       .map((m) => {
-        const o = orderMap.get(m.orderId);
-        return { key: m.id, m, o, type: orderTypeOf(m), src: isDO ? doSource(m, o, allocs) : null };
+        const o = m.orderId ? orderMap.get(m.orderId) : undefined;
+        return { key: m.id, m, o, type: orderTypeOf(m) || (m.orderId ? '' : 'NONE'), src: isDO ? doSource(m, o, allocs) : null };
       });
     // STO đã xuất ở kho đi, chưa lập phiếu nhập ở kho đến: hiện thành dòng "chưa lập phiếu nhập"
     if (!isDO) {
@@ -152,7 +153,7 @@ export default function SlipList({ kind, loai = '' }) {
       .filter((r) => !scope.whs.length || scope.inWh(r.m.warehouse) || (r.virtual && String(r.m.warehouse).split(', ').some(scope.inWh)))
       .filter((r) => !scope.cos.length || scope.inCo(r.o?.company) || scope.inCo(r.m.company) || (r.m.lines || []).some((l) => scope.inCo(l.company)))
       .filter((r) => !scope.locs.length || (r.m.lines || []).some((l) => scope.inLoc(r.m.warehouse, l.location)))
-      .filter((r) => !salesOnly || r.o) // Sale chỉ thấy phiếu của đơn mình phụ trách
+      .filter((r) => !salesOnly || r.o || (isDO && !r.m.orderId)) // Sale chỉ thấy phiếu của đơn mình phụ trách (và phiếu xuất không theo đơn)
       .filter((r) => !oType || r.type === oType)
       .filter((r) => !fStep || bucketOf(r) === fStep)
       .filter((r) => !fSrc || r.src?.key === fSrc)
@@ -216,7 +217,7 @@ export default function SlipList({ kind, loai = '' }) {
     { key: 'date', label: 'Ngày', cls: 'nowrap', render: (r) => fmtDate(r.m.date) },
     { key: 'status', label: 'Tình trạng', locked: true, cls: 'nowrap', render: statusCell },
     ...(isDO ? [{ key: 'src', label: 'Nguồn lập', cls: 'nowrap small', render: (r) => <>{r.src.label}{r.src.ref ? <div className="mono">{r.src.ref}</div> : null}</> }] : []),
-    { key: 'order', label: 'Đơn', cls: 'mono nowrap', render: (r) => <><Link to={`/don-hang?tab=${r.type}&q=${r.m.orderId}`} onClick={(e) => e.stopPropagation()}>{r.m.orderId}</Link><div className="small">{r.type}{r.o?.refNo ? ` · ${r.o.refNo}` : ''}</div>{r.m.groupId && <div className="small" title={`Phiếu gộp ${r.m.groupId}: 1 xe nhiều đơn, mỗi đơn 1 phiếu con, in chung 1 bộ phiếu`}>{r.m.type === 'in' ? '📦' : '🚚'} gộp {r.m.groupId}: {(r.m.groupOrders || []).filter((x) => x !== r.m.orderId).join(', ')}</div>}</> },
+    { key: 'order', label: 'Đơn', cls: 'mono nowrap', render: (r) => !r.m.orderId ? <span className="small" title="Phiếu xuất lập trực tiếp, không gắn SO / STO">(không theo đơn)</span> : <><Link to={`/don-hang?tab=${r.type}&q=${r.m.orderId}`} onClick={(e) => e.stopPropagation()}>{r.m.orderId}</Link><div className="small">{r.type}{r.o?.refNo ? ` · ${r.o.refNo}` : ''}</div>{r.m.groupId && <div className="small" title={`Phiếu gộp ${r.m.groupId}: 1 xe nhiều đơn, mỗi đơn 1 phiếu con, in chung 1 bộ phiếu`}>{r.m.type === 'in' ? '📦' : '🚚'} gộp {r.m.groupId}: {(r.m.groupOrders || []).filter((x) => x !== r.m.orderId).join(', ')}</div>}</> },
     { key: 'refNo', label: 'Số Ecount / số đơn KH', hideDefault: true, cls: 'mono', render: (r) => r.o?.refNo || '' },
     { key: 'company', label: 'Công ty', hideDefault: true, render: (r) => r.o?.company || r.m.company || '' },
     { key: 'party', label: isDO ? 'Khách / tuyến' : 'NCC / tuyến', render: party },
@@ -259,7 +260,7 @@ export default function SlipList({ kind, loai = '' }) {
   const exportExcel = () => {
     const out = [];
     view.forEach((r) => (r.m.lines || []).forEach((l) => out.push({
-      [isDO ? 'Số phiếu xuất' : 'Số phiếu nhập']: r.m.id || '(chưa lập)', Ngày: r.m.date, 'Loại đơn': r.type, 'Số đơn': r.m.orderId, 'Số Ecount': r.o?.refNo || '',
+      [isDO ? 'Số phiếu xuất' : 'Số phiếu nhập']: r.m.id || '(chưa lập)', Ngày: r.m.date, 'Loại đơn': r.type === 'NONE' ? 'Không theo đơn' : r.type, 'Số đơn': r.m.orderId, 'Số Ecount': r.o?.refNo || '',
       ...(isDO ? { Nguồn: r.src?.label.replace(/^\S+\s/, '') || '', 'Số dự kiến / PO phân bổ / chuyến': r.src?.ref || '', 'Mã giao': r.m.shipCode || '' } : {}),
       [isDO ? 'Khách / tuyến' : 'NCC / tuyến']: party(r), Kho: r.m.warehouse, 'Công ty': r.o?.company || r.m.company || '',
       'Mã hàng': l.item, 'Tên hàng': l.itemName || '', Lot: l.lot || '', 'Vị trí': l.location || '', 'Số kg': n(l.kg), 'Pallet': n(l.pallets), 'Số bao': n(l.bags),
@@ -273,7 +274,7 @@ export default function SlipList({ kind, loai = '' }) {
   return (
     <div>
       <p className="small" style={{ marginTop: 0 }}>
-        {isDO ? <>DO là bước giữa SO / STO và giao hàng: mỗi <Link to="/du-kien-xuat">dự kiến xuất kho</Link> hay dòng <Link to="/phan-bo">kế hoạch phân bổ</Link> đã gắn SO là một DO <b>chờ lập phiếu xuất</b>, kho bấm <b>📤 Lập phiếu xuất</b> ngay trên dòng. Phiếu xuất đã lập (kể cả lập thẳng từ SO / STO) cũng nằm ở đây với đủ tình trạng. Lập phiếu xuất thì phần còn lại của đơn giảm theo; sửa / hủy phiếu thì đơn cập nhật lại.</>
+        {isDO ? <>Mọi phiếu xuất kho đều nằm ở đây (kể cả xuất không theo đơn). DO là bước giữa SO / STO và giao hàng: mỗi <Link to="/du-kien-xuat">dự kiến xuất kho</Link> hay dòng <Link to="/phan-bo">kế hoạch phân bổ</Link> đã gắn SO là một DO <b>chờ lập phiếu xuất</b>, kho bấm <b>📤 Lập phiếu xuất</b> ngay trên dòng. Phiếu xuất đã lập (kể cả lập thẳng từ SO / STO) cũng nằm ở đây với đủ tình trạng. Lập phiếu xuất thì phần còn lại của đơn giảm theo; sửa / hủy phiếu thì đơn cập nhật lại.</>
           : <>IB (inbound delivery): PO / STO / SO trả hàng (DRT) đã lập phiếu nhập kho (chờ thủ kho nhận hoặc đã nhập), STO kho đi đã xuất nhưng chưa lập phiếu nhập, và DRT chưa lập phiếu nhập. Sửa / hủy phiếu thì số đã nhận, còn phải nhập của đơn cập nhật lại.</>}
       </p>
       <div className="stats">
@@ -289,8 +290,8 @@ export default function SlipList({ kind, loai = '' }) {
         <DatePresets from={range.from} to={range.to} onPick={setRange} />
         <ScopeFilters scope={scope} />
         <Select value={oType} onChange={(e) => { setOTypeUrl(''); setOType(e.target.value); }}>
-          <option value="">{isDO ? 'SO + STO' : 'PO + STO + DRT'}</option>
-          {types.map((x) => <option key={x} value={x}>{x === 'SO' ? 'Đơn bán (SO)' : x === 'PO' ? 'Đơn mua (PO)' : x === 'DRT' ? 'SO trả hàng (DRT)' : 'Chuyển kho (STO)'}</option>)}
+          <option value="">{isDO ? 'Mọi phiếu xuất' : 'PO + STO + DRT'}</option>
+          {types.map((x) => <option key={x} value={x}>{x === 'SO' ? 'Đơn bán (SO)' : x === 'PO' ? 'Đơn mua (PO)' : x === 'DRT' ? 'SO trả hàng (DRT)' : x === 'RTV' ? 'Trả hàng NCC (RTV)' : x === 'NONE' ? 'Xuất không theo đơn' : 'Chuyển kho (STO)'}</option>)}
         </Select>
         <Select value={fStep} onChange={(e) => setFStep(e.target.value)}>
           <option value="">Mọi tình trạng</option>
