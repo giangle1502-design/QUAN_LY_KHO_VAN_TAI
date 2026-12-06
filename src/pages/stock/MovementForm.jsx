@@ -1,4 +1,4 @@
-import { buysInto, buyWhText, companyOfWh, locWh, locsOfWh, printsLabels, siblingsOf, whsForCo } from '../../lib/whGroups';
+import { allGroups, whGroupsReady, buysInto, buyWhText, companyOfWh, groupByCode, groupOf, locWh, locsOfWh, printsLabels, siblingsOf, whsForCo, whsOfLocWh } from '../../lib/whGroups';
 import { MV_FORM, blockLocSet, inBlockLoc, kindOf, withBlock } from '../../catalogs';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { RETURN_CONDITIONS } from '../../lib/orders';
@@ -79,7 +79,7 @@ export default function MovementForm() {
 
 function Form({ type }) {
   const meta = MOVE_TYPES[type];
-  const { email, name } = useApp();
+  const { email, name, whTick } = useApp();
   const [params] = useSearchParams();
   const warehouses = useMyWarehouses();
   // Phiếu xuất: không mặc định kho (không lấy kho đã chọn lần trước) để tránh quên đổi kho mà xuất nhầm;
@@ -89,7 +89,17 @@ function Form({ type }) {
   // Phiếu xuất 1 xe lấy hàng ở nhiều kho: kho chọn trên từng mã hàng ({ đơn|mã hàng: kho }); kho đầu tiên là kho chính của phiếu
   const [itemWh, setItemWh] = useState({});
   const [rowWh, setRowWh] = useState([]); // kho chọn ở dòng thêm tay (không theo đơn)
-  const outCodes = type === 'out' ? [...new Set([outWh, ...Object.values(itemWh), ...rowWh].filter(Boolean))] : [];
+  // Kho chung (VD KHODUCHOA = VAPD + PLAD): phiếu xuất chọn kho chung thì lấy tồn ở mọi kho pháp nhân trong kho chung,
+  // kho riêng theo dòng tồn đã chọn; dòng tồn khác pháp nhân xuất hóa đơn = chuyển pháp nhân (tự báo kế toán khi lưu)
+  const myWhCodes = new Set(warehouses.map((w) => w.code));
+  const isGrp = (c) => !!c && !!groupByCode(c);
+  const memWhs = (c) => (isGrp(c) ? whsOfLocWh(c).filter((m) => myWhCodes.has(m)) : c ? [c] : []);
+  // Kho của đơn thuộc kho chung (có ≥ 2 kho mình thao tác) → dùng kho chung
+  const toGrp = (w) => { const g = w && groupOf(w); return g && memWhs(g.code).length > 1 ? g.code : w || ''; };
+  const grpOpts = allGroups().filter((g) => memWhs(g.code).length > 0);
+  const rawOut = type === 'out' ? [...new Set([outWh, ...Object.values(itemWh), ...rowWh].filter(Boolean))] : [];
+  const anyGrp = rawOut.some(isGrp);
+  const outCodes = [...new Set(rawOut.flatMap(memWhs))];
   const opWh = type === 'out' ? outCodes[0] || '' : opWhMem;
   const setOpWh = type === 'out' ? setOutWh : setOpWhMem;
   const wh = warehouses.find((w) => w.code === opWh) || (warehouses.length === 1 ? warehouses[0] : null);
@@ -147,7 +157,7 @@ function Form({ type }) {
   // Kho pháp nhân (VD VAP-Cảng → VAP): chọn kho tự điền công ty chủ hàng khi phiếu chưa theo đơn
   useEffect(() => {
     const c = companyOfWh(whCode);
-    if (!c || head.orderId || head.company === c) return;
+    if (!c || head.orderId || head.company === c || (anyGrp && head.company)) return;
     setHead((h) => ({ ...h, company: c })); setOpCo(c); setCrossCo(false);
   }, [whCode]); // eslint-disable-line react-hooks/exhaustive-deps
   const vehicles = useCollection('vehicles').rows;
@@ -159,8 +169,10 @@ function Form({ type }) {
   // Dòng tồn dùng được cho phiếu: đúng công ty xuất, hoặc công ty cùng chủ khi đã bật chuyển pháp nhân
   const canCross = type === 'out' && !!head.company && grp.has(head.company);
   // Ô chọn kho chỉ hiện kho thuộc công ty trên phiếu (VAP → kho VAP…). Phiếu xuất bật "Lấy tồn công ty cùng chủ" → mọi kho
-  const whsCo = (keep) => (type === 'out' && crossCo ? warehouses : whsForCo(warehouses, head.company, keep));
-  const coOk = (r, co = head.company) => !co || (r.company || '') === co || (canCross && crossCo && grp.has(r.company || ''));
+  // Chọn kho chung = tự lấy được tồn của pháp nhân cùng chủ trong kho chung (ưu tiên đúng pháp nhân trước)
+  const cross = crossCo || (type === 'out' && anyGrp);
+  const whsCo = (keep) => (type === 'out' && cross ? warehouses : whsForCo(warehouses, head.company, keep));
+  const coOk = (r, co = head.company) => !co || (r.company || '') === co || (canCross && cross && grp.has(r.company || ''));
   // Công ty xuất trước, rồi mới tới công ty cùng chủ
   const ownFirst = (co) => (a, b) => ((a.company || '') === co ? 0 : 1) - ((b.company || '') === co ? 0 : 1);
   // Kiện (có pallet: gỗ / nhựa, số pallet) / Xá. Đơn chỉ ghi Kiện / Xá; thủ kho chọn loại pallet thực tế
@@ -210,7 +222,8 @@ function Form({ type }) {
   const pickAtCustomer = type === 'in' && (['SO', 'DRT'].includes(source) || pokIn);
   const orderOpts = orders.filter((o) => {
     if (type === 'in' && o.type !== source) return false;
-    return (isReturn(o, type) || o.type === 'DRT' || orderInWarehouse(o, type, whCode)) && (o.type === 'STO' || !head.partyCode || o.partyCode === head.partyCode || o.id === head.orderId);
+    const inWh = type === 'out' && isGrp(outWh) ? memWhs(outWh).some((c) => orderInWarehouse(o, type, c)) : orderInWarehouse(o, type, whCode);
+    return (isReturn(o, type) || o.type === 'DRT' || inWh) && (o.type === 'STO' || !head.partyCode || o.partyCode === head.partyCode || o.id === head.orderId);
   }).sort((a, b) => String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999')));
   const [autoFill, setAutoFill] = useState('');
   const [fillNote, setFillNote] = useState('');
@@ -251,16 +264,24 @@ function Form({ type }) {
       // Phiếu xuất: không mặc định kho. Đơn ghi sẵn 1 kho cho mọi dòng thì lấy kho đó; đơn ghi kho theo từng dòng thì
       // chọn sẵn kho cho mã hàng đó; dòng chưa ghi kho thì người lập chọn kho ở dòng mã hàng
       setItemWh({}); setRowWh([]); setPendFill([]);
-      const one = opts.wh || ow || '';
+      // Đã chọn kho chung ở đầu phiếu: giữ kho chung nếu kho của đơn thuộc kho chung đó. Kho của đơn thuộc kho chung → tự dùng kho chung
+      // (trừ STO: chuyển kho phải lấy đúng kho đi)
+      const g0 = isGrp(outWh) ? outWh : '';
+      const toK = (w) => (o.type === 'STO' ? w || '' : g0 && (!w || whsOfLocWh(g0).includes(w)) ? g0 : toGrp(w));
+      const one = toK(opts.wh || ow) || (g0 && o.type !== 'STO' ? g0 : '');
       setOutWh(one);
       if (!one) {
         const byItem = new Map();
         o.lines.filter((l) => openK(o, l, type) > 0 && (!opts.plan || opts.plan[l.no] > 0)).forEach((l) => {
           const w = lineWh(o, l, type);
-          byItem.set(l.item, byItem.has(l.item) && byItem.get(l.item) !== w ? '' : w);
+          const w2 = toK(w);
+          byItem.set(l.item, byItem.has(l.item) && byItem.get(l.item) !== w2 ? '' : w2);
         });
-        const pre = [...byItem].filter(([, w]) => w && warehouses.some((x) => x.code === w));
-        if (pre.length) {
+        const pre = [...byItem].filter(([, w]) => w && (isGrp(w) || warehouses.some((x) => x.code === w)));
+        // Mọi mã hàng cùng 1 kho chung: ghi kho chung lên đầu phiếu (chọn tồn FIFO cả đơn)
+        const one2 = new Set(pre.map(([, w]) => w));
+        if (pre.length && pre.length === byItem.size && one2.size === 1 && isGrp([...one2][0])) setOutWh([...one2][0]);
+        else if (pre.length) {
           setItemWh(Object.fromEntries(pre.map(([it, w]) => [`${id}|${it}`, w])));
           setPendFill(pre.map(([it, w]) => ({ oid: id, item: it, wh: w })));
         }
@@ -422,10 +443,12 @@ function Form({ type }) {
   // Chọn tồn theo FIFO cho các dòng của 1 đơn (pl: { dòng đơn: kg } khi chọn từ bảng / dự kiến); used: số bao đã lấy của từng dòng tồn
   // tag: số đơn gộp thêm (1 xe nhiều SO) ghi vào dòng phiếu để khi lưu tách đúng đơn
   const fifoFor = (o, pl, used, tag, opt = {}) => {
-    const W = opt.wh || whCode;
+    const W = opt.wh || (type === 'out' && outWh) || whCode;
+    // Kho chung: mọi kho pháp nhân trong kho chung
+    const Ws = new Set(memWhs(W));
     // FIFO theo vị trí; trong cùng vị trí lot ít lấy trước (lot nhiều nằm trong cùng)
     const fifoSort = (a, b) => ownFirst(o.company || '')(a, b) || pickCmp(a, b);
-    const mine = [...stock].filter((r) => r.warehouse === W && coOk(r, o.company));
+    const mine = [...stock].filter((r) => Ws.has(r.warehouse) && coOk(r, o.company));
     // Trả NCC (RTV): lấy được cả hàng ở khu block (thường là hàng không đạt), ưu tiên khu block trước
     const rtv = o.type === 'RTV';
     const bl = blockLocSet(locations);
@@ -439,7 +462,7 @@ function Form({ type }) {
     let anyNeed = false;
     for (const ol of o.lines) {
       // Dòng SO của kho khác thì để phiếu ở kho đó làm
-      if (opt.item ? ol.item !== opt.item : lineWh(o, ol, 'out') && lineWh(o, ol, 'out') !== W) continue;
+      if (opt.item ? ol.item !== opt.item : lineWh(o, ol, 'out') && lineWh(o, ol, 'out') !== W && !Ws.has(lineWh(o, ol, 'out'))) continue;
       // Chọn từ bảng: chỉ các dòng đã tích, đúng số lượng muốn xuất
       if (pl && !(pl[ol.no] > 0)) continue;
       let need = pl ? Math.min(pl[ol.no], openK(o, ol, 'out') * (1 + num(o.tolerancePct) / 100)) : openK(o, ol, 'out');
@@ -449,8 +472,8 @@ function Form({ type }) {
       const okSt = (x) => !ol.goodsStatus || x.goodsStatus === ol.goodsStatus;
       const cands = [...fifo.filter((x) => x.item === ol.item && okSt(x) && own(x)),
         ...(htcOk ? htcRows.filter((x) => x.item === ol.item && own(x)) : []),
-        ...fifo.filter((x) => x.item === ol.item && okSt(x) && !own(x)),
-        ...(htcOk ? htcRows.filter((x) => x.item === ol.item && !own(x)) : [])];
+        // Hàng HTC (đang cầm cố) của pháp nhân khác: không chuyển pháp nhân được, phải giải chấp trước
+        ...fifo.filter((x) => x.item === ol.item && okSt(x) && !own(x))];
       for (const r of cands) {
         if (need <= 0.001) break;
         const leftBags = num(r.bags) - (used.get(r._id) || 0);
@@ -474,7 +497,8 @@ function Form({ type }) {
     if (!whCode || (type === 'out' && !outWh)) { setFillNote(type === 'out' ? `Chọn kho xuất ở từng mã hàng (bảng Hàng xuất) để chọn sẵn tồn theo FIFO cho ${order.id}.` : `Chọn kho xuất để chọn sẵn tồn theo FIFO cho ${order.id}.`); return; }
     if (stockLoading) return;
     const ow = orderWarehouse(order, 'out');
-    if (ow && ow !== whCode) return;
+    const Wt = type === 'out' ? outWh : whCode;
+    if (ow && ow !== Wt && !memWhs(Wt).includes(ow)) return;
     const used = new Map();
     const res = [fifoFor(order, plan, used, ''), ...extra.map((e) => orders.find((o) => o.id === e.orderId)).filter(Boolean)
       .map((o) => fifoFor(o, extra.find((e) => e.orderId === o.id).plan, used, o.id))];
@@ -483,8 +507,8 @@ function Form({ type }) {
     const htcKg = res.reduce((a, r) => a + r.htcKg, 0);
     const ids = [order.id, ...extra.map((e) => e.orderId)].join(', ');
     if (next.length) setLines(next);
-    if (!res.some((r) => r.anyNeed)) { setFillNote(`${ids} không còn dòng nào cần xuất từ kho ${whCode} (dòng còn lại thuộc kho khác hoặc đã giao đủ).`); setAutoFill(''); return; }
-    setFillNote(`${next.length ? `Đã chọn sẵn ${next.length} dòng tồn theo FIFO cho ${ids}. Sửa số bao nếu xe chở ít hơn.` : `Kho ${whCode} không còn tồn được xuất cho ${ids}.`}${htcKg > 0.001 ? ` Trong đó ${fmtNum(htcKg, 2)} kg là hàng HTC: phiếu sẽ ở trạng thái Chờ giải chấp cho đến khi lập lệnh giải chấp (đổi sang ${relTo}).` : ''}${short.length ? ` Không đủ tồn: ${short.join(', ')}.` : ''}`);
+    if (!res.some((r) => r.anyNeed)) { setFillNote(`${ids} không còn dòng nào cần xuất từ kho ${outWh || whCode} (dòng còn lại thuộc kho khác hoặc đã giao đủ).`); setAutoFill(''); return; }
+    setFillNote(`${next.length ? `Đã chọn sẵn ${next.length} dòng tồn theo FIFO cho ${ids}. Sửa số bao nếu xe chở ít hơn.` : `Kho ${outWh || whCode} không còn tồn được xuất cho ${ids}.`}${htcKg > 0.001 ? ` Trong đó ${fmtNum(htcKg, 2)} kg là hàng HTC: phiếu sẽ ở trạng thái Chờ giải chấp cho đến khi lập lệnh giải chấp (đổi sang ${relTo}).` : ''}${short.length ? ` Không đủ tồn: ${short.join(', ')}.` : ''}`);
     setAutoFill(''); setPlan(null);
   }, [autoFill, order, stock, stockLoading, whCode]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -599,14 +623,15 @@ function Form({ type }) {
   // Mở từ nút "Lập phiếu" trên đơn hàng: /kho/out?order=SO000001
   const fromParam = useRef(params.get('order') || '');
   useEffect(() => {
-    if (!fromParam.current || ordersLoading || !items.length || (type === 'in' && !pendIn.loaded)) return;
+    // Phiếu xuất: chờ nạp xong danh mục kho chung để đơn thuộc Kho Đức Hòa… tự chọn kho chung
+    if (!fromParam.current || ordersLoading || !items.length || (type === 'in' && !pendIn.loaded) || (type === 'out' && !whGroupsReady())) return;
     const id = fromParam.current;
     fromParam.current = '';
     const pend = pendIn.get(id);
     if (orders.some((o) => o.id === id)) pickOrder(id);
     else if (type === 'in' && pend) setErr(`Đơn ${id} đã lập đủ phiếu nhập kho: ${pend.ids.join(', ')} (đang chờ thủ kho nhận hàng). Không cần lập thêm; xem ở Phiếu kho hoặc Nhận hàng (chờ nhập).`);
     else setErr(`Đơn ${id} không còn phần nào để ${type === 'in' ? 'nhập' : 'xuất'}.`);
-  }, [ordersLoading, orders, items.length, pendIn]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ordersLoading, orders, items.length, pendIn, whTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setH = (k, v) => setHead((h) => ({ ...h, [k]: v }));
   // Đổi kho: phiếu nhập giữ nguyên mã hàng, số lượng đã có (theo PO / nhập tay), chỉ bỏ vị trí của kho cũ để chọn vị trí kho mới;
@@ -631,8 +656,10 @@ function Form({ type }) {
     const all = type !== 'adjust';
     // Xuất theo đơn: chỉ lấy đủ phần đơn còn phải xuất của mã này (theo thứ tự dòng đã tick)
     const item = picked[0]?.item;
-    const kept = code === whCode ? lines.filter((l) => l.stockId) : [];
-    let need = order && item ? order.lines.filter((l) => l.item === item && (!lineWh(order, l, type) || lineWh(order, l, type) === code)).reduce((a, l) => a + openK(order, l, type), 0)
+    // Kho chung đang chọn có kho này: giữ kho chung, không đổi kho
+    const same = code === whCode || (type === 'out' && memWhs(outWh).includes(code));
+    const kept = same ? lines.filter((l) => l.stockId) : [];
+    let need = order && item ? order.lines.filter((l) => l.item === item && (!lineWh(order, l, type) || lineWh(order, l, type) === code || (same && memWhs(outWh).includes(lineWh(order, l, type))))).reduce((a, l) => a + openK(order, l, type), 0)
       - kept.filter((l) => stockById.get(l.stockId)?.item === item).reduce((a, l) => a + Math.abs(num(l.kg)), 0) : Infinity;
     const add = [];
     for (const x of picked) {
@@ -646,16 +673,18 @@ function Form({ type }) {
     }
     if (add.length) { setAutoFill(''); setFillNote(''); }
     // Đổi kho mà chưa tick dòng nào: đang xuất theo đơn thì chọn lại tồn FIFO ở kho mới
-    else if (code !== whCode && order && type === 'out') setAutoFill(order.id);
-    if (code !== whCode) {
+    else if (!same && order && type === 'out') setAutoFill(order.id);
+    if (!same) {
       setOpWh(code);
       setLines(add.length ? add.slice(0, 30) : [stockLine()]);
     } else if (add.length) setTopped([...kept, ...add]);
   };
+  // Các kho riêng của kho xuất đầu phiếu (kho chung → mọi kho pháp nhân trong đó)
+  const outWs = new Set(type === 'out' ? memWhs(outWh) : []);
   const setLine = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   // Xuất theo đơn: phần đơn còn phải xuất của 1 mã hàng ở kho này, trừ các dòng phiếu đã có
   const needFor = (item, ls) => (!order || type !== 'out' ? Infinity
-    : order.lines.filter((l) => l.item === item && (!lineWh(order, l, 'out') || lineWh(order, l, 'out') === whCode)).reduce((a, l) => a + openK(order, l, 'out'), 0)
+    : order.lines.filter((l) => l.item === item && (!lineWh(order, l, 'out') || lineWh(order, l, 'out') === whCode || outWs.has(lineWh(order, l, 'out')))).reduce((a, l) => a + openK(order, l, 'out'), 0)
       - ls.filter((l) => stockById.get(l.stockId)?.item === item).reduce((a, l) => a + Math.abs(num(l.kg)), 0));
   // Lấy tối đa `need` kg từ 1 dòng tồn (làm tròn lên theo bao)
   const takeFrom = (x, need) => {
@@ -676,7 +705,7 @@ function Form({ type }) {
         let need = needFor(item, ls);
         if (need <= 0.001) continue;
         const want = order.lines.find((l) => l.item === item)?.goodsStatus;
-        const cands = stock.filter((r) => r.item === item && r.warehouse === whCode && !used.has(r._id) && num(r.bags) > 0 && !blocked(r)
+        const cands = stock.filter((r) => r.item === item && (r.warehouse === whCode || outWs.has(r.warehouse)) && !used.has(r._id) && num(r.bags) > 0 && !blocked(r)
           && coOk(r, order.company) && (!want || r.goodsStatus === want || r.goodsStatus === 'HTC'))
           .sort((a, b) => ownFirst(order.company || '')(a, b) || htcLast(a) - htcLast(b) || pickCmp(a, b));
         for (const r of cands) {
@@ -715,16 +744,18 @@ function Form({ type }) {
       .filter((r) => coOk(r))
       .filter((r) => !f || [r.item, r.itemName, r.lot, r.location, r.company].join(' ').toLowerCase().includes(f))
       .sort((a, b) => String(a.item).localeCompare(String(b.item)) || ownFirst(head.company)(a, b) || pickCmp(a, b));
-  }, [stock, filter, head.company, crossCo, canCross, pickCmp]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stock, filter, head.company, crossCo, anyGrp, canCross, pickCmp]); // eslint-disable-line react-hooks/exhaustive-deps
   const stockById = useMemo(() => new Map(stock.map((r) => [r._id, r])), [stock]);
   // Xuất theo SO / xuất lẻ: chỉ KTC, DGC (tình trạng cho phép xuất). Xuất theo STO (chuyển kho): mọi tình trạng, kể cả HTC
   const isSTO = order?.type === 'STO';
   // Hàng HTC xuất bán không bị khóa: khi lưu phiếu, phần HTC tự vào đề nghị giải chấp và đổi tình trạng ngay
-  const releasable = (r) => type === 'out' && !isSTO && r?.goodsStatus === 'HTC';
+  // Hàng HTC của pháp nhân khác công ty xuất: đang cầm cố cho pháp nhân đó, không chuyển pháp nhân được → khóa
+  const htcOtherCo = (r) => type === 'out' && !isSTO && r?.goodsStatus === 'HTC' && !!head.company && !!r.company && r.company !== head.company;
+  const releasable = (r) => type === 'out' && !isSTO && r?.goodsStatus === 'HTC' && !htcOtherCo(r);
   // BLK (Block): hàng không bán được, chỉ chuyển kho / chuyển vị trí
   const blockLocs = useMemo(() => blockLocSet(locations), [locations]);
   const isRTV = order?.type === 'RTV';
-  const blocked = (r) => type === 'out' && !isSTO && ((!isRTV && inBlockLoc(r, blockLocs)) || (!releasable(r) && statusMap.get(r.goodsStatus)?.allowOutbound === false));
+  const blocked = (r) => type === 'out' && !isSTO && (htcOtherCo(r) || (!isRTV && inBlockLoc(r, blockLocs)) || (!releasable(r) && statusMap.get(r.goodsStatus)?.allowOutbound === false));
   // Lập phiếu xuất từ Dự kiến xuất kho của Sale (xem bên dưới)
   const [shipPlan, setShipPlan] = useState(null);
   // Tồn của công ty xuất ở kho này không đủ cho phần cần xuất: cảnh báo, gợi ý lấy tồn công ty cùng chủ (chuyển pháp nhân)
@@ -732,8 +763,9 @@ function Form({ type }) {
     if (type !== 'out' || !order || isSTO || !head.company || !whCode || stockLoading) return [];
     const byPlan = shipPlan && shipPlan.orderId === order.id;
     const need = new Map();
+    const Ws = new Set([whCode, ...memWhs(outWh)]);
     for (const ol of order.lines) {
-      if (lineWh(order, ol, 'out') && lineWh(order, ol, 'out') !== whCode) continue;
+      if (lineWh(order, ol, 'out') && !Ws.has(lineWh(order, ol, 'out'))) continue;
       const k = byPlan ? (shipPlan.lines || []).filter((x) => x.orderLine === ol.no && (!shipPlan.ship || (x.shipCode || '') === shipPlan.ship)).reduce((a, x) => a + planLeft(x), 0)
         : openK(order, ol, 'out');
       if (k > 0.001) need.set(ol.item, (need.get(ol.item) || 0) + k);
@@ -745,7 +777,7 @@ function Form({ type }) {
     }
     const res = [];
     for (const [item, kg] of need) {
-      const rs = stock.filter((r) => r.item === item && r.warehouse === whCode && !blocked(r));
+      const rs = stock.filter((r) => r.item === item && Ws.has(r.warehouse) && !blocked(r));
       const own = rs.filter((r) => (r.company || '') === head.company).reduce((a, r) => a + num(r.kg), 0);
       if (own + 0.001 >= kg) continue;
       const others = {};
@@ -753,7 +785,7 @@ function Form({ type }) {
       res.push({ item, need: kg, own, others });
     }
     return res;
-  }, [type, order, isSTO, head.company, whCode, stockLoading, stock, lines, shipPlan, grp]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [type, order, isSTO, head.company, whCode, outWh, stockLoading, stock, lines, shipPlan, grp]); // eslint-disable-line react-hooks/exhaustive-deps
   // Xuất thiếu so với DO: kho không đủ tồn xuất được (hư hỏng, khóa xuất…) → phiếu xuất đúng số đang chọn,
   // phần thiếu mặc định trả về SO (DO đóng, SO còn mở phần đó) hoặc giữ trên DO chờ xuất tiếp
   const [shortMode, setShortMode] = useState('so');
@@ -976,7 +1008,7 @@ function Form({ type }) {
       const by = {};
       cross.forEach((l) => { by[l.company] = (by[l.company] || 0) + Math.abs(num(l.kg)); });
       const txt = Object.entries(by).map(([c, k]) => `${c} ${fmtNum(k, 2)} kg`).join(', ');
-      if (!window.confirm(`${coShort.length ? `${CO_SHORT_MSG}.\n\n` : ''}Phiếu xuất của công ty ${head.company} có ${cross.length} dòng lấy tồn của công ty khác: ${txt}.\n`
+      if (!window.confirm(`${coShort.length && !anyGrp ? `${CO_SHORT_MSG}.\n\n` : ''}Phiếu xuất của công ty ${head.company} có ${cross.length} dòng lấy tồn của công ty khác: ${txt}.\n`
         + `Đây là CHUYỂN PHÁP NHÂN: phiếu giao hàng vẫn mang tên ${head.company}, tồn trừ đúng công ty đã chọn. `
         + `Hệ thống sẽ gửi thông báo cho kế toán (chuông 🔔) để thực hiện chuyển đổi trên phần mềm kế toán. Tiếp tục?`)) return;
     }
@@ -1144,8 +1176,9 @@ function Form({ type }) {
   // Cột "Dòng SO": khi 1 mã hàng có từ 2 dòng đơn còn mở (vd. giá khác nhau) thì chọn dòng đơn cho từng dòng phiếu
   const orderOf = (oid) => (oid && orders.find((o) => o.id === oid)) || order;
   // Kho xuất của 1 mã hàng: kho đã chọn ở dòng mã hàng, không thì kho của dòng tồn đã chọn, kho ghi trên đơn
-  const groupWh = (g) => itemWh[g.key] || g.rows.map(({ l }) => stockById.get(l.stockId)?.warehouse || l.pickWh).find(Boolean) || outWh || '';
-  const multiWh = new Set(lines.map((l) => stockById.get(l.stockId)?.warehouse).filter(Boolean)).size > 1;
+  const groupWh = (g) => itemWh[g.key] || (isGrp(outWh) ? outWh : '') || g.rows.map(({ l }) => stockById.get(l.stockId)?.warehouse || l.pickWh).find(Boolean) || outWh || '';
+  const multiWh = anyGrp || new Set(lines.map((l) => stockById.get(l.stockId)?.warehouse).filter(Boolean)).size > 1;
+  const coCol = cross || crossPicked.length > 0;
   const lineCol = type === 'out' && !!order && outGroups.some((g) => g.item && orderLineChoices(orderOf(g.oid), g.item, 'out', { warehouse: groupWh(g) }).length > 1);
   const orderName = (oid) => { const o = orders.find((x) => x.id === oid); return o ? `${o.id}${o.refNo ? ` (${o.refNo})` : ''}` : oid; };
   // Tồn của mã hàng ở kho này không xuất được (hư hỏng, khóa xuất, vị trí Block): nêu ra khi thiếu
@@ -1174,9 +1207,16 @@ function Form({ type }) {
             <button type="button" className="btn primary sm" title="Tìm, tích chọn 1 hay nhiều đơn → Tạo từng đơn / Tạo gộp" onClick={() => setOrdPicking(true)}>🔎 Nhiều đơn</button>
           </div>
         </Field>
-        <Field label="Công ty xuất" help="Phiếu giao hàng mang tên công ty này. Chỉ hiện tồn của công ty này (bật Lấy tồn công ty cùng chủ để chuyển pháp nhân)">
+        <Field label="Công ty xuất (pháp nhân xuất hóa đơn)" help="Phiếu giao hàng mang tên công ty này. Kho chung: ưu tiên tồn công ty này, thiếu mới lấy pháp nhân khác (chuyển pháp nhân). Kho riêng: chỉ tồn công ty này (bật Lấy tồn công ty cùng chủ để chuyển pháp nhân)">
           <CompanyPicker value={head.company} allowAll={false}
-            onChange={(v) => { setOpCo(v); setCrossCo(false); setHead((h) => ({ ...h, company: v })); setLines([stockLine()]); }} />
+            onChange={(v) => { setOpCo(v); setCrossCo(false); setHead((h) => ({ ...h, company: v })); setLines([stockLine()]); if (order && outWh) setAutoFill(order.id); }} />
+        </Field>
+        <Field label="Kho xuất" help="Chọn Kho chung (VD Kho Đức Hòa) để lấy hàng của mọi pháp nhân trong kho trên 1 phiếu: kho riêng tự theo dòng tồn đã chọn, dòng khác pháp nhân xuất hóa đơn tự tạo chuyển pháp nhân khi lưu. Để trống: chọn kho ở từng mã hàng">
+          <Select value={outWh} className={outWh || Object.keys(itemWh).length ? '' : 'need'} onChange={(e) => changeWh(e.target.value)}>
+            <option value="">-- Chọn kho chung / kho --</option>
+            {!isSTO && grpOpts.length > 0 && <optgroup label="Kho chung (tồn mọi pháp nhân)">{grpOpts.map((g) => <option key={g.code} value={g.code} data-search={memWhs(g.code).join(' ')}>🏢 {g.code} – {g.name || ''} ({memWhs(g.code).join(', ')})</option>)}</optgroup>}
+            <optgroup label="Kho riêng">{whsForCo(warehouses, head.company, outWh).map((w) => <option key={w.code} value={w.code}>🏬 {w.code} – {w.name}</option>)}</optgroup>
+          </Select>
         </Field>
         <Field label="Ngày" required><input type="date" value={head.date} onChange={(e) => setH('date', e.target.value)} /></Field>
         <Field label={isRTV ? 'Nhà cung cấp' : 'Khách hàng'} size={{ width: 480 }}>
@@ -1292,7 +1332,8 @@ function Form({ type }) {
           <button type="button" className="btn sm" disabled={!itemMap.has(findItem)} onClick={() => setStockItem(findItem)} title="Xem mã hàng này đang tồn ở kho nào">📦 Tồn</button>
         </span>
         <button type="button" className="btn primary sm" disabled={!whCode} onClick={() => setPicking(true)}>📋 Xem tồn & chọn hàng</button>
-        {canCross && [...grp].some((c) => c !== head.company) && (
+        {anyGrp && <span className="small" title="Ưu tiên tồn của công ty xuất; thiếu mới lấy tồn pháp nhân khác trong kho chung. Dòng khác pháp nhân: khi lưu tự tạo chuyển pháp nhân và báo kế toán. Hàng HTC pháp nhân khác bị khóa.">🏢 Kho chung: ưu tiên tồn {head.company || 'công ty xuất'}, thiếu mới lấy pháp nhân khác</span>}
+        {!anyGrp && canCross && [...grp].some((c) => c !== head.company) && (
           <label className="small" style={{ display: 'flex', gap: 4, alignItems: 'center' }} title="Phiếu giao vẫn mang tên công ty xuất; tồn trừ đúng công ty của dòng đã chọn; kế toán được báo để chuyển pháp nhân">
             <input type="checkbox" checked={crossCo} onChange={(e) => { setCrossCo(e.target.checked); if (!e.target.checked) setLines((ls) => { const k = ls.filter((l) => { const r = stockById.get(l.stockId); return !r || !r.company || r.company === head.company; }); return k.length ? k : [stockLine()]; }); }} />
             Lấy tồn công ty cùng chủ ({[...grp].filter((c) => c !== head.company).join(', ')})
@@ -1308,7 +1349,7 @@ function Form({ type }) {
       {picking && (
         <StockPicker rows={stockRows} blocked={blocked} loading={stockLoading} total={stock.length} company={head.company} filtered={!!filter.trim()}
           otherCo={head.company ? stock.filter((r) => !coOk(r)).length : 0}
-          onAllCo={canCross ? (crossCo ? null : () => setCrossCo(true)) : () => { setHead((h) => ({ ...h, company: '' })); setOpCo(''); }} crossLabel={canCross} whName={wh ? `${wh.code} – ${wh.name}` : whCode} filter={filter} setFilter={setFilter}
+          onAllCo={canCross ? (crossCo ? null : () => setCrossCo(true)) : () => { setHead((h) => ({ ...h, company: '' })); setOpCo(''); }} crossLabel={canCross} whName={type === 'out' && isGrp(outWh) ? `${outWh} (kho chung: ${memWhs(outWh).join(', ')})` : wh ? `${wh.code} – ${wh.name}` : whCode} filter={filter} setFilter={setFilter}
           chosen={new Set(lines.map((l) => l.stockId).filter(Boolean))}
           onClose={() => setPicking(false)}
           onPick={(picked) => {
@@ -1320,13 +1361,13 @@ function Form({ type }) {
       )}
       <div className="out-table-wrap">
         <table className="out-table">
-          <thead><tr><th style={{ width: 34 }}>#</th>{multiWh && <th>Kho</th>}{(crossCo || crossPicked.length > 0) && <th>Công ty</th>}<th>Lot</th><th>Vị trí</th><th>TTHH</th><th>Nhập ngày</th><th className="num">Tồn vị trí (kg)</th><th className="num">Xuất (kg)</th><th className="num">Bao</th><th className="num">Pallet</th>{lineCol && <th>Dòng SO</th>}<th style={{ width: 34 }} /></tr></thead>
+          <thead><tr><th style={{ width: 34 }}>#</th>{multiWh && <th>Kho riêng</th>}{coCol && <th>Pháp nhân</th>}<th>Lot</th><th>Vị trí</th><th>TTHH</th><th>Nhập ngày</th><th className="num">Tồn vị trí (kg)</th><th className="num">Xuất (kg)</th><th className="num">Bao</th><th className="num">Pallet</th>{lineCol && <th>Dòng SO</th>}<th style={{ width: 34 }} /></tr></thead>
           {outGroups.map((g) => {
             const need = outNeed.get(g.key);
             const got = g.rows.reduce((a, { l }) => a + (stockById.get(l.stockId) ? Math.abs(num(l.kg)) : 0), 0);
             const miss = need ? need.kg - got : 0;
             const tol = need ? Math.max(1, need.kg * 0.005) : 1;
-            const cols = 10 + ((crossCo || crossPicked.length > 0) ? 1 : 0) + (lineCol ? 1 : 0) + (multiWh ? 1 : 0);
+            const cols = 10 + (coCol ? 1 : 0) + (lineCol ? 1 : 0) + (multiWh ? 1 : 0);
             const gw = groupWh(g);
             const itemName = itemMap.get(g.item)?.name || order?.lines.find((x) => x.item === g.item)?.itemName || '';
             const locked = miss > tol ? lockedOf(g.item, groupWh(g)) : '';
@@ -1335,7 +1376,8 @@ function Form({ type }) {
                 <tr className="grp"><td colSpan={cols}>
                   <div className="grp-row">
                     {g.item ? <><ItemCode code={g.item} onStock={setStockItem} /> <b>{itemName}</b>
-                      <WhPick item={g.item} value={gw} warehouses={whsCo(gw)} ok={(r) => !blocked(r) && coOk(r)} onChange={(c) => pickGroupWh(g.oid, g.item, c)} /></> : <b>Chọn hàng trong kho</b>}
+                      <WhPick item={g.item} value={gw} warehouses={whsCo(gw)} groups={isSTO ? [] : grpOpts} memWhs={memWhs} company={head.company}
+                        ok={(r) => !blocked(r) && coOk(r)} okGrp={(r) => !blocked(r) && !htcOtherCo(r) && (!head.company || !r.company || r.company === head.company || (canCross && grp.has(r.company)))} onChange={(c) => pickGroupWh(g.oid, g.item, c)} /></> : <b>Chọn hàng trong kho</b>}
                     {extra.length > 0 && g.oid && <span className="tag">{orderName(g.oid)}</span>}
                     {need && <span className="tag">Dòng đơn {need.nos.join(', ')}</span>}
                     {need ? <span>{shipPlan && g.oid === shipPlan.orderId ? 'DO cần' : 'Còn phải xuất'} <b>{fmtNum(need.kg, 2)}</b> · chọn được <b>{fmtNum(got, 2)}</b> kg</span>
@@ -1351,20 +1393,22 @@ function Form({ type }) {
                   const q = qtySetters(r, (p) => setLine(i, p));
                   if (!r) {
                     const rw = l.pickWh || gw;
-                    const opts = stockRows.filter((x) => (!l.pickItem || x.item === l.pickItem) && (!rw || x.warehouse === rw));
+                    const rwSet = new Set(memWhs(rw));
+                    const opts = stockRows.filter((x) => (!l.pickItem || x.item === l.pickItem) && (!rw || rwSet.has(x.warehouse)));
                     return (
                       <tr key={i}><td className="muted">{k + 1}</td>
                         <td colSpan={cols - 2}>
                           <div className="cell-add">
-                          {!g.item && <Select value={l.pickWh || ''} className={l.pickWh ? '' : 'need'} style={{ maxWidth: 220 }} onChange={(e) => { const c = e.target.value; setLine(i, { pickWh: c }); if (c) setRowWh((x) => [...new Set([...x, c])]); }}>
+                          {!g.item && <Select value={rw || ''} className={rw ? '' : 'need'} style={{ maxWidth: 240 }} onChange={(e) => { const c = e.target.value; setLine(i, { pickWh: c }); if (c) setRowWh((x) => [...new Set([...x, c])]); }}>
                             <option value="">-- Kho xuất --</option>
-                            {whsCo(l.pickWh).map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>)}
+                            {!isSTO && grpOpts.length > 0 && <optgroup label="Kho chung (tồn mọi pháp nhân)">{grpOpts.map((x) => <option key={x.code} value={x.code}>🏢 {x.code} – {x.name || ''} ({memWhs(x.code).join(', ')})</option>)}</optgroup>}
+                            <optgroup label="Kho riêng">{whsCo(l.pickWh).map((w) => <option key={w.code} value={w.code}>🏬 {w.code} – {w.name}</option>)}</optgroup>
                           </Select>}
                           <Select searchable value="" onChange={(e) => { const x = stockById.get(e.target.value); if (!x) return; if (order) pickOutStock(i, x); else setLine(i, { stockId: x._id, bags: x.bags, pallets: x.pallets, kg: x.kg, kgTxt: undefined }); }}>
-                            <option value="">{rw ? `-- Chọn lot / vị trí trong kho ${rw}${l.pickItem ? ` (${l.pickItem})` : ''} --` : '-- Chọn kho xuất trước --'}</option>
+                            <option value="">{rw ? `-- Chọn lot / vị trí trong ${isGrp(rw) ? 'kho chung' : 'kho'} ${rw}${l.pickItem ? ` (${l.pickItem})` : ''} --` : '-- Chọn kho xuất trước --'}</option>
                             {opts.map((x) => (
                               <option key={x._id} value={x._id} disabled={blocked(x)}>
-                                {x.company ? `[${x.company}] ` : ''}{x.item} · lot {x.lot || '-'} · {x.location} · {x.goodsStatus}{x.pledgee ? `(${x.pledgee})` : ''} · {fmtNum(num(x.kg), 2)} kg · nhập {fmtDate(x.inDate)}{blocked(x) ? ' · KHÓA XUẤT' : releasable(x) ? ' · chờ giải chấp' : ''}
+                                {x.company ? `[${x.company}] ` : ''}{rwSet.size > 1 ? `${x.warehouse} · ` : ''}{x.item} · lot {x.lot || '-'} · {x.location} · {x.goodsStatus}{x.pledgee ? `(${x.pledgee})` : ''} · {fmtNum(num(x.kg), 2)} kg · nhập {fmtDate(x.inDate)}{htcOtherCo(x) ? ' · HTC pháp nhân khác: KHÓA' : blocked(x) ? ' · KHÓA XUẤT' : releasable(x) ? ' · chờ giải chấp' : ''}
                               </option>
                             ))}
                           </Select>
@@ -1378,7 +1422,7 @@ function Form({ type }) {
                     <tr key={i}>
                       <td className="muted">{k + 1}</td>
                       {multiWh && <td className="mono">{r.warehouse}</td>}
-                      {(crossCo || crossPicked.length > 0) && <td>{r.company || '-'}{head.company && r.company && r.company !== head.company ? <span className="pill htc" title={`Chuyển pháp nhân → ${head.company}`}>🏛️</span> : ''}</td>}
+                      {coCol && <td>{r.company || '-'}{head.company && r.company && r.company !== head.company ? <span className="pill htc" title={`Khác pháp nhân xuất hóa đơn: khi lưu tự tạo chuyển pháp nhân ${r.company} → ${head.company} và báo kế toán`}>🏛️ chuyển → {head.company}</span> : ''}</td>}
                       <td className="mono">{r.lot || '-'}{lotRequired(itemMap.get(r.item)) && <b style={{ color: 'var(--red)' }} title={LOT_REQ_HINT}> 🔖</b>}</td>
                       <td className="mono">{r.location}</td>
                       <td>{r.goodsStatus}{r.pledgee ? ` (${r.pledgee})` : ''}{releasable(r) ? <span className="pill htc"> ⏳ chờ giải chấp</span> : ''}{blocked(r) ? ' 🔒' : ''}</td>
@@ -1594,7 +1638,7 @@ function Form({ type }) {
             : <> Công ty xuất của phiếu đang là <b>{head.company}</b>, không khớp hợp đồng: kiểm tra lại công ty của đơn trước khi xuất.</>}
         </div>
       )}
-      {coShort.length > 0 && (type !== 'out' || coShort.some((x) => Object.keys(x.others).length) || crossCo) && (
+      {coShort.length > 0 && !anyGrp && (type !== 'out' || coShort.some((x) => Object.keys(x.others).length) || crossCo) && (
         <div className={crossCo ? 'warn-box' : 'error-box'} style={{ marginBottom: 10 }}>
           <b>⚠ {CO_SHORT_MSG}.</b>
           <ul style={{ margin: '4px 0 6px 18px', padding: 0 }}>
@@ -1607,7 +1651,7 @@ function Form({ type }) {
           {crossCo && <span className="small">Đang lấy thêm tồn của công ty cùng chủ. Khi lưu phiếu, hệ thống gửi thông báo cho kế toán để chuyển pháp nhân trên phần mềm kế toán.</span>}
         </div>
       )}
-      {crossPicked.length > 0 && !coShort.length && (
+      {crossPicked.length > 0 && (!coShort.length || anyGrp) && (
         <div className="warn-box" style={{ marginBottom: 10 }}>🏛️ {crossPicked.length} dòng lấy tồn của công ty {[...new Set(crossPicked.map((r) => r.company))].join(', ')} cho phiếu xuất của {head.company}: chuyển pháp nhân, khi lưu sẽ báo kế toán.</div>
       )}
       {type === 'out' ? outTable : <div className="card" style={{ marginBottom: 12 }}>
@@ -1638,7 +1682,7 @@ function Form({ type }) {
         {picking && (
           <StockPicker rows={stockRows} blocked={blocked} loading={stockLoading} total={stock.length} company={head.company} filtered={!!filter.trim()}
             otherCo={head.company ? stock.filter((r) => !coOk(r)).length : 0}
-            onAllCo={canCross ? (crossCo ? null : () => setCrossCo(true)) : () => { setHead((h) => ({ ...h, company: '' })); setOpCo(''); }} crossLabel={canCross} whName={wh ? `${wh.code} – ${wh.name}` : whCode} filter={filter} setFilter={setFilter}
+            onAllCo={canCross ? (crossCo ? null : () => setCrossCo(true)) : () => { setHead((h) => ({ ...h, company: '' })); setOpCo(''); }} crossLabel={canCross} whName={type === 'out' && isGrp(outWh) ? `${outWh} (kho chung: ${memWhs(outWh).join(', ')})` : wh ? `${wh.code} – ${wh.name}` : whCode} filter={filter} setFilter={setFilter}
             chosen={new Set(lines.map((l) => l.stockId).filter(Boolean))}
             onClose={() => setPicking(false)}
             onPick={(picked) => {
@@ -1689,15 +1733,25 @@ function Form({ type }) {
 }
 
 // Kho xuất của 1 mã hàng trên phiếu xuất: liệt kê các kho, ghi số tồn xuất được của mã đó ở từng kho (kho có tồn lên trước)
-function WhPick({ item, value, onChange, warehouses, ok }) {
+function WhPick({ item, value, onChange, warehouses, ok, groups = [], memWhs, okGrp, company }) {
   const { rows } = useItemStock(item);
   const avail = new Map();
   rows.filter(ok).forEach((r) => avail.set(r.warehouse, (avail.get(r.warehouse) || 0) + num(r.kg)));
   const list = [...warehouses].sort((a, b) => (avail.has(b.code) ? 1 : 0) - (avail.has(a.code) ? 1 : 0));
+  // Kho chung: tồn theo pháp nhân (công ty xuất ghi trước) để thấy ngay phần nào phải chuyển pháp nhân
+  const grpText = (g) => {
+    const ms = new Set(memWhs(g.code));
+    const by = new Map();
+    rows.filter((r) => ms.has(r.warehouse) && okGrp(r)).forEach((r) => by.set(r.company || '?', (by.get(r.company || '?') || 0) + num(r.kg)));
+    if (!by.size) return ' · không có tồn';
+    const parts = [...by].sort((a, b) => (a[0] === company ? 0 : 1) - (b[0] === company ? 0 : 1)).map(([c, k]) => `${c} ${fmtNum(k, 2)}`);
+    return ` · còn ${parts.join(' + ')} kg`;
+  };
   return (
-    <Select value={value} onChange={(e) => onChange(e.target.value)} className={value ? 'wh-pick' : 'wh-pick need'} title="Kho xuất của mã hàng này">
+    <Select value={value} onChange={(e) => onChange(e.target.value)} className={value ? 'wh-pick' : 'wh-pick need'} title="Kho xuất của mã hàng này: kho chung (lấy tồn mọi pháp nhân) hoặc kho riêng">
       <option value="">-- Chọn kho xuất --</option>
-      {list.map((w) => <option key={w.code} value={w.code}>🏬 {w.code} – {w.name}{avail.has(w.code) ? ` · còn ${fmtNum(avail.get(w.code), 2)} kg` : ' · không có tồn'}</option>)}
+      {groups.length > 0 && <optgroup label="Kho chung (tồn mọi pháp nhân)">{groups.map((g) => <option key={g.code} value={g.code} data-search={memWhs(g.code).join(' ')}>🏢 {g.code} – {g.name || ''}{grpText(g)}</option>)}</optgroup>}
+      <optgroup label="Kho riêng">{list.map((w) => <option key={w.code} value={w.code}>🏬 {w.code} – {w.name}{avail.has(w.code) ? ` · còn ${fmtNum(avail.get(w.code), 2)} kg` : ' · không có tồn'}</option>)}</optgroup>
     </Select>
   );
 }
@@ -1948,7 +2002,7 @@ function StockPicker({ rows, blocked, whName, filter, setFilter, chosen, onClose
         </table>
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
-        <small className="small">🔒 = hàng bị khóa xuất. Xuất bán chọn được cả hàng HTC: phiếu lưu Chờ giải chấp, ghi xuất kho khi lập lệnh giải chấp. Có thể chọn nhiều dòng, kể cả KTC, DGC, HTC trong cùng một phiếu.</small>
+        <small className="small">🔒 = hàng bị khóa xuất. Xuất bán chọn được cả hàng HTC: phiếu lưu Chờ giải chấp, ghi xuất kho khi lập lệnh giải chấp. Hàng HTC của pháp nhân khác công ty xuất bị khóa (đang cầm cố cho pháp nhân đó, phải giải chấp trước mới chuyển pháp nhân được). Có thể chọn nhiều dòng, kể cả KTC, DGC, HTC trong cùng một phiếu.</small>
         <button type="button" className="btn primary" disabled={!sel.size} onClick={() => onPick(rows.filter((r) => sel.has(r._id)))}>Thêm {sel.size} dòng vào phiếu</button>
       </div>
     </Modal>

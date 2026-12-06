@@ -65,10 +65,10 @@ export function AppProvider({ children }) {
   const [whTick, setWhTick] = useState(0);
   useEffect(() => {
     if (!allowed) return undefined;
-    let g = [], w = [];
-    const upd = () => setWhTick(setWhGroups(g, w));
-    const o1 = listenShared('c|warehouseGroups', () => collection(db, 'warehouseGroups'), (st) => { g = st.snap ? st.snap.docs.map((d) => ({ _id: d.id, ...d.data() })) : []; upd(); });
-    const o2 = listenShared('c|warehouses', () => collection(db, 'warehouses'), (st) => { w = st.snap ? st.snap.docs.map((d) => ({ _id: d.id, ...d.data() })) : []; upd(); });
+    let g = [], w = [], gOk = false, wOk = false;
+    const upd = () => setWhTick(setWhGroups(g, w, gOk && wOk));
+    const o1 = listenShared('c|warehouseGroups', () => collection(db, 'warehouseGroups'), (st) => { g = st.snap ? st.snap.docs.map((d) => ({ _id: d.id, ...d.data() })) : []; gOk = gOk || !!st.snap || !!st.error; upd(); });
+    const o2 = listenShared('c|warehouses', () => collection(db, 'warehouses'), (st) => { w = st.snap ? st.snap.docs.map((d) => ({ _id: d.id, ...d.data() })) : []; wOk = wOk || !!st.snap || !!st.error; upd(); });
     return () => { o1(); o2(); };
   }, [allowed]);
 
