@@ -19,6 +19,7 @@ import { usePref } from '../../lib/prefs';
 import { vnDate } from '../../lib/trips';
 import { fmtNum } from '../../lib/utils';
 import Select from '../../components/Select';
+import PlateDriver from '../../components/PlateDriver';
 import { ScanPanel } from '../../components/ScanSlip';
 import { PLASTIC_TYPES, customerSales, isSaleUser, itemAllowed, saleSeesCustomer, saleTypes, salesFor, typesOf } from '../../lib/plasticSales';
 
@@ -33,6 +34,16 @@ const CFG = {
   // Lệnh chuyển kho: kho xuất, kho nhập theo từng dòng → 1 lệnh chuyển nhiều tuyến (K1→K2, K1→K3…)
   STO: { head: 'stoHead', line: 'stoLine', party: null, title: 'lệnh chuyển kho (STO)', done: 'Đã xuất', received: 'Đã nhận',
     hint: 'Mỗi dòng có kho xuất, kho nhập, ngày chuyển, TTHH riêng: chuyển cùng 1 mã hàng đi nhiều kho thì thêm nhiều dòng (⧉ để nhân bản).' },
+};
+const TR_KEYS = ['contNo', 'carrier', 'carrierName', 'plate', 'driverName', 'idCard', 'driverPhone'];
+const EMPTY_TR = Object.fromEntries(TR_KEYS.map((k) => [k, '']));
+const TR_LABEL = { contNo: 'Số cont', carrier: 'Đơn vị vận tải', carrierName: 'Tên đơn vị vận tải', plate: 'Số xe', driverName: 'Tài xế', idCard: 'CCCD tài xế', driverPhone: 'ĐT tài xế' };
+// Đơn lập từ ảnh Ecount: số xe / cont đọc được → Số cont (dạng 4 chữ + 7 số) hoặc Số xe
+const ecountTr = (ec, type) => {
+  const v = String(ec.plate || '').trim();
+  const isCont = /^[A-Z]{4}\d{6,7}$/.test(v.replace(/[\s.-]/g, ''));
+  return { ...(v ? (isCont ? { contNo: type === 'PO' ? v : '' } : { plate: v }) : {}), ...(ec.carrier ? { carrier: ec.carrier, carrierName: ec.carrierName || '' } : {}),
+    ...(ec.driverName ? { driverName: ec.driverName } : {}), ...(ec.idCard ? { idCard: ec.idCard } : {}) };
 };
 const BUILTIN_HEAD = ['date', 'company', 'partyCode', 'sales', 'tolerancePct', 'note'];
 const BUILTIN_LINE = ['dueDate', 'warehouse', 'fromWarehouse', 'toWarehouse', 'item', 'itemName', 'qtyKg', 'qtyT', 'shipCode', 'goodsStatus', 'note'];
@@ -124,6 +135,11 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
       ...(sto ? { fromWarehouse: l.fromWarehouse || order.fromWarehouse || '', toWarehouse: l.toWarehouse || order.toWarehouse || '' } : {}) }))
     : draft?.lines?.length ? draft.lines.map((l) => ({ ...blankLine(), ...Object.fromEntries(Object.entries(l).filter(([, v]) => v !== '' && v != null)) }))
       : [blankLine()]));
+  // Vận tải trên SO / STO (không bắt buộc): đơn vị vận tải, số xe, tài xế, CCCD → phiếu xuất lập theo đơn tự điền sẵn
+  const carriers = useCollection('carriers').rows;
+  const [tr, setTr] = useState(() => ({ ...EMPTY_TR, ...(order?.transport || {}),
+    ...(!order && draft?.head?.ecount ? ecountTr(draft.head.ecount, type) : {}) }));
+  const patchTr = (p) => setTr((x) => ({ ...x, ...p }));
   const [hiddenCols, setHiddenCols] = usePref(`${type}LineHiddenCols`, []);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -296,6 +312,8 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
     const changes = order ? orderChanges(order, { ...headCustom, company: h.company, date: h.date, partyCode: h.partyCode, note: String(h.note || '').trim(),
       tolerancePct: h.tolerancePct === '' ? 0 : Number(h.tolerancePct), ...(sto ? {} : autoSale ? { sales: autoSale } : salesOnly ? {} : { sales: String(h.sales || '').trim().toLowerCase() }) },
     out, headFields, lineFields) : [];
+    const transport = Object.fromEntries(TR_KEYS.map((k) => [k, String(tr[k] || '').trim()]));
+    if (order) for (const k of TR_KEYS) if (!same(order.transport?.[k], transport[k])) changes.push(`${TR_LABEL[k]}: ${show(order.transport?.[k])} → ${show(transport[k])}`);
     if (finished && !changes.length) return setErr('Chưa có thay đổi nào.');
     // Trường riêng tư (chỉ người được chỉ định xem) lưu riêng ở orderSecrets
     const sp = splitSecrets(headFields, lineFields, headCustom, out);
@@ -306,7 +324,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
       ...(sto ? { partyCode: sum.toWarehouses.join(', '), partyName: `Chuyển đến kho ${sum.toWarehouses.map(whName).join(', ')}` }
         : { partyCode: h.partyCode.trim(), partyName: String(h.partyName || recOf.partyCode(h.partyCode.trim())?.name || '').trim() }),
       refNo: order ? order.refNo || '' : String(h.refNo || '').trim(), ...(h.ecount ? { ecount: h.ecount } : {}), tolerancePct: h.tolerancePct === '' ? 0 : Number(h.tolerancePct), note: String(h.note || '').trim(),
-      lines: sp.lines, ...sum,
+      lines: sp.lines, ...sum, transport,
     };
     setBusy(true);
     try {
@@ -427,10 +445,10 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
     }
   };
   const viaLabel = (vias, k) => vias.find((v) => v.key === k)?.label || k;
-  const chg = useDirty({ h, lines });
+  const chg = useDirty({ h, lines, tr });
 
   return (
-    <Modal title={order ? `Sửa ${order.id}` : `Lập ${cfg.title}${draft ? ' từ ảnh phiếu Ecount' : ''}`} onClose={() => onClose()} wide cls="order-form" dirty={() => !busy && chg.dirty}>
+    <Modal title={order ? `Sửa ${order.id}` : `Lập ${cfg.title}${draft ? ` từ ảnh phiếu Ecount${draft.count > 1 ? ` (đơn ${draft.seq}/${draft.count})` : ''}` : ''}`} onClose={() => onClose()} wide cls="order-form" dirty={() => !busy && chg.dirty}>
       <form onSubmit={submit} {...chg.bind}>
         {finished && (
           <div style={{ marginBottom: 10, padding: 10, border: '1px solid var(--amber)', background: 'var(--amber-soft)', borderRadius: 8 }}>
@@ -451,6 +469,25 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
             ))}
           </div>
         </div>
+
+        {(
+          <div className="so-section">
+            <div className="section-head"><span className="grow">🚚 Vận tải <span className="small" style={{ fontWeight: 400 }}>· không bắt buộc: biết thì điền luôn, chưa biết để trống, sửa sau ({type === 'PO' ? 'phiếu nhập' : 'phiếu xuất'} lập theo đơn tự lấy sẵn{type === 'PO' ? ', in lên phiếu nhập để ký nhận' : ''})</span></span></div>
+            <div style={{ display: 'grid', gridTemplateColumns: type === 'PO' ? 'minmax(150px, 0.7fr) minmax(220px, 1fr) 3fr' : 'minmax(220px, 1fr) 3fr', gap: 8, alignItems: 'start' }}>
+              {type === 'PO' && <label className="field"><span>Số cont</span><input value={tr.contNo || ''} placeholder="VD: TGCU2383607" onChange={(e) => patchTr({ contNo: e.target.value.toUpperCase() })} /></label>}
+              <label className="field"><span>Đơn vị vận tải</span>
+                <WithAdd cat="carriers" onAdded={(id, r) => patchTr({ carrier: id, carrierName: r?.name || '' })}>
+                  <Select value={tr.carrier} onChange={(e) => patchTr({ carrier: e.target.value, carrierName: carriers.find((c) => c.code === e.target.value)?.name || '' })}>
+                    <option value="">-- Chưa biết --</option>
+                    {tr.carrier && !carriers.some((c) => c.code === tr.carrier) && <option value={tr.carrier}>{tr.carrierName || tr.carrier}</option>}
+                    {carriers.filter((c) => c.active !== false || c.code === tr.carrier).map((c) => <option key={c.code} value={c.code}>{c.code} – {c.name}</option>)}
+                  </Select>
+                </WithAdd>
+              </label>
+              <PlateDriver carrier={tr.carrier} value={tr} onChange={patchTr} />
+            </div>
+          </div>
+        )}
 
         <div className="so-section">
           <div className="section-head">

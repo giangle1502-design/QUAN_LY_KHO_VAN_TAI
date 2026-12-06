@@ -266,6 +266,8 @@ export const CATALOGS = [
         help: 'Các kho pháp nhân dùng chung vị trí của kho này. VD Kho Cảng: VAP-Cảng, PLA-Cảng, DAM-Cảng' },
       { key: 'noCapacity', label: 'Không cần sức chứa', type: 'checkbox',
         help: 'Tích với cảng, kho mua nội địa…: vị trí không bắt nhập sức chứa, không cảnh báo vượt sức chứa (vẫn hiện Empty bin khi hết hàng)' },
+      { key: 'isPort', label: 'Kho cảng (PO cần phân bổ)', type: 'checkbox',
+        help: 'Tích với kho cảng: PO nhập về kho này hiện trạng thái phân bổ (Chưa phân bổ / Phân bổ 1 phần). PO về kho khác (VD kho Đức Hòa) không cần phân bổ → Hoàn thành. Chưa tích kho nào thì tự nhận kho có chữ "Cảng" trong mã / tên' },
       { key: 'poReceive', label: 'Nhận hàng mua (PO)', type: 'checkbox',
         help: 'Tích với Kho Cảng, Kho Mua nội địa, Kho Ngoại quan: hàng mua (PO, nhập trực tiếp từ NCC) chỉ nhập vào kho có tích. Kho khác chỉ nhập bằng chuyển kho (STO) hoặc khách trả hàng' },
       { key: 'hasGuard', label: 'Có bảo vệ & thủ kho điều phối xe', type: 'checkbox',

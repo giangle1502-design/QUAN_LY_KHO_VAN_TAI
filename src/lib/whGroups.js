@@ -83,6 +83,17 @@ export const printsLabels = (wh) => {
 };
 
 // Pháp nhân mặc định của kho (VD VAP-Cảng → VAP)
+// Kho cảng (hàng mua về cảng rồi mới phân bổ cont đi các kho / khách): tích "Kho cảng" ở Danh sách kho;
+// kho chưa khai thì đoán theo mã / tên kho hoặc kho chung có chữ "cảng"
+const unaccent = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
+export const isPortWh = (wh) => {
+  if (!wh) return false;
+  const r = whRows.get(wh);
+  if (r && typeof r.isPort === 'boolean') return r.isPort;
+  const g = byWh.get(wh);
+  if (g && typeof g.isPort === 'boolean') return g.isPort;
+  return /\bcang\b|\bport\b/.test(unaccent([wh, r?.name, g?.code, g?.name].join(' ')));
+};
 export const companyOfWh = (wh) => whRows.get(wh)?.company || '';
 export const whLabel = (code) => {
   const g = groups.get(code);

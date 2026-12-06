@@ -59,6 +59,8 @@ export function bctKey(v) {
   const s = String(v).trim();
   return /^\d+(\.\d+)?$/.test(s) ? String(Number(s)) : s.toUpperCase();
 }
+// Khóa so khớp điểm giao: bỏ dấu, Ð (chữ Latin giống Đ) → d, ký tự không phải chữ / số → khoảng trắng
+export const destKey = (v) => norm(String(v ?? '').replace(/[\u00D0\u00F0\u0189]/g, 'd').replace(/[\u00A0\u200B\uFEFF]/g, ' ')).replace(/[^a-z0-9]+/g, ' ').trim();
 const findSheet = (wb, ...names) => wb.SheetNames.find((x) => names.includes(norm(x)));
 
 // Dòng tiêu đề: dòng đầu (trong 10 dòng) có đủ các cột cần
@@ -95,7 +97,11 @@ export function parseMuaWorkbook(wb, dest = MUA_DESTS) {
     if (!byBct.has(k)) byBct.set(k, []);
     byBct.get(k).push(x);
   }
-  const want = new Set((Array.isArray(dest) ? dest : [dest]).map(norm));
+  const wants = (Array.isArray(dest) ? dest : [dest]).map(destKey);
+  // Điểm giao ghi thêm chữ phía sau vẫn nhận (VD "KHO ĐỨC HÒA 1 - NHẬN EIR", "KHO ĐỨC HÒA 1 "):
+  // so khớp phần đầu sau khi bỏ dấu, bỏ ký tự lạ (Ð Latin, khoảng trắng đặc biệt, gạch nối)
+  const isWanted = (v) => { const k = destKey(v); return !!k && wants.some((w) => k === w || k.startsWith(`${w} `)); };
+  const near = new Map(); // điểm giao gần giống (có "duc hoa" / "kho vap") mà không khớp: báo cho người dùng
   // Hình thức vận chuyển thường chỉ ghi ở dòng đầu của BCT: dòng trống lấy theo BCT
   const packByBct = new Map();
   for (const x of ct.rows) {
@@ -108,7 +114,11 @@ export function parseMuaWorkbook(wb, dest = MUA_DESTS) {
     const bct = bctKey(cell(ct, x, 'bct'));
     if (!bct) continue;
     total++;
-    if (!want.has(norm(cell(ct, x, 'dest')))) continue;
+    if (!isWanted(cell(ct, x, 'dest'))) {
+      const k = destKey(cell(ct, x, 'dest'));
+      if (/duc ?hoa|kho vap/.test(k)) near.set(txt(cell(ct, x, 'dest')), (near.get(txt(cell(ct, x, 'dest'))) || 0) + 1);
+      continue;
+    }
     const item = txt(cell(ct, x, 'item')).toUpperCase();
     const cands = byBct.get(bct) || [];
     const m = cands.find((y) => norm(cell(mt, y, 'item')) === norm(item)) || cands[0] || null;
@@ -133,7 +143,11 @@ export function parseMuaWorkbook(wb, dest = MUA_DESTS) {
       deliveryDate: toYmd(cell(ct, x, 'deliveryDate')), eta: toYmd(mv('eta')), dest: txt(cell(ct, x, 'dest')), head,
     });
   }
-  return { rows: out, total, dest: (Array.isArray(dest) ? dest : [dest]).join(' / '), sheets: { cost: cs, mua: ms } };
+  // Thống kê điểm giao của file (để biết vì sao không có dòng nào)
+  const dests = new Map();
+  for (const x of ct.rows) { const v = txt(cell(ct, x, 'dest')); if (v) dests.set(v, (dests.get(v) || 0) + 1); }
+  return { rows: out, total, dest: (Array.isArray(dest) ? dest : [dest]).join(' / '), sheets: { cost: cs, mua: ms }, near: [...near], destCount: dests.size,
+    sampleDests: [...dests].sort((a, b) => b[1] - a[1]).slice(0, 8) };
 }
 
 export async function readMuaFile(file, dest) {

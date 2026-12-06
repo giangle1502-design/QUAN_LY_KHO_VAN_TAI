@@ -152,6 +152,7 @@ export function fieldDefs(docType, fieldsOf) {
     { g: 'Phiếu', label: 'Người lập', key: 'createdByName', get: (d) => m(d).createdByName },
     { g: 'Phiếu', label: 'Lý do hủy', key: 'cancelReason', get: (d) => (m(d).status === 'cancelled' ? m(d).cancelReason || 'Đã hủy' : '') },
     { g: 'Xe', label: 'Số xe', key: 'plate', get: (d) => m(d).plate || tr(d).plate },
+    { g: 'Xe', label: 'Số cont', key: 'contNo', get: (d) => m(d).contNo || '' },
     { g: 'Xe', label: 'Tài xế', key: 'driverName', get: (d) => m(d).driverName || tr(d).driverName },
     { g: 'Xe', label: 'CCCD tài xế', key: 'idCard', get: (d) => m(d).idCard || tr(d).idCard },
     { g: 'Xe', label: 'Điện thoại tài xế', key: 'driverPhone', get: (d) => m(d).driverPhone || tr(d).driverPhone },

@@ -16,7 +16,9 @@ import { fmtTime } from '../../lib/trips';
 import { exportSheets } from '../../lib/excel';
 import { fmtDate, fmtNum } from '../../lib/utils';
 import { Empty, ErrorBox, Modal, RowOpen } from '../../components/ui';
-import { WithAdd } from '../../components/FormTools';
+import { ColumnPicker, WithAdd } from '../../components/FormTools';
+import { dragHeadProps, orderCols } from '../../lib/colOrder';
+import { usePref } from '../../lib/prefs';
 import EditSlip, { canEditSlip } from '../../components/EditSlip';
 import { ExtraView } from '../../components/ExtraFields';
 import { MV_FORM } from '../../catalogs';
@@ -65,7 +67,7 @@ async function groupOutSlips(sel, user) {
 }
 
 export default function Movements() {
-  const { inMyWarehouses, isAdmin, email, name } = useApp();
+  const { inMyWarehouses, isAdmin, email, name, hasRole } = useApp();
   const [picked, setPicked] = useState(new Set());
   const [grpMsg, setGrpMsg] = useState(null);
   const [grpBusy, setGrpBusy] = useState(false);
@@ -114,6 +116,43 @@ export default function Movements() {
     setGrpBusy(false);
   };
 
+  // Cột của danh sách: ẩn / hiện, kéo thả đổi thứ tự (lưu theo từng người dùng)
+  const cols = [
+    { key: 'id', label: 'Số phiếu', locked: true, cls: 'mono nowrap', render: (m) => m.id, rev: (m) => m.id },
+    { key: 'mvt', label: 'MVT', title: 'Mã nghiệp vụ kiểu SAP, bấm ⓘ Bảng mã movetype để xem', cls: 'mono nowrap', tip: (m) => moveCodes(m).map((c) => `${c}: ${MVT[c]?.label}`).join('\n'),
+      render: (m) => <b>{mvtText(m)}</b>, rev: (m) => <b title={moveCodes(m, true).map((c) => `${c}: ${MVT[c]?.label}`).join('\n')}>{mvtText(m, true)}</b> },
+    { key: 'type', label: 'Loại', cls: 'nowrap', render: (m) => <>{MOVE_TYPES[m.type]?.icon} {MOVE_TYPES[m.type]?.label}</>, rev: (m) => `↩ Hủy ${MOVE_TYPES[m.type]?.label.toLowerCase()}` },
+    { key: 'date', label: 'Ngày', cls: 'nowrap', render: (m) => fmtDate(m.date), rev: (m) => fmtDate(String(m.cancelledAt || '').slice(0, 10)) },
+    { key: 'step', label: 'Tình trạng', cls: 'nowrap', tip: (m) => stepOf(m).title, rev: () => <span className="badge red">↩ Đảo tồn</span>,
+      render: (m) => { const st = stepOf(m); return <span onClick={(e) => e.stopPropagation()}>{m.status === 'pending' ? <Link className={'badge ' + st.tone} to={`/kho/nhan-hang/${m.id}`}>{st.label}</Link>
+        : m.status === 'wait_release' ? <Link className={'badge ' + st.tone} to="/kho/giai-chap">{st.label}</Link>
+        : <span className={'badge ' + st.tone}>{st.label}</span>}{needsPalletType(m) && <Link className="badge amber" to={`/kho/phieu/${m.id}/in`} target="_blank" title="Hàng Kiện chưa chọn loại pallet (gỗ / nhựa / Kiện) và số pallet: bấm để chọn">⚠ Chọn loại pallet</Link>}</span>; } },
+    { key: 'wh', label: 'Kho', render: (m) => m.warehouse, rev: (m) => m.warehouse },
+    { key: 'company', label: 'Công ty', render: (m) => m.company || [...new Set((m.lines || []).map((l) => l.company).filter(Boolean))].join(', '), rev: (m) => <span className="small">{m.cancelReason}</span> },
+    { key: 'plate', label: 'Số xe / chuyến', cls: 'mono', render: (m) => (m.plate ? <span className="plate">{m.plate}</span> : m.tripId) },
+    { key: 'contNo', label: 'Số cont', hideDefault: true, cls: 'mono', render: (m) => m.contNo || '' },
+    { key: 'carrier', label: 'Đơn vị vận tải', render: (m) => m.carrierName || m.carrier || '' },
+    { key: 'driver', label: 'Tài xế', render: (m) => m.driverName || '' },
+    { key: 'idCard', label: 'CCCD tài xế', hideDefault: true, cls: 'mono', render: (m) => m.idCard || '' },
+    { key: 'order', label: 'Đơn', cls: 'mono', render: (m) => <>{m.orderId}{m.groupId && <div className="small" title={`Phiếu gộp ${m.groupId}: 1 xe ${m.type === 'in' ? 'về' : 'đi'} nhiều đơn, mỗi đơn 1 phiếu con, in chung 1 bộ phiếu`}>{m.type === 'in' ? '📦' : '🚚'} gộp {m.groupId}{(m.groupOrders || []).some((x) => x && x !== m.orderId) ? `: ${(m.groupOrders || []).filter((x) => x && x !== m.orderId).join(', ')}` : ''}</div>}</> },
+    { key: 'refNo', label: 'Số Ecount / chứng từ', hideDefault: true, render: (m) => m.orderRef || m.refNo || '' },
+    { key: 'party', label: 'Khách / NCC', render: (m) => m.partyName || m.partyCode },
+    { key: 'items', label: 'Mặt hàng', render: (m) => [...new Set((m.lines || []).map((l) => l.item))].join(', '), rev: (m) => [...new Set((m.lines || []).map((l) => l.item))].join(', ') },
+    { key: 'lots', label: 'Lot', hideDefault: true, render: (m) => [...new Set((m.lines || []).map((l) => l.lot).filter(Boolean))].join(', ') },
+    { key: 'locs', label: 'Vị trí', hideDefault: true, render: (m) => [...new Set((m.lines || []).map((l) => l.location).filter(Boolean))].join(', ') },
+    { key: 'bags', label: 'Số bao', num: true, cls: 'num', render: (m) => qtyCell(m, 'bags'), rev: (m) => qtyCell(m, 'bags', true) },
+    { key: 'kg', label: 'Kg (±)', title: 'Nhập vào +, xuất đi −', num: true, cls: 'num', render: (m) => qtyCell(m, 'kg'), rev: (m) => qtyCell(m, 'kg', true) },
+    { key: 'note', label: 'Ghi chú', hideDefault: true, cls: 'small', render: (m) => m.note || '' },
+    { key: 'by', label: 'Người lập', cls: 'small', render: (m) => m.createdByName || m.createdBy, rev: (m) => m.cancelledBy },
+  ];
+  const [hidden, setHidden] = usePref('slips:MV:hidden', cols.filter((c) => c.hideDefault).map((c) => c.key));
+  const [colOrder, setColOrder] = usePref('slips:MV:cols', []);
+  const ordered = orderCols(cols, colOrder);
+  const colKeys = ordered.map((c) => c.key);
+  const shown = ordered.filter((c) => c.locked || !hidden.includes(c.key));
+  const [editId, setEditId] = useState(null);
+  const editRow = editId && rows.find((m) => m.id === editId);
+
   const exportExcel = () => {
     const out = [];
     view.forEach(({ m, rev }) => m.lines.forEach((l) => out.push({
@@ -146,6 +185,7 @@ export default function Movements() {
           {STEP_FILTERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </Select>
         <input type="search" placeholder="Tìm số phiếu, movetype, mã hàng, lot, khách…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <ColumnPicker cols={cols.map((c) => ({ key: c.key, label: c.label, locked: c.locked }))} hidden={hidden} setHidden={setHidden} order={colOrder} setOrder={setColOrder} />
         {palTodo.length > 0 && fStep !== 'palletType' && <button className="btn" style={{ borderColor: 'var(--amber, #d97706)' }} onClick={() => setFStep('palletType')} title="Phiếu nhập hàng Kiện đã lưu trước để in nhãn, chưa chọn pallet gỗ / nhựa / Kiện và số pallet">⚠ {palTodo.length} phiếu nhập chưa chọn loại pallet</button>}
       </div>
       <ErrorBox error={error} />
@@ -164,32 +204,22 @@ export default function Movements() {
       <div className="table-wrap">
         {!list.length ? <Empty /> : (
           <table>
-            <thead><tr>{isAdmin && <th title="Tích các phiếu xuất cùng khách, cùng kho để gộp in chung 1 phiếu soạn" style={{ width: 28 }} />}<th className="row-act"></th><th>Số phiếu</th><th title="Mã nghiệp vụ kiểu SAP, bấm ⓘ Bảng mã movetype để xem">MVT</th><th>Loại</th><th>Ngày</th><th>Tình trạng</th><th>Kho</th><th>Công ty</th><th>Số xe / chuyến</th><th>Đơn</th><th>Khách / NCC</th><th>Mặt hàng</th>
-              <th className="num">Số bao</th><th className="num" title="Nhập vào +, xuất đi −">Kg (±)</th><th>Người lập</th><th></th></tr></thead>
+            <thead><tr>{isAdmin && <th title="Tích các phiếu xuất cùng khách, cùng kho để gộp in chung 1 phiếu soạn" style={{ width: 28 }} />}<th className="row-act"></th>
+              {shown.map((c) => <th key={c.key} className={(c.num ? 'num ' : '') + 'col-drag'} title={c.title || 'Kéo thả tiêu đề để đổi thứ tự cột'} {...dragHeadProps(c.key, colKeys, setColOrder)}>{c.label}</th>)}<th></th></tr></thead>
             <tbody>
               {view.map(({ m, rev }) => {
-                const st = stepOf(m);
                 if (rev) return (
                   <tr key={m.id + '#rev'} style={{ background: 'var(--red-bg, #fff5f5)' }}>
-                    {isAdmin && <td />}<td className="row-act"><RowOpen edit={false} onClick={() => setOpen(m.id)} /></td><td className="mono nowrap">{m.id}</td><td className="mono nowrap" title={moveCodes(m, true).map((c) => `${c}: ${MVT[c]?.label}`).join('\n')}><b>{mvtText(m, true)}</b></td>
-                    <td className="nowrap">↩ Hủy {MOVE_TYPES[m.type]?.label.toLowerCase()}</td><td className="nowrap">{fmtDate(String(m.cancelledAt || '').slice(0, 10))}</td>
-                    <td className="nowrap"><span className="badge red">↩ Đảo tồn</span></td><td>{m.warehouse}</td><td colSpan={4} className="small">{m.cancelReason}</td>
-                    <td>{[...new Set(m.lines.map((l) => l.item))].join(', ')}</td>
-                    <td className="num">{qtyCell(m, 'bags', true)}</td><td className="num">{qtyCell(m, 'kg', true)}</td><td className="small">{m.cancelledBy}</td><td></td>
+                    {isAdmin && <td />}<td className="row-act"><RowOpen edit={false} onClick={() => setOpen(m.id)} /></td>
+                    {shown.map((c) => <td key={c.key} className={c.cls}>{c.rev ? c.rev(m) : ''}</td>)}<td></td>
                   </tr>
                 );
+                const canE = canEditSlip(m, { isAdmin, hasRole, inMyWarehouses });
                 return (
                 <tr key={m.id} style={{ opacity: m.status === 'cancelled' ? 0.6 : 1 }}>
                   {isAdmin && <td onClick={(e) => e.stopPropagation()}>{canGroupOut(m) && <input type="checkbox" checked={picked.has(m.id)} onChange={() => togglePick(m.id)} title="Chọn để gộp phiếu xuất" />}</td>}
-                  <td className="row-act"><RowOpen edit={false} onClick={() => setOpen(m.id)} /></td><td className="mono nowrap">{m.id}</td><td className="mono nowrap" title={moveCodes(m).map((c) => `${c}: ${MVT[c]?.label}`).join('\n')}><b>{mvtText(m)}</b></td>
-                  <td className="nowrap">{MOVE_TYPES[m.type]?.icon} {MOVE_TYPES[m.type]?.label}</td>
-                  <td className="nowrap">{fmtDate(m.date)}</td>
-                  <td className="nowrap" title={st.title} onClick={(e) => e.stopPropagation()}>{m.status === 'pending' ? <Link className={'badge ' + st.tone} to={`/kho/nhan-hang/${m.id}`}>{st.label}</Link>
-                    : m.status === 'wait_release' ? <Link className={'badge ' + st.tone} to="/kho/giai-chap">{st.label}</Link>
-                    : <span className={'badge ' + st.tone}>{st.label}</span>}{needsPalletType(m) && <Link className="badge amber" to={`/kho/phieu/${m.id}/in`} target="_blank" title="Hàng Kiện chưa chọn loại pallet (gỗ / nhựa / Kiện) và số pallet: bấm để chọn">⚠ Chọn loại pallet</Link>}</td><td>{m.warehouse}</td><td>{m.company || [...new Set((m.lines || []).map((l) => l.company).filter(Boolean))].join(', ')}</td><td className="mono">{m.plate ? <span className="plate">{m.plate}</span> : m.tripId}</td><td className="mono">{m.orderId}{m.groupId && <div className="small" title={`Phiếu gộp ${m.groupId}: 1 xe ${m.type === 'in' ? 'về' : 'đi'} nhiều đơn, mỗi đơn 1 phiếu con, in chung 1 bộ phiếu`}>{m.type === 'in' ? '📦' : '🚚'} gộp {m.groupId}{(m.groupOrders || []).some((x) => x && x !== m.orderId) ? `: ${(m.groupOrders || []).filter((x) => x && x !== m.orderId).join(', ')}` : ''}</div>}</td>
-                  <td>{m.partyName || m.partyCode}</td><td>{[...new Set(m.lines.map((l) => l.item))].join(', ')}</td>
-                  <td className="num">{qtyCell(m, 'bags')}</td><td className="num">{qtyCell(m, 'kg')}</td>
-                  <td className="small">{m.createdByName || m.createdBy}</td>
+                  <td className="row-act nowrap"><RowOpen edit={false} onClick={() => setOpen(m.id)} />{canE && <RowOpen label="✏" title="Sửa phiếu: mã hàng, lot, vị trí, số lượng…" onClick={() => setEditId(m.id)} />}</td>
+                  {shown.map((c) => <td key={c.key} className={c.cls} title={c.tip ? c.tip(m) : undefined}>{c.render(m)}</td>)}
                   <td className="nowrap" onClick={(e) => e.stopPropagation()}>{m.status === 'cancelled' ? null
                     : m.status === 'pending' ? <Link className="btn sm" to={`/kho/nhan-hang/${m.id}`}>📥 Nhận hàng</Link>
                     : m.status === 'wait_release' ? <Link className="btn sm" to={`/kho/phieu/${m.id}/soan`} target="_blank">📋 Soạn hàng</Link>
@@ -202,6 +232,7 @@ export default function Movements() {
           </table>
         )}
       </div>
+      {editRow && <EditSlip m={editRow} onClose={() => setEditId(null)} />}
       {current && <MovementDetail m={current} onClose={() => setOpen(null)} />}
       {showMvt && <MvtTable onClose={() => setShowMvt(false)} />}
     </div>
@@ -302,10 +333,10 @@ export function MovementDetail({ m, onClose }) {
         {m.status === 'pending' && <> <Link className="btn sm primary" to={`/kho/nhan-hang/${m.id}`}>📥 Thủ kho nhận hàng</Link></>}
         {m.type === 'in' && m.status === 'posted' && printsLabels(m.warehouse) && <> <Link className="btn sm" to={`/kho/phieu/${m.id}/nhan`} target="_blank">🏷️ In nhãn pallet</Link></>}
         {m.type === 'out' && <> <Link className="btn sm" to={`/kho/phieu/${m.id}/soan`} target="_blank">📋 Phiếu soạn hàng</Link></>}
-        {canEdit && <> <button type="button" className="btn sm" onClick={() => setEditing(true)} title="Sửa ngày, ghi chú, số lượng; tồn kho và đơn SO / PO / STO cập nhật theo">✏️ Sửa phiếu</button></>}</p>
+        {canEdit && <> <button type="button" className="btn sm" onClick={() => setEditing(true)} title="Sửa mã hàng, lot, vị trí, số lượng, ngày, ghi chú; tồn kho và đơn SO / PO / STO cập nhật theo">✏️ Sửa phiếu</button></>}</p>
       {editing && <EditSlip m={m} onClose={() => setEditing(false)} />}
       {m.status === 'cancelled' && <div className="error-box">Đã hủy: {m.cancelReason}</div>}
-      {m.type === 'out' && <TransportBox m={m} />}
+      {['in', 'out'].includes(m.type) && <TransportBox m={m} />}
       {['in', 'out'].includes(m.type) && <HandlingView m={m} />}
       <div className="table-wrap" style={{ marginBottom: 12 }}>
         <table>
@@ -336,17 +367,20 @@ export function MovementDetail({ m, onClose }) {
 
 // Thông tin vận tải của phiếu xuất: không bắt buộc khi lập phiếu, thủ kho / quản trị bổ sung sau
 const TRANSPORT = ['plate', 'carrier', 'carrierName', 'idCard', 'driverName', 'driverPhone'];
+const IN_TRANSPORT = [...TRANSPORT, 'contNo'];
 function TransportBox({ m }) {
-  const { hasRole, inMyWarehouses, email, name } = useApp();
+  const { hasRole, inMyWarehouses, email, name, isAdmin } = useApp();
   const vehicles = useCollection('vehicles').rows;
   const carriers = useCollection('carriers').rows;
   const drivers = useCollection('drivers').rows;
   const [edit, setEdit] = useState(false);
-  const [h, setH] = useState(() => Object.fromEntries(TRANSPORT.map((k) => [k, m[k] || ''])));
+  const KEYS = m.type === 'in' ? IN_TRANSPORT : TRANSPORT;
+  const [h, setH] = useState(() => Object.fromEntries(KEYS.map((k) => [k, m[k] || ''])));
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const can = hasRole('thu_kho') && inMyWarehouses(m.warehouse) && m.status !== 'cancelled';
-  const missing = !m.plate && !m.driverName && !m.carrierName && !m.carrier;
+  // Phiếu nhập: quản trị sửa (quy tắc Firestore cho thủ kho chỉ mở với phiếu xuất)
+  const can = (m.type === 'in' ? isAdmin : hasRole('thu_kho') && inMyWarehouses(m.warehouse)) && m.status !== 'cancelled';
+  const missing = !m.plate && !m.driverName && !m.carrierName && !m.carrier && !m.contNo;
   const set = (k, v) => setH((x) => ({ ...x, [k]: v }));
   const pickPlate = (v) => {
     const veh = vehicles.find((x) => x.plate === v.trim().toUpperCase());
@@ -368,7 +402,7 @@ function TransportBox({ m }) {
         if (!list.some((x) => x.id === m.id)) list.push(m);
       }
       for (const x of list) {
-        await updateDoc(doc(db, 'movements', x.id), { ...Object.fromEntries(TRANSPORT.map((k) => [k, String(h[k] || '').trim()])), updatedAt: at, updatedBy: email,
+        await updateDoc(doc(db, 'movements', x.id), { ...Object.fromEntries(KEYS.map((k) => [k, String(h[k] || '').trim()])), updatedAt: at, updatedBy: email,
           history: [...(x.history || []), { at, by: email, byName: name, action: `Cập nhật thông tin vận tải${list.length > 1 ? ` (phiếu gộp ${m.groupId})` : ''}` }] });
       }
       setEdit(false);
@@ -381,10 +415,11 @@ function TransportBox({ m }) {
         {can && !edit && <button type="button" className="btn sm" onClick={() => setEdit(true)}>{missing ? '+ Bổ sung' : '✏️ Sửa'} thông tin vận tải</button>}</div>
       {!edit ? (
         <p style={{ margin: 0 }}>{missing ? <span className="small">Chưa có thông tin vận tải.</span>
-          : <>Số xe <b>{m.plate || '–'}</b> · Đơn vị vận tải {m.carrierName || m.carrier || '–'} · Tài xế {m.driverName || '–'}{m.idCard ? ` · CCCD ${m.idCard}` : ''}{m.driverPhone ? ` · ĐT ${m.driverPhone}` : ''}</>}</p>
+          : <>{m.contNo ? <>Cont <b>{m.contNo}</b> · </> : null}Số xe <b>{m.plate || '–'}</b> · Đơn vị vận tải {m.carrierName || m.carrier || '–'} · Tài xế {m.driverName || '–'}{m.idCard ? ` · CCCD ${m.idCard}` : ''}{m.driverPhone ? ` · ĐT ${m.driverPhone}` : ''}</>}</p>
       ) : (
         <>
           <div className="form-grid">
+            {m.type === 'in' && <label className="field"><span>Số cont</span><input value={h.contNo} onChange={(e) => set('contNo', e.target.value.toUpperCase())} /></label>}
             <label className="field"><span>Số xe</span><WithAdd cat="vehicles" preset={{ plate: h.plate, carrier: h.carrier }} onAdded={(id, r) => pickPlate(r?.plate || id)}><input list="dl-tb-plate" value={h.plate} onChange={(e) => pickPlate(e.target.value)} placeholder="VD: 51C-12345" /></WithAdd></label>
             <label className="field"><span>Đơn vị vận tải</span><WithAdd cat="carriers" onAdded={(id, r) => { pickCarrier(id); if (r?.name) set('carrierName', r.name); }}><input list="dl-tb-carrier" value={h.carrier} placeholder="Mã" onChange={(e) => pickCarrier(e.target.value)} /></WithAdd>
               <input value={h.carrierName} placeholder="Tên đơn vị" style={{ marginTop: 4 }} onChange={(e) => set('carrierName', e.target.value)} /></label>

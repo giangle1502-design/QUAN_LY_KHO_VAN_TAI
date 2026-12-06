@@ -156,6 +156,7 @@ export default function PrintMovement({ pick = false }) {
         {co && <tr><td>Công ty chủ hàng</td><td>{co.code}{co.name && co.name !== co.code ? ` – ${co.name}` : ''}{(() => { const others = [...new Set((m.lines || []).map((l) => l.company).filter((c) => c && c !== co.code))]; return others.length ? ` · có hàng của ${others.join(', ')}` : ''; })()}</td></tr>}
         {(m.partyCode || m.partyName) && <tr><td>{m.type === 'in' && m.source !== 'SO' && m.orderType !== 'SO' ? 'Nhà cung cấp' : m.type === 'in' ? 'Khách hàng trả hàng' : 'Khách hàng'}</td><td>{m.partyCode} {m.partyName}</td></tr>}
         {m.shipCode && <tr><td>Giao đến</td><td>{m.shipCode}</td></tr>}
+        {m.contNo && <tr><td>Số cont</td><td><b>{m.contNo}</b></td></tr>}
         {carrierText(m, trip, carrierDoc) && <tr><td>Đơn vị vận tải</td><td>{carrierText(m, trip, carrierDoc)}</td></tr>}
         {m.plate && <tr><td>Số xe</td><td>{m.plate}</td></tr>}
         {m.driverName && <tr><td>Tài xế</td><td>{m.driverName}{m.idCard ? ` · CCCD ${m.idCard}` : ''}{m.driverPhone ? ` · ĐT ${m.driverPhone}` : ''}</td></tr>}

@@ -4,6 +4,7 @@ import { catalogByKey } from '../catalogs';
 import { applyOrder, applyPoReturn, drtToSo, summarizeLines } from './orders';
 import { palletEffects, palletManaged, readPallets } from './pallets';
 import { locWh } from './whGroups';
+import { fmtNum } from './utils';
 
 // ============================================================================
 // Tồn kho: mỗi dòng tồn = 1 document `stock/{kho__vị trí__mã hàng__lot__tình trạng}`
@@ -232,10 +233,13 @@ export async function cancelMovement(m, reason, user) {
   });
 }
 
-// Sửa phiếu đã lập (DO / phiếu nhập): đổi ngày, số chứng từ, ghi chú, mã giao và số lượng từng dòng (bỏ dòng = số lượng 0).
+// Sửa phiếu đã lập (phiếu xuất / phiếu nhập): ngày, số chứng từ, ghi chú, mã giao, thông tin vận tải và từng dòng hàng
+// (số lượng, mã hàng, lot, vị trí, tình trạng; thêm / bỏ dòng). Lập nhầm mã hàng cũng sửa được, không phải hủy rồi lập lại.
 // Phiếu chưa ghi tồn (chờ nhận / chờ giải chấp): chỉ ghi lại phiếu, phần "đang chờ" của đơn tự tính lại.
 // Phiếu đã ghi tồn: trong 1 giao dịch đảo số cũ, ghi số mới vào tồn kho, pallet vị trí và "đã giao / đã nhận" của SO / PO / STO.
-export async function editMovement(id, patch, reason, user) {
+// retag { số dòng đơn: { item, itemName } }: đơn cũng ghi nhầm mã hàng → đổi luôn mã hàng của dòng đơn
+// (chỉ khi dòng đơn đó chưa có phiếu nào khác giao / nhận).
+export async function editMovement(id, patch, reason, user, { retag } = {}) {
   return runTransaction(db, async (tx) => {
     const ref = doc(db, 'movements', id);
     const snap = await tx.get(ref);
@@ -245,25 +249,49 @@ export async function editMovement(id, patch, reason, user) {
     const at = new Date().toISOString();
     const lines = (patch.lines || old.lines).filter((l) => n(l.kg) > EPS || n(l.bags) > EPS);
     if (!lines.length) throw new Error('Phiếu phải còn ít nhất 1 dòng. Muốn bỏ cả phiếu thì dùng Hủy phiếu.');
-    const before = (old.lines || []).reduce((a, l) => a + n(l.kg), 0);
-    const after = lines.reduce((a, l) => a + n(l.kg), 0);
-    const what = `Sửa phiếu${reason ? `: ${reason}` : ''} (${round(before)} → ${round(after)} kg)`;
+    for (const l of lines) if (!l.item || !l.location) throw new Error('Mỗi dòng phải có mã hàng và vị trí.');
+    const what = `Sửa phiếu${reason ? `: ${reason}` : ''} — ${lineDiff(old.lines || [], lines).join('; ') || 'đổi thông tin chung'}`;
     const next = { ...old, ...patch, lines, id, updatedAt: at, updatedBy: user.email, editedAt: at,
       history: [...(old.history || []), { at, by: user.email, byName: user.name, action: what }] };
-    if (old.status !== 'posted') { tx.set(ref, next); return { old, next }; }
+    const retags = Object.entries(retag || {}).filter(([, v]) => v?.item);
     const orderRef = old.orderId ? doc(db, 'orders', old.orderId) : null;
     const orderSnap = orderRef ? await tx.get(orderRef) : null;
+    if (retags.length && !orderSnap?.exists()) throw new Error(`Không tìm thấy đơn ${old.orderId} để đổi mã hàng dòng đơn.`);
+    if (retags.length && ['DRT', 'RTV'].includes(orderSnap.data().type)) throw new Error('Đơn trả hàng (DRT / RTV) không đổi mã hàng dòng đơn được: sửa đơn gốc trước.');
+    // Đổi mã hàng dòng đơn: dòng đó (sau khi bỏ số của phiếu này) không còn giao / nhận / trả nào khác
+    const doRetag = (ls, ord, hist) => ls.map((l) => {
+      const t = retags.find(([no]) => String(no) === String(l.no));
+      if (!t) return l;
+      if (n(l.doneKg) > EPS || n(l.receivedKg) > EPS || n(l.returnedKg) > EPS)
+        throw new Error(`Dòng ${l.no} (${l.item}) của ${ord.id} còn phiếu khác đã giao / nhận: không đổi mã hàng dòng đơn được. Hủy hoặc sửa các phiếu đó trước.`);
+      hist.push(`Dòng ${l.no}: mã hàng ${l.item} → ${t[1].item} (sửa theo phiếu ${id})`);
+      return { ...l, item: t[1].item, itemName: t[1].itemName || '' };
+    });
+    if (old.status !== 'posted') {
+      if (retags.length) {
+        const ord = { ...orderSnap.data(), id: old.orderId };
+        const hist = [];
+        // Phiếu chưa ghi tồn chưa cộng vào đơn: dòng đơn phải chưa có phiếu nào
+        const ls = doRetag(ord.lines, ord, hist);
+        tx.update(orderRef, { lines: ls, updatedAt: at, updatedBy: user.email,
+          history: [...(ord.history || []), ...hist.map((h) => ({ at, by: user.email, byName: user.name, action: h }))] });
+      }
+      tx.set(ref, next);
+      return { old, next };
+    }
     let orderUpd = null;
     let soLink = null;
     if (orderSnap?.exists() && ['DRT', 'RTV'].includes(orderSnap.data().type)) soLink = await readDrtSo(tx, { ...orderSnap.data(), id: old.orderId }, old, -1, next);
     if (orderSnap?.exists()) {
       const ord = { ...orderSnap.data(), id: old.orderId };
       const back = applyOrder(ord, old, -1);
+      const hist = [];
+      const backLines = retags.length ? doRetag(back.lines, ord, hist) : back.lines;
       // Đơn đã đóng vẫn cho sửa phiếu đã lập (giữ trạng thái đóng)
       const reopened = ord.status === 'closed' ? 'partial' : back.status;
-      const fwd = applyOrder({ ...ord, lines: back.lines, status: reopened }, next, 1);
+      const fwd = applyOrder({ ...ord, lines: backLines, status: reopened }, next, 1);
       orderUpd = { lines: fwd.lines, status: ord.status === 'closed' ? 'closed' : fwd.status,
-        history: [...(ord.history || []), { at, by: user.email, byName: user.name, action: `${what} — phiếu ${id}` }] };
+        history: [...(ord.history || []), ...hist.map((h) => ({ at, by: user.email, byName: user.name, action: h })), { at, by: user.email, byName: user.name, action: `${what} — phiếu ${id}` }] };
     }
     const writePallets = ['in', 'out'].includes(old.type) ? await readPallets(tx, [...palletEffects(old, -1), ...palletEffects(next, 1)]) : null;
     await applyEffects(tx, next, [...effectsOf(old, -1), ...effectsOf(next, 1)], user);
@@ -273,6 +301,27 @@ export async function editMovement(id, patch, reason, user) {
     tx.set(ref, next);
     return { old, next };
   });
+}
+
+// Liệt kê thay đổi dòng hàng để ghi lịch sử phiếu: "Dòng 1: mã A → B, lot x → y, 1.000 → 900 kg"
+export function lineDiff(before, after) {
+  const out = [];
+  const fmt = (v) => fmtNum(n(v));
+  const max = Math.max(before.length, after.length);
+  for (let i = 0; i < max; i += 1) {
+    const a = before[i]; const b = after[i];
+    if (a && !b) { out.push(`Bỏ dòng ${i + 1} (${a.item} lot ${a.lot || '-'} ${a.location}, ${fmt(a.kg)} kg)`); continue; }
+    if (!a && b) { out.push(`Thêm dòng ${i + 1} (${b.item} lot ${b.lot || '-'} ${b.location}, ${fmt(b.kg)} kg)`); continue; }
+    const ch = [];
+    if (a.item !== b.item) ch.push(`mã hàng ${a.item} → ${b.item}`);
+    if ((a.lot || '') !== (b.lot || '')) ch.push(`lot ${a.lot || '-'} → ${b.lot || '-'}`);
+    if (a.location !== b.location) ch.push(`vị trí ${a.location} → ${b.location}`);
+    if ((a.goodsStatus || '') !== (b.goodsStatus || '')) ch.push(`tình trạng ${a.goodsStatus || '-'} → ${b.goodsStatus || '-'}`);
+    if ((a.company || '') !== (b.company || '')) ch.push(`công ty ${a.company || '-'} → ${b.company || '-'}`);
+    if (Math.abs(n(a.kg) - n(b.kg)) > EPS) ch.push(`${fmt(a.kg)} → ${fmt(b.kg)} kg`);
+    if (ch.length) out.push(`Dòng ${i + 1}: ${ch.join(', ')}`);
+  }
+  return out;
 }
 
 async function applyEffects(tx, mv, effects, user) {
