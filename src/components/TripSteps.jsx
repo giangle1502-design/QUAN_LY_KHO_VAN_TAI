@@ -9,6 +9,7 @@ import { WithAdd } from './FormTools';
 import { driverLink, isAdminDone, isGHA, isSelfPickup, newLinkToken } from '../lib/dispatch';
 import Select from './Select';
 import PlateDriver from './PlateDriver';
+import { fmtDateTime } from '../lib/utils';
 
 // Thực hiện 1 bước của chuyến (tài xế, hoặc điều phối làm thay)
 export function StepModal({ t, step, onClose, plate = '', threepl: cur3pl = '' }) {
@@ -117,7 +118,8 @@ export function PhotoModal({ t, onClose }) {
         <input type="file" accept="image/*" multiple hidden disabled={busy} onChange={(e) => add([...e.target.files])} /></label>
         <span className="small"> Tài xế chụp sai: xóa ảnh sai rồi thêm ảnh đúng.</span></div>}
       <ErrorBox error={err} />
-      {!imgs ? <p>Đang tải…</p> : !imgs.length ? <p>Chưa có ảnh.</p>
+      {t.photosPurgedAt && <div className="warn-box">📦 {t.photosPurgedCount || ''} ảnh phiếu giao của chuyến đã được xóa ngày {fmtDateTime(t.photosPurgedAt)} do hết thời hạn lưu (quản trị tải về máy trước khi xóa).</div>}
+      {!imgs ? <p>Đang tải…</p> : !imgs.length ? <p>{t.photosPurgedAt ? 'Không còn ảnh trên hệ thống.' : 'Chưa có ảnh.'}</p>
         : imgs.map((im) => <div key={im.id} style={{ position: 'relative', marginBottom: 8 }}><a href={im.src} target="_blank" rel="noreferrer"><img src={im.src} alt="" style={{ maxWidth: '100%', borderRadius: 6 }} /></a>
           {canEdit && <button type="button" className="btn sm" style={{ position: 'absolute', top: 6, right: 6, background: 'var(--red)', color: '#fff' }} disabled={busy} onClick={() => del(im)}>🗑 Xóa ảnh</button>}</div>)}
     </Modal>

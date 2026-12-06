@@ -10,6 +10,7 @@ import { norm } from '../lib/utils';
 import { usePref } from '../lib/prefs';
 import NoticeBell from './NoticeBell';
 import ChatBell from './ChatBell';
+import PhotoRetentionBanner from './PhotoRetentionBanner';
 import { codeMatches, findTarget, parseCommand, tcodeOf } from '../lib/tcodes';
 import { BarEditor, FAV_KEY, MenuEditor, itemId, useNavLayout } from './NavCustom';
 import { Modal } from './ui';
@@ -203,6 +204,7 @@ export default function Layout() {
       { to: '/quan-tri/xoa', ico: '🗑️', label: isSuper ? 'Duyệt xóa & lịch sử' : 'Yêu cầu xóa của tôi', badge: nDel },
       { to: '/quan-tri/du-lieu', ico: '🧹', label: 'Xóa dữ liệu chạy thử', show: isSuper },
       { to: '/quan-tri/tin-nhan', ico: '💬', label: 'Cấu hình tin nhắn hệ thống', show: isAdmin },
+      { to: '/quan-tri/anh-phieu-giao', ico: '📷', label: 'Lưu trữ ảnh phiếu giao', show: isAdmin },
     ] },
     ...GROUPS.map((g) => ({ key: `dm:${g}`, title: `📚 ${g}`, items: CATALOGS.filter((c) => c.group === g && !c.menuHidden && (isAdmin || !c.adminOnly) && (!c.only3PL || can3PL))
       .map((c) => ({ to: `/dm/${c.key}`, ico: c.icon, label: c.short })) })),
@@ -526,6 +528,7 @@ export default function Layout() {
           </div>
         )}
         </div>
+        <PhotoRetentionBanner />
         <Outlet key={fmtKey} />
       </main>
     </div>

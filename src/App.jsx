@@ -40,6 +40,7 @@ import PrintDesigner from './pages/PrintDesigner';
 import Settings from './pages/Settings';
 import Chat from './pages/Chat';
 import ChatRules from './pages/admin/ChatRules';
+import PhotoRetention from './pages/admin/PhotoRetention';
 import SaleCustomers from './pages/sale/Customers';
 import SaleActivities from './pages/sale/Activities';
 
@@ -123,6 +124,7 @@ export default function App() {
         <Route path="tro-chuyen" element={<Chat />} />
         <Route path="cai-dat" element={<Settings />} />
         {isAdmin && <Route path="quan-tri/tin-nhan" element={<ChatRules />} />}
+        {isAdmin && <Route path="quan-tri/anh-phieu-giao" element={<PhotoRetention />} />}
         {isSuper && <Route path="quan-tri/du-lieu" element={<ResetData />} />}
         <Route path="*" element={<Navigate to="/" />} />
       </Route>
