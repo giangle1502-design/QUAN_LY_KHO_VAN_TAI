@@ -332,6 +332,12 @@ service cloud.firestore {
       allow read: if isStaff();
       allow create, update: if isAdmin() || hasRole('thu_kho');
     }
+    // Nhật ký in nhãn pallet (in lại nhãn rách/lỗi): ai in, nhãn nào, lúc nào. Chỉ ghi thêm, không sửa
+    match /labelPrints/{id} {
+      allow read: if isStaff();
+      allow create: if isStaff() && request.resource.data.by == me() && request.resource.data.id == id
+        && request.resource.data.moveId is string && request.resource.data.keys is list;
+    }
     match /palletMoves/{id} {
       allow read: if isStaff();
       allow create: if (isAdmin() || (hasRole('thu_kho') && inMyWarehouse(request.resource.data.warehouse)))

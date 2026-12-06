@@ -7,7 +7,8 @@ import { fmtDate, fmtNum } from '../../lib/utils';
 import { fmtTime } from '../../lib/trips';
 import { fullPalletKg, labelLines, loadMovementData, splitPallets } from '../../lib/printData';
 import { TemplatePage, useTemplateChoice } from '../../components/PrintTemplate';
-import { markLabelsPrinted, readLabelDraft } from '../../lib/labelDraft';
+import { labelSig, markLabelsPrinted, readLabelDraft } from '../../lib/labelDraft';
+import { formatLabelNos, loadLabelPrints, logLabelPrint, parseLabelNos, printCounts } from '../../lib/labelPrints';
 
 const num = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? 0 : Number(v));
 export { fullPalletKg, splitPallets };
@@ -23,7 +24,11 @@ export default function PrintLabels() {
   const [printed, setPrinted] = useState('');
   const [items, setItems] = useState(null);
   const [company, setCompany] = useState(''); // sửa tay tên công ty trên nhãn (nếu cần)
-  const [pick, setPick] = useState(null); // dòng phiếu được chọn in
+  const [sel, setSel] = useState(null); // khóa nhãn được chọn in (null = tất cả)
+  const [quick, setQuick] = useState(''); // gõ nhanh số nhãn: 3, 7, 12-14
+  const [reason, setReason] = useState(''); // lý do in lại (rách, lỗi in…)
+  const [logs, setLogs] = useState([]); // nhật ký in nhãn của phiếu
+  const [logErr, setLogErr] = useState('');
   const [owner, setOwner] = useState(''); // tên công ty chủ hàng của phiếu
 
   useEffect(() => {
@@ -40,6 +45,7 @@ export default function PrintLabels() {
       setOwner(x.exists() ? x.data().name || c : c);
     }).catch(() => {});
     getDocs(collection(db, 'items')).then((s) => setItems(new Map(s.docs.map((d) => [d.data().code, d.data()])))).catch(() => setItems(new Map()));
+    loadLabelPrints(id).then(setLogs).catch(() => setLogs([]));
   }, [id, sp]);
 
   const labels = useMemo(() => {
@@ -54,9 +60,16 @@ export default function PrintLabels() {
         goodsStatus: l.goodsStatus, pledgee: l.pledgee, layers: num(it?.layersPerPallet) || '',
       }));
     });
-    return out;
+    return out.map((x, i) => ({ ...x, seq: i + 1 }));
   }, [m, items]);
-  const chosen = labels.filter((x) => !pick || pick.includes(x.line));
+  // Bộ số liệu nhãn hiện tại: đổi số liệu (phải in lại cả bộ) thì đếm lại lần in từ đầu
+  const sig = draft ? draft.sig : m ? labelSig(m.lines) : '';
+  const { cnt, base } = useMemo(() => printCounts(logs, sig, !draft && !!m?.labelsPrintedAt), [logs, sig, draft, m]);
+  const timesOf = (key) => base + (cnt.get(key) || 0); // số lần nhãn đã được in
+  const markOf = (key) => (timesOf(key) > 0 ? `In lại lần ${timesOf(key) + 1}` : '');
+  const isOn = (key) => !sel || sel.includes(key);
+  const chosen = labels.filter((x) => isOn(x.key));
+  const allChosen = chosen.length === labels.length;
 
   const choice = useTemplateChoice(m?.type === 'in' ? 'nhan' : null, { company: m?.company || m?.lines?.find((l) => l.company)?.company, party: m?.partyCode });
 
@@ -64,47 +77,100 @@ export default function PrintLabels() {
   if (!m) return <div className="center">Không tìm thấy phiếu {id}.</div>;
   if (m.type !== 'in') return <div className="center">Chỉ in nhãn pallet cho phiếu nhập kho.</div>;
   const printedAt = fmtTime(new Date().toISOString());
+  const readyBefore = labels.length > 0 && labels.every((x) => timesOf(x.key) > 0);
   const doPrint = () => {
+    const keys = chosen.map((x) => x.key);
+    const reprint = chosen.some((x) => timesOf(x.key) > 0);
     window.print();
-    // Ghi "đã in" cho màn Nhận hàng (chỉ khi in đủ mọi dòng của số liệu đang nhập)
-    const all = !pick || m.lines.every((_, i) => pick.includes(i));
-    if (draft && all) { markLabelsPrinted(id, draft.sig, email); setPrinted(new Date().toISOString()); }
+    // Ghi "đã in" cho màn Nhận hàng (chỉ khi in đủ cả bộ nhãn của số liệu đang nhập).
+    // In lại vài nhãn không đổi số liệu nên không khóa lại nút xác nhận.
+    if (draft && allChosen) { markLabelsPrinted(id, draft.sig, email); setPrinted(new Date().toISOString()); }
+    setLogErr('');
+    logLabelPrint({
+      moveId: id, keys, nos: formatLabelNos(chosen.map((x) => x.seq)), count: keys.length, total: labels.length,
+      full: allChosen, reprint, reason: reprint ? reason.trim() : '', sig, by: email,
+    }).then((r) => { setLogs((l) => [...l, r]); if (reprint) setReason(''); })
+      .catch((e) => setLogErr('Chưa ghi được nhật ký in nhãn: ' + e.message));
   };
+  const applyQuick = () => {
+    const nos = parseLabelNos(quick, labels.length);
+    if (!nos.length) return;
+    setSel(labels.filter((x) => nos.includes(x.seq)).map((x) => x.key));
+  };
+  const toggle = (keys, on) => {
+    const cur = sel || labels.map((x) => x.key);
+    setSel(on ? cur.filter((k) => !keys.includes(k)) : [...new Set([...cur, ...keys])]);
+  };
+  const anyReprint = chosen.some((x) => timesOf(x.key) > 0);
   // Ưu tiên: tên gõ tay > công ty chủ hàng của phiếu > tên công ty trong Cài đặt
   const co = company || owner || settings.companyName;
 
   const toolbar = (
     <>
         <Link className="btn" to="/kho/phieu">← Phiếu kho</Link>
-        <b>Nhãn nhập kho phiếu {m.id}: {chosen.length} nhãn (10,2 × 15 cm)</b>
+        <b>Nhãn nhập kho phiếu {m.id}: in {chosen.length}/{labels.length} nhãn (10,2 × 15 cm)</b>
         <label className="small">Công ty trên nhãn <input value={company} placeholder={owner || settings.companyName} onChange={(e) => setCompany(e.target.value)} /></label>
-        <button className="btn primary" disabled={!chosen.length} onClick={doPrint}>🖨️ In nhãn</button>
+        <button className="btn primary" disabled={!chosen.length} onClick={doPrint}>🖨️ {allChosen ? 'In nhãn' : `In lại ${chosen.length} nhãn đã chọn`}</button>
         {draft && <div className={printed ? 'ok-box' : 'hint'} style={{ width: '100%', margin: 0 }}>
           {printed ? <>✅ Đã in nhãn lúc {fmtTime(printed)}. Quay lại tab <b>Nhận hàng</b> để thủ kho bấm <b>Xác nhận đã nhận hàng</b>.</>
-            : pick && !m.lines.every((_, i) => pick.includes(i)) ? <>⚠ Đang bỏ chọn một số dòng: in đủ nhãn cho <b>mọi dòng</b> thì mới xác nhận nhận hàng được.</>
+            : !allChosen && !readyBefore ? <>⚠ Đang chọn một vài nhãn: lần đầu phải in <b>đủ cả bộ</b> nhãn thì mới xác nhận nhận hàng được.</>
             : <>🏷️ Nhãn in theo số liệu thủ kho đang nhập (phiếu <b>chưa xác nhận</b>, tồn kho chưa cập nhật). In và dán nhãn lên pallet trước, sau đó mới xác nhận nhận hàng.</>}
         </div>}
-        <div className="small" style={{ width: '100%' }}>
-          Số nhãn = Số lượng nhập ÷ SL 1 pallet chẵn (làm tròn lên). Chọn dòng cần in:{' '}
+        <div className="label-pick" style={{ width: '100%' }}>
+          <div className="small">
+            Số nhãn = Số lượng nhập ÷ SL 1 pallet chẵn (làm tròn lên).
+            {labels.some((x) => !x.full) && <> Pallet lẻ (không đủ pallet chẵn) ghi đúng số kg thực trên nhãn.</>}
+            {' '}Nhãn hỏng, rách: tick nhãn cần in lại (hoặc gõ số), bấm <b>In lại nhãn đã chọn</b>. Nhãn in lại giữ nguyên nội dung và số thứ tự, góc nhãn ghi <b>In lại lần …</b>.
+          </div>
+          <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '6px 0' }}>
+            <label className="small">Nhãn số <input value={quick} placeholder="VD: 3, 7, 12-14" style={{ width: 150 }}
+              onChange={(e) => setQuick(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') applyQuick(); }} /></label>
+            <button type="button" className="btn sm" onClick={applyQuick} disabled={!parseLabelNos(quick, labels.length).length}>Chọn các nhãn này</button>
+            <button type="button" className="btn sm" onClick={() => setSel(null)}>Chọn tất cả</button>
+            <button type="button" className="btn sm" onClick={() => setSel([])}>Bỏ chọn hết</button>
+            {anyReprint && <label className="small">Lý do in lại <input value={reason} placeholder="VD: nhãn rách, in lỗi" style={{ width: 180 }} onChange={(e) => setReason(e.target.value)} /></label>}
+          </div>
           {m.lines.map((l, i) => {
-            const on = !pick || pick.includes(i);
-            const n = labels.filter((x) => x.line === i).length;
+            const mine = labels.filter((x) => x.line === i);
+            if (!mine.length) return null;
+            const keys = mine.map((x) => x.key);
+            const onAll = keys.every(isOn);
             return (
-              <label key={i} style={{ marginRight: 12 }}>
-                <input type="checkbox" checked={on} onChange={() => {
-                  const cur = pick || m.lines.map((_, j) => j);
-                  setPick(on ? cur.filter((j) => j !== i) : [...cur, i]);
-                }} /> {i + 1}. {l.item} lot {l.lot || '-'} · {fmtNum(l.kg)} kg → {n} nhãn
-              </label>
+              <div key={i} className="label-pick-line">
+                <label className="label-pick-head"><input type="checkbox" checked={onAll} onChange={() => toggle(keys, onAll)} /> <b>Dòng {i + 1}.</b> {l.item} lot {l.lot || '-'} · {fmtNum(l.kg)} kg → {mine.length} nhãn</label>
+                <div className="label-chips">
+                  {mine.map((x) => {
+                    const t = timesOf(x.key);
+                    return (
+                      <label key={x.key} className={'label-chip' + (isOn(x.key) ? ' on' : '')} title={`Nhãn số ${x.seq}: Pallet ${x.no}/${x.of}${!x.full ? ' (lẻ)' : ''}${t ? ` · đã in ${t} lần` : ''}`}>
+                        <input type="checkbox" checked={isOn(x.key)} onChange={() => toggle([x.key], isOn(x.key))} />
+                        <b>#{x.seq}</b> <span>P{x.no}/{x.of}</span>{t > 1 ? <span className="label-chip-n">×{t}</span> : null}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
             );
           })}
-          {labels.some((x) => !x.full) && <span> · Pallet lẻ (không đủ pallet chẵn) ghi đúng số kg thực trên nhãn.</span>}
+          {logErr && <div className="error-box" style={{ margin: '6px 0 0' }}>{logErr}</div>}
+          {logs.length > 0 && <details style={{ marginTop: 6 }}>
+            <summary className="small">📜 Lịch sử in nhãn ({logs.length} lần)</summary>
+            <table className="tbl small" style={{ marginTop: 4 }}>
+              <thead><tr><th>Lúc</th><th>Người in</th><th>Loại</th><th>Nhãn số</th><th>Số nhãn</th><th>Lý do</th></tr></thead>
+              <tbody>{[...logs].reverse().map((r) => (
+                <tr key={r.id}><td>{fmtTime(r.at)}</td><td>{r.by}</td><td>{r.reprint ? 'In lại' : 'In lần đầu'}{r.sig && r.sig !== sig ? ' (số liệu cũ)' : ''}</td>
+                  <td>{r.full ? `Cả bộ (${r.nos})` : r.nos}</td><td style={{ textAlign: 'right' }}>{r.count}/{r.total}</td><td>{r.reason || ''}</td></tr>
+              ))}</tbody>
+            </table>
+          </details>}
         </div>
         {choice.select}
     </>
   );
   if (choice.tpl) {
-    const map = (d) => ({ ...d, labelCompany: co, labels: labelLines(m, d.items).filter((x) => !pick || pick.includes(x._line)) });
+    const map = (d) => ({ ...d, labelCompany: co, labels: labelLines(m, d.items)
+      .map((x) => ({ ...x, _key: `${x._line}-${x.palletNo - 1}` }))
+      .filter((x) => isOn(x._key)).map((x) => ({ ...x, reprintMark: markOf(x._key) })) });
     return <TemplatePage key={choice.tpl.id} tpl={choice.tpl} toolbar={toolbar} load={() => loadMovementData(m)} map={map} deps={[m.id]} />;
   }
 
@@ -116,6 +182,7 @@ export default function PrintLabels() {
         {chosen.map((x) => (
           <div key={x.key} className="ptag">
             <div className="tag-hole" />
+            {markOf(x.key) && <div className="tag-reprint">{markOf(x.key)}</div>}
             <div className="tag-header">NHÃN NHẬP KHO</div>
             <div className="tag-row">
               <div><span className="lbl">Ngày nhập</span><span className="val">{fmtDate(m.date)}</span></div>
@@ -137,7 +204,7 @@ export default function PrintLabels() {
               <div className="tag-loc-label">Vị trí nhập</div>
               <div className="tag-loc-value">{String(x.location || '—').toUpperCase()}</div>
             </div>
-            <div className="tag-foot">{x.mv} · Pallet {x.no}/{x.of}{!x.full ? ' (lẻ)' : ''} · In lúc {printedAt}</div>
+            <div className="tag-foot">{x.mv} · Nhãn {x.seq}/{labels.length} · Pallet {x.no}/{x.of}{!x.full ? ' (lẻ)' : ''} · In lúc {printedAt}{markOf(x.key) ? ` · ${markOf(x.key)}` : ''}</div>
           </div>
         ))}
       </div>
