@@ -1,3 +1,4 @@
+import DatePresets from '../../components/DatePresets';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
@@ -119,6 +120,7 @@ export default function ShipPlans() {
         </Select>
         <label className="small">Từ <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="small">đến <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <DatePresets from={from} to={to} onPick={(r) => { setFrom(r.from); setTo(r.to); }} />
         <input type="search" placeholder="Tìm số dự kiến, SO, khách, mã hàng, mã giao…" value={q} onChange={(e) => setQ(e.target.value)} />
         <button className="btn" style={{ marginLeft: 'auto' }} onClick={exportExcel}>⬇ Excel</button>
       </div>

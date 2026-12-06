@@ -1,3 +1,4 @@
+import DatePresets from '../../components/DatePresets';
 import { useEffect, useMemo, useState } from 'react';
 import { collection, doc, onSnapshot, query, setDoc, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../firebase';
@@ -127,6 +128,7 @@ export default function Statements({ trips, priv }) {
         {!open && <input type="search" placeholder="Tìm chuyến, số xe, tài xế, tuyến…" value={q} onChange={(e) => setQ(e.target.value)} />}
         <label>Từ <input type="date" value={f.from} onChange={(e) => set('from', e.target.value)} /></label>
         <label>Đến <input type="date" value={f.to} onChange={(e) => set('to', e.target.value)} /></label>
+        <DatePresets from={f.from} to={f.to} onPick={(r) => { set('from', r.from); set('to', r.to); }} />
         <button className="btn" onClick={print} disabled={!picked.length}>🖨 In bảng kê</button>
         <button className="btn" onClick={excel} disabled={!picked.length}>⬇ Excel</button>
         {!open && !isTpl && <button className="btn primary" onClick={save} disabled={!picked.length}>💾 Lưu bảng kê</button>}

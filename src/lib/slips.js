@@ -52,7 +52,7 @@ export function doSource(m, order, allocs = []) {
   if (m.tripId) return { key: 'trip', label: '🚚 Theo chuyến xe', ref: m.tripId };
   return { key: 'direct', label: '📤 Lập trực tiếp', ref: '' };
 }
-export const DO_SOURCES = [['plan', '📅 Dự kiến xuất'], ['alloc', '📋 Kế hoạch phân bổ'], ['trip', '🚚 Theo chuyến xe'], ['direct', '📤 Lập trực tiếp']];
+export const DO_SOURCES = [['order', '🆕 SO / STO chưa có DO'], ['plan', '📅 Dự kiến xuất'], ['alloc', '📋 Kế hoạch phân bổ'], ['trip', '🚚 Theo chuyến xe'], ['direct', '📤 Lập trực tiếp']];
 
 // Sửa phiếu rồi cập nhật dự kiến xuất (nếu phiếu lập từ dự kiến): trả số cũ, cộng số mới
 export async function saveSlipEdit(m, patch, reason, user) {

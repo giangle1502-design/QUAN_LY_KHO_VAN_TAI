@@ -137,15 +137,40 @@ export function HandlingEditor({ value = [], onChange, lines = [], warehouse = '
   );
 }
 
+// Ai được sửa bốc xếp của phiếu: thủ kho của kho đó, kế toán, quản trị (phiếu chưa hủy)
+export const canEditHandling = (m, { hasRole, inMyWarehouses }) => m.status !== 'cancelled' && ((hasRole('thu_kho') && inMyWarehouses(m.warehouse)) || hasRole('ke_toan'));
+
+// Nhập / sửa đơn giá cho nhiều dòng bốc xếp của 1 phiếu (bảng kê bốc xếp).
+// changes = { [chỉ số dòng]: { price, qty?, amount? } }; Thành tiền tự tính lại = Số lượng × Đơn giá trừ khi gõ tay.
+export async function saveHandlingChanges(m, changes, { email, name }) {
+  const at = new Date().toISOString();
+  const notes = [];
+  const handling = (m.handling || []).map((h, j) => {
+    const c = changes[j];
+    if (!c) return h;
+    const x = { ...h };
+    if (c.qty != null) { x.qty = r3(n(c.qty)); x.qtyManual = true; }
+    if (c.price != null) x.price = n(c.price);
+    if (c.amount != null && c.amount !== '') { x.amount = Math.round(n(c.amount)); x.amountManual = true; }
+    else if (!x.amountManual || c.recalc) { x.amount = Math.round(n(x.qty) * n(x.price)); delete x.amountManual; }
+    notes.push(`${x.unit} ${fmtNum(x.qty)} ${x.uom} × ${fmtInt(x.price)} = ${fmtInt(x.amount)} đ`);
+    return x;
+  });
+  if (!notes.length) return;
+  await updateDoc(doc(db, 'movements', m.id), { handling, updatedAt: at, updatedBy: email,
+    history: [...(m.history || []), { at, by: email, byName: name, action: `Nhập giá bốc xếp (bảng kê): ${notes.join('; ')}` }] });
+}
+
 // Bốc xếp ở chi tiết phiếu: xem, bổ sung / sửa sau khi lập (thủ kho của kho đó, kế toán, quản trị)
-export function HandlingView({ m }) {
+// autoEdit: mở sẵn chế độ sửa (dùng ở bảng kê bốc xếp), onDone: gọi sau khi lưu / thôi
+export function HandlingView({ m, autoEdit = false, onDone }) {
   const { hasRole, inMyWarehouses, email, name } = useApp();
   const saved = m.handling || [];
-  const [edit, setEdit] = useState(false);
-  const [rows, setRows] = useState([]);
+  const [edit, setEdit] = useState(autoEdit);
+  const [rows, setRows] = useState(() => (autoEdit ? (saved.length ? editRows(saved) : [newHandlingRow()]) : []));
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const can = m.status !== 'cancelled' && ((hasRole('thu_kho') && inMyWarehouses(m.warehouse)) || hasRole('ke_toan'));
+  const can = canEditHandling(m, { hasRole, inMyWarehouses });
   const start = () => { setRows(saved.length ? editRows(saved) : [newHandlingRow()]); setErr(''); setEdit(true); };
   const save = async () => {
     setErr(''); setBusy(true);
@@ -166,6 +191,7 @@ export function HandlingView({ m }) {
       await updateDoc(doc(db, 'movements', m.id), { handling, updatedAt: at, updatedBy: email,
         history: [...(m.history || []), { at, by: email, byName: name, action: handling.length ? `Cập nhật bốc xếp: ${handling.map((r) => `${r.unit} ${fmtNum(r.qty)} ${r.uom} × ${fmtInt(r.price)} = ${fmtInt(r.amount)} đ`).join('; ')}` : 'Bỏ bốc xếp' }] });
       setEdit(false);
+      onDone?.();
     } catch (e) { setErr(e.code === 'permission-denied' ? 'Bạn không có quyền sửa bốc xếp của phiếu này (thủ kho của kho, kế toán, quản trị). Nếu vừa cập nhật phần mềm: quản trị dán lại Firestore rules.' : e.message); }
     setBusy(false);
   };
@@ -185,7 +211,7 @@ export function HandlingView({ m }) {
         <>
           <HandlingEditor value={rows} onChange={setRows} lines={m.lines} warehouse={m.warehouse} />
           <ErrorBox error={err} />
-          <div className="form-actions"><button type="button" className="btn" onClick={() => setEdit(false)}>Thôi</button><button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? 'Đang lưu…' : 'Lưu bốc xếp'}</button></div>
+          <div className="form-actions"><button type="button" className="btn" onClick={() => { setEdit(false); onDone?.(); }}>Thôi</button><button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? 'Đang lưu…' : 'Lưu bốc xếp'}</button></div>
         </>
       )}
     </div>

@@ -1,3 +1,4 @@
+import DatePresets from '../../components/DatePresets';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useScope } from '../../components/ScopeFilter';
@@ -165,6 +166,7 @@ export default function StockLedger({ wh, co, q }) {
       <div className="toolbar no-print" style={{ flexWrap: 'wrap', gap: 8 }}>
         <label className="small">Từ ngày <input type="date" value={from} max={to || undefined} onChange={(e) => e.target.value && setFrom(e.target.value)} /></label>
         <label className="small">Đến ngày <input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></label>
+        <DatePresets from={from} to={to} onPick={(r) => { setFrom(r.from); setTo(r.to); }} />
         <div className="seg">
           {quick.map(([l, f, t]) => <button key={l} type="button" className={from === f && to === t ? 'on' : ''} onClick={() => { setFrom(f); setTo(t); }}>{l}</button>)}
         </div>

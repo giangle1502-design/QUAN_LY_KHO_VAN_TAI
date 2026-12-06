@@ -1,3 +1,4 @@
+import DatePresets, { thisMonth } from '../../components/DatePresets';
 import { HandlingView } from '../../components/Handling';
 import { printsLabels } from '../../lib/whGroups';
 import { needsPalletType } from '../../lib/pallets';
@@ -11,7 +12,7 @@ import { useCollection } from '../../lib/hooks';
 import { MOVE_TYPES, cancelMovement } from '../../lib/stock';
 import { revertMovementFromOrderPlans, revertMovementFromPlan } from '../../lib/shipPlans';
 import { MVT, MVT_GROUPS, moveCodes, signedTotal, stepOf, wasPosted } from '../../lib/moveCodes';
-import { fmtTime, vnDate } from '../../lib/trips';
+import { fmtTime } from '../../lib/trips';
 import { exportSheets } from '../../lib/excel';
 import { fmtDate, fmtNum } from '../../lib/utils';
 import { Empty, ErrorBox, Modal, RowOpen } from '../../components/ui';
@@ -21,7 +22,6 @@ import { ExtraView } from '../../components/ExtraFields';
 import { MV_FORM } from '../../catalogs';
 import Select from '../../components/Select';
 
-const addDays = (ymd, n) => { const d = new Date(ymd + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 // Số lượng có dấu (nhập +, xuất −); chuyển vị trí / đổi tình trạng không đổi tổng tồn → hiện ± số lượng
 const qtyCell = (m, k, cancel) => {
   const v = signedTotal(m, k, cancel);
@@ -41,7 +41,7 @@ export default function Movements() {
   const { inMyWarehouses } = useApp();
   const scope = useOpScope();
   const { wh } = scope;
-  const [range, setRange] = useState({ from: addDays(vnDate(), -30), to: vnDate() });
+  const [range, setRange] = useState(thisMonth);
   const [type, setType] = useState('');
   const [fStep, setFStep] = useState('');
   const [sp] = useSearchParams();
@@ -92,6 +92,7 @@ export default function Movements() {
         <input type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />
         <span>→</span>
         <input type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} />
+        <DatePresets from={range.from} to={range.to} onPick={setRange} />
         <ScopeFilters scope={scope} />
         <Select value={type} onChange={(e) => setType(e.target.value)}>
           <option value="">Tất cả loại phiếu</option>

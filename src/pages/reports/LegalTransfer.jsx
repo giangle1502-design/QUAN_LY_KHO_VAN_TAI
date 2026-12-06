@@ -1,3 +1,4 @@
+import DatePresets from '../../components/DatePresets';
 import { useMemo, useState } from 'react';
 import { useScope } from '../../components/ScopeFilter';
 import { Link } from 'react-router-dom';
@@ -108,6 +109,7 @@ export default function LegalTransfer({ wh, co, q }) {
       <div className="filters no-print" style={{ alignItems: 'center' }}>
         <label className="small">Từ ngày <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="small">Đến ngày <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <DatePresets from={from} to={to} onPick={(r) => { setFrom(r.from); setTo(r.to); }} />
         <Select value={state} onChange={(e) => setState(e.target.value)}>
           <option value="">Tất cả</option><option value="open">Kế toán chưa chuyển</option><option value="done">Kế toán đã chuyển</option>
         </Select>
