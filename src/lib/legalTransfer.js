@@ -19,7 +19,8 @@ const n = (v) => Number(v) || 0;
 export const groupCodes = (companies) => new Set(companies.filter((c) => c.kind !== 'Công ty khách').map((c) => c.code));
 
 // Các dòng phiếu xuất lấy tồn của công ty khác công ty xuất
-export const crossLines = (m) => (m.type === 'out' && m.company
+// Phiếu chọn "Không chuyển pháp nhân" (noTransfer): mỗi pháp nhân tự xuất hóa đơn, không phải chuyển pháp nhân
+export const crossLines = (m) => (m.type === 'out' && m.company && !m.noTransfer
   ? (m.lines || []).filter((l) => l.company && l.company !== m.company) : []);
 
 // Tóm tắt: { PLA: kg, DAM: kg }

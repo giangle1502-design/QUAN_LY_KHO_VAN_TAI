@@ -836,7 +836,15 @@ function Form({ type }) {
   const parties = (type === 'in' && !['SO', 'DRT'].includes(source)) || isRTV ? suppliers : soldto;
   // Pháp nhân xuất hóa đơn theo hợp đồng của khách (VAP / PLA / VAP/PLA): nhắc trên phiếu xuất, lệch thì cảnh báo (không chặn)
   const invEntity = type === 'out' && !isSTO && !isRTV ? soldto.find((x) => x.code === head.partyCode)?.invoiceEntity || '' : '';
-  const invOk = !invEntity || !head.company || invEntity.split('/').includes(head.company);
+  // Mã công ty có thể dài hơn tên pháp nhân trên hợp đồng (VAPC ~ VAP, PLAC ~ PLA)
+  const invOk = !invEntity || !head.company || invEntity.split('/').some((e) => e && head.company.toUpperCase().startsWith(e.toUpperCase()));
+  // Phiếu có dòng tồn của pháp nhân khác công ty xuất: người lập chọn có chuyển pháp nhân hay không.
+  // Không chuyển = khách ký hợp đồng với cả 2 pháp nhân, mỗi pháp nhân tự xuất hóa đơn phần hàng của mình (vẫn 1 phiếu xuất / 1 phiếu soạn)
+  const [xferPick, setXferPick] = useState(''); // '' = theo mặc định, 'yes' | 'no'
+  const crossCos = [...new Set(crossPicked.map((r) => r.company))];
+  const invHas = (co) => !!invEntity && invEntity.split('/').some((e) => e && String(co || '').toUpperCase().startsWith(e.toUpperCase()));
+  const xferDefault = crossCos.length && crossCos.every(invHas) && invHas(head.company) ? 'no' : 'yes';
+  const xfer = xferPick || xferDefault;
   const invText = { VAP: 'Hóa đơn chỉ xuất pháp nhân VAP', PLA: 'Hóa đơn chỉ xuất pháp nhân PLA', 'VAP/PLA': 'Hóa đơn xuất cả hai pháp nhân VAP/PLA' }[invEntity] || invEntity;
   // Lập phiếu xuất từ Dự kiến xuất kho của Sale: ?plan=DK…&ship=mã giao → chọn sẵn đơn, số lượng từng dòng, mã giao
   // ?plans=DK1,DK2: 1 xe đi nhiều dự kiến (nhiều SO cùng khách, cùng công ty xuất): đơn đầu là đơn chính, các đơn sau gộp thêm
@@ -1003,7 +1011,10 @@ function Form({ type }) {
     // Chuyển pháp nhân: dòng lấy tồn của công ty khác công ty xuất. Phiếu giao vẫn mang tên công ty xuất;
     // hệ thống báo cho kế toán (chuông 🔔) để làm chuyển đổi trên phần mềm kế toán
     if (!invOk && !window.confirm(`Khách ${head.partyCode}: ${invText}, nhưng công ty xuất của phiếu là ${head.company}.\nVẫn lập phiếu xuất với công ty ${head.company}?`)) return;
-    const cross = type === 'out' && head.company ? out.filter((l) => l.company && l.company !== head.company) : [];
+    const crossAll = type === 'out' && head.company ? out.filter((l) => l.company && l.company !== head.company) : [];
+    const noXfer = crossAll.length > 0 && xfer === 'no';
+    const cross = noXfer ? [] : crossAll;
+    if (noXfer && !window.confirm(`Phiếu có hàng của ${[...new Set(crossAll.map((l) => l.company))].join(', ')} và chọn KHÔNG CHUYỂN PHÁP NHÂN: mỗi pháp nhân tự xuất hóa đơn phần hàng của mình, không báo kế toán chuyển pháp nhân.\nVẫn lập 1 phiếu xuất, 1 phiếu soạn. Tiếp tục?`)) return;
     if (cross.length) {
       const by = {};
       cross.forEach((l) => { by[l.company] = (by[l.company] || 0) + Math.abs(num(l.kg)); });
@@ -1032,6 +1043,7 @@ function Form({ type }) {
         ...(type === 'in' ? { source } : {}),
         partyCode: head.partyCode.trim(), partyName: head.partyName.trim(), shipCode: head.shipCode,
         reason: head.reason, note: head.note.trim(), ...ex.values(),
+        ...(noXfer ? { noTransfer: true } : {}),
         ...(type === 'out' ? Object.fromEntries(Object.keys(EMPTY_TRANSPORT).map((k) => [k, String(head[k] || '').trim()])) : {}),
         ...(type === 'out' ? cleanPallets(pal, head, 'out', { managed: palletManaged(wh) }) : {}),
         ...(type === 'in' ? cleanPallets(pal, head, 'in', { managed: palletManaged(wh) }) : {}),
@@ -1071,7 +1083,7 @@ function Form({ type }) {
         // Tin nhắn hệ thống: lập phiếu xuất / nhập (theo cấu hình, không chờ)
         notifySlip({ id: mvId, type, orderId: oid, partyName: head.partyName.trim(), sales: pc.order?.sales || '', company: head.company || '', date: head.date, warehouse: whOfPiece(pc).code, lines: mvLines }, { email, name });
         // Chuyển pháp nhân: dòng lấy tồn công ty khác công ty xuất → báo kế toán
-        const crossHere = type === 'out' && head.company ? mvLines.filter((l) => l.company && l.company !== head.company) : [];
+        const crossHere = type === 'out' && head.company && !noXfer ? mvLines.filter((l) => l.company && l.company !== head.company) : [];
         if (crossHere.length) {
           try { await notifyLegalTransfer({ id: mvId, type, company: head.company, date: head.date, warehouse: whOfPiece(pc).code, orderId: oid, partyCode: head.partyCode.trim(), partyName: head.partyName.trim(), lines: mvLines }, { email, name }, { shortWarned: coShort.length > 0 }); }
           catch (e4) { setErr(`Đã lập phiếu ${mvId} nhưng chưa gửi được thông báo chuyển pháp nhân cho kế toán: ${e4.message}. Báo kế toán xem Báo cáo → Chuyển pháp nhân.`); }
@@ -1111,6 +1123,7 @@ function Form({ type }) {
       setOpenBox('');
       setHandling([]);
       setShortMode('so');
+      setXferPick('');
       setDoneCross(cross.length ? [...new Set(cross.map((l) => l.company))].join(', ') : '');
       setShipPlan(null); setExtra([]); setGroupPlans([]);
       setDoneGroup(groupId ? { id: groupId, ids, orders: [...new Set(pieces.map((x) => x.order?.id || '').filter(Boolean))], whs: [...new Set(pieces.map((x) => whOfPiece(x).code))] } : null);
@@ -1422,7 +1435,8 @@ function Form({ type }) {
                     <tr key={i}>
                       <td className="muted">{k + 1}</td>
                       {multiWh && <td className="mono">{r.warehouse}</td>}
-                      {coCol && <td>{r.company || '-'}{head.company && r.company && r.company !== head.company ? <span className="pill htc" title={`Khác pháp nhân xuất hóa đơn: khi lưu tự tạo chuyển pháp nhân ${r.company} → ${head.company} và báo kế toán`}>🏛️ chuyển → {head.company}</span> : ''}</td>}
+                      {coCol && <td>{r.company || '-'}{head.company && r.company && r.company !== head.company ? (xfer === 'no' ? <span className="pill" title={`Không chuyển pháp nhân: ${r.company} tự xuất hóa đơn phần này`}>🧾 {r.company} tự xuất HĐ</span>
+                        : <span className="pill htc" title={`Khác pháp nhân xuất hóa đơn: khi lưu tự tạo chuyển pháp nhân ${r.company} → ${head.company} và báo kế toán`}>🏛️ chuyển → {head.company}</span>) : ''}</td>}
                       <td className="mono">{r.lot || '-'}{lotRequired(itemMap.get(r.item)) && <b style={{ color: 'var(--red)' }} title={LOT_REQ_HINT}> 🔖</b>}</td>
                       <td className="mono">{r.location}</td>
                       <td>{r.goodsStatus}{r.pledgee ? ` (${r.pledgee})` : ''}{releasable(r) ? <span className="pill htc"> ⏳ chờ giải chấp</span> : ''}{blocked(r) ? ' 🔒' : ''}</td>
@@ -1651,8 +1665,15 @@ function Form({ type }) {
           {crossCo && <span className="small">Đang lấy thêm tồn của công ty cùng chủ. Khi lưu phiếu, hệ thống gửi thông báo cho kế toán để chuyển pháp nhân trên phần mềm kế toán.</span>}
         </div>
       )}
-      {crossPicked.length > 0 && (!coShort.length || anyGrp) && (
-        <div className="warn-box" style={{ marginBottom: 10 }}>🏛️ {crossPicked.length} dòng lấy tồn của công ty {[...new Set(crossPicked.map((r) => r.company))].join(', ')} cho phiếu xuất của {head.company}: chuyển pháp nhân, khi lưu sẽ báo kế toán.</div>
+      {crossPicked.length > 0 && (
+        <div className="warn-box" style={{ marginBottom: 10 }}>
+          🏛️ {crossPicked.length} dòng là tồn của <b>{crossCos.join(', ')}</b>, phiếu xuất của <b>{head.company}</b>. Có chuyển pháp nhân không?
+          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 6 }}>
+            <label><input type="radio" checked={xfer === 'yes'} onChange={() => setXferPick('yes')} /> <b>Chuyển pháp nhân</b> {crossCos.join(', ')} → {head.company} (khi lưu báo kế toán 🔔)</label>
+            <label><input type="radio" checked={xfer === 'no'} onChange={() => setXferPick('no')} /> <b>Không chuyển</b>: mỗi pháp nhân tự xuất hóa đơn phần hàng của mình</label>
+          </div>
+          <div className="small" style={{ marginTop: 4 }}>Cả hai cách đều lập 1 phiếu xuất, 1 phiếu soạn cho khách.{xferDefault === 'no' && !xferPick ? ` Mặc định Không chuyển vì khách ${head.partyCode} có hợp đồng với cả hai pháp nhân (${invEntity}).` : ''}</div>
+        </div>
       )}
       {type === 'out' ? outTable : <div className="card" style={{ marginBottom: 12 }}>
         <div className="section-head">Hàng hóa ({lines.length})</div>
