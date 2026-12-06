@@ -35,9 +35,16 @@ const CFG = {
   STO: { head: 'stoHead', line: 'stoLine', party: null, title: 'lệnh chuyển kho (STO)', done: 'Đã xuất', received: 'Đã nhận',
     hint: 'Mỗi dòng có kho xuất, kho nhập, ngày chuyển, TTHH riêng: chuyển cùng 1 mã hàng đi nhiều kho thì thêm nhiều dòng (⧉ để nhân bản).' },
 };
-const TR_KEYS = ['carrier', 'carrierName', 'plate', 'driverName', 'idCard', 'driverPhone'];
+const TR_KEYS = ['contNo', 'carrier', 'carrierName', 'plate', 'driverName', 'idCard', 'driverPhone'];
 const EMPTY_TR = Object.fromEntries(TR_KEYS.map((k) => [k, '']));
-const TR_LABEL = { carrier: 'Đơn vị vận tải', carrierName: 'Tên đơn vị vận tải', plate: 'Số xe', driverName: 'Tài xế', idCard: 'CCCD tài xế', driverPhone: 'ĐT tài xế' };
+const TR_LABEL = { contNo: 'Số cont', carrier: 'Đơn vị vận tải', carrierName: 'Tên đơn vị vận tải', plate: 'Số xe', driverName: 'Tài xế', idCard: 'CCCD tài xế', driverPhone: 'ĐT tài xế' };
+// Đơn lập từ ảnh Ecount: số xe / cont đọc được → Số cont (dạng 4 chữ + 7 số) hoặc Số xe
+const ecountTr = (ec, type) => {
+  const v = String(ec.plate || '').trim();
+  const isCont = /^[A-Z]{4}\d{6,7}$/.test(v.replace(/[\s.-]/g, ''));
+  return { ...(v ? (isCont ? { contNo: type === 'PO' ? v : '' } : { plate: v }) : {}), ...(ec.carrier ? { carrier: ec.carrier, carrierName: ec.carrierName || '' } : {}),
+    ...(ec.driverName ? { driverName: ec.driverName } : {}), ...(ec.idCard ? { idCard: ec.idCard } : {}) };
+};
 const BUILTIN_HEAD = ['date', 'company', 'partyCode', 'sales', 'tolerancePct', 'note'];
 const BUILTIN_LINE = ['dueDate', 'warehouse', 'fromWarehouse', 'toWarehouse', 'item', 'itemName', 'qtyKg', 'qtyT', 'shipCode', 'goodsStatus', 'note'];
 const n = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? 0 : Number(v));
@@ -129,9 +136,9 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
     : draft?.lines?.length ? draft.lines.map((l) => ({ ...blankLine(), ...Object.fromEntries(Object.entries(l).filter(([, v]) => v !== '' && v != null)) }))
       : [blankLine()]));
   // Vận tải trên SO / STO (không bắt buộc): đơn vị vận tải, số xe, tài xế, CCCD → phiếu xuất lập theo đơn tự điền sẵn
-  const carriers = useCollection(type === 'PO' ? '' : 'carriers').rows;
+  const carriers = useCollection('carriers').rows;
   const [tr, setTr] = useState(() => ({ ...EMPTY_TR, ...(order?.transport || {}),
-    ...(!order && draft?.head?.ecount && type !== 'PO' ? Object.fromEntries(TR_KEYS.map((k) => [k, draft.head.ecount[k] || ''])) : {}) }));
+    ...(!order && draft?.head?.ecount ? ecountTr(draft.head.ecount, type) : {}) }));
   const patchTr = (p) => setTr((x) => ({ ...x, ...p }));
   const [hiddenCols, setHiddenCols] = usePref(`${type}LineHiddenCols`, []);
   const [err, setErr] = useState('');
@@ -306,7 +313,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
       tolerancePct: h.tolerancePct === '' ? 0 : Number(h.tolerancePct), ...(sto ? {} : autoSale ? { sales: autoSale } : salesOnly ? {} : { sales: String(h.sales || '').trim().toLowerCase() }) },
     out, headFields, lineFields) : [];
     const transport = Object.fromEntries(TR_KEYS.map((k) => [k, String(tr[k] || '').trim()]));
-    if (order && type !== 'PO') for (const k of TR_KEYS) if (!same(order.transport?.[k], transport[k])) changes.push(`${TR_LABEL[k]}: ${show(order.transport?.[k])} → ${show(transport[k])}`);
+    if (order) for (const k of TR_KEYS) if (!same(order.transport?.[k], transport[k])) changes.push(`${TR_LABEL[k]}: ${show(order.transport?.[k])} → ${show(transport[k])}`);
     if (finished && !changes.length) return setErr('Chưa có thay đổi nào.');
     // Trường riêng tư (chỉ người được chỉ định xem) lưu riêng ở orderSecrets
     const sp = splitSecrets(headFields, lineFields, headCustom, out);
@@ -317,7 +324,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
       ...(sto ? { partyCode: sum.toWarehouses.join(', '), partyName: `Chuyển đến kho ${sum.toWarehouses.map(whName).join(', ')}` }
         : { partyCode: h.partyCode.trim(), partyName: String(h.partyName || recOf.partyCode(h.partyCode.trim())?.name || '').trim() }),
       refNo: order ? order.refNo || '' : String(h.refNo || '').trim(), ...(h.ecount ? { ecount: h.ecount } : {}), tolerancePct: h.tolerancePct === '' ? 0 : Number(h.tolerancePct), note: String(h.note || '').trim(),
-      lines: sp.lines, ...sum, ...(type !== 'PO' ? { transport } : {}),
+      lines: sp.lines, ...sum, transport,
     };
     setBusy(true);
     try {
@@ -463,10 +470,11 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
           </div>
         </div>
 
-        {type !== 'PO' && (
+        {(
           <div className="so-section">
-            <div className="section-head"><span className="grow">🚚 Vận tải <span className="small" style={{ fontWeight: 400 }}>· không bắt buộc: biết thì điền luôn, chưa biết để trống, sửa sau (phiếu xuất lập theo đơn tự lấy sẵn)</span></span></div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 1fr) 3fr', gap: 8, alignItems: 'start' }}>
+            <div className="section-head"><span className="grow">🚚 Vận tải <span className="small" style={{ fontWeight: 400 }}>· không bắt buộc: biết thì điền luôn, chưa biết để trống, sửa sau ({type === 'PO' ? 'phiếu nhập' : 'phiếu xuất'} lập theo đơn tự lấy sẵn{type === 'PO' ? ', in lên phiếu nhập để ký nhận' : ''})</span></span></div>
+            <div style={{ display: 'grid', gridTemplateColumns: type === 'PO' ? 'minmax(150px, 0.7fr) minmax(220px, 1fr) 3fr' : 'minmax(220px, 1fr) 3fr', gap: 8, alignItems: 'start' }}>
+              {type === 'PO' && <label className="field"><span>Số cont</span><input value={tr.contNo || ''} placeholder="VD: TGCU2383607" onChange={(e) => patchTr({ contNo: e.target.value.toUpperCase() })} /></label>}
               <label className="field"><span>Đơn vị vận tải</span>
                 <WithAdd cat="carriers" onAdded={(id, r) => patchTr({ carrier: id, carrierName: r?.name || '' })}>
                   <Select value={tr.carrier} onChange={(e) => patchTr({ carrier: e.target.value, carrierName: carriers.find((c) => c.code === e.target.value)?.name || '' })}>

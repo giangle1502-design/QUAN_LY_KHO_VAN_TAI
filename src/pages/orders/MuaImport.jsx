@@ -93,7 +93,7 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
         };
       });
       setRows(list);
-      setInfo({ total: r.total, dest: r.dest, wh });
+      setInfo({ total: r.total, dest: r.dest, wh, near: r.near || [], sampleDests: r.sampleDests || [] });
     } catch (e) { setErr(e.message || String(e)); setRows(null); }
     setBusy(false);
   };
@@ -208,6 +208,8 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
       {rows && (
         <>
           <p className="small">Đọc {info.total} dòng COST CONT, có <b>{rows.length}</b> cont giao {info.dest}.{!rows.length && ' Không có dòng nào để lập PO.'} Tích ô ở cột <b>Chọn</b> (đầu mỗi dòng) để chọn cont, rồi bấm <b>✔ Lập PO</b>.</p>
+          {info.near?.length > 0 && <div className="warn-box">Có điểm giao gần giống nhưng không khớp: {info.near.map(([v, c]) => <b key={v}>"{v}" ({c} dòng) </b>)}. Sửa lại ô ĐIỂM GIAO trong file cho đúng "{MUA_DESTS[0]}" rồi nhập lại.</div>}
+          {!rows.length && !info.near?.length && info.sampleDests?.length > 0 && <div className="warn-box">File không có dòng nào ĐIỂM GIAO = {info.dest}. Các điểm giao nhiều nhất trong file: {info.sampleDests.map(([v, c]) => `"${v}" (${c})`).join(', ')}. Kiểm tra lại có đúng file / đúng sheet COST CONT không.</div>}
           {contMulti.size > 0 && <div className="warn-box">⚠ Có cont nhiều mã hàng: {[...contMulti].map(([c, its]) => `${c} (${its.join(', ')})`).join('; ')}. Kiểm tra lại file trước khi lập PO.</div>}
           {mergeProblem.length > 0 && <div className="warn-box">Không gộp được vào 1 PO: các dòng đã tích khác {mergeProblem.join(', ')}.</div>}
           {rows.length > 0 && actions}

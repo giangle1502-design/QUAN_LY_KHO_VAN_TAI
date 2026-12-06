@@ -130,6 +130,7 @@ export default function Movements() {
     { key: 'wh', label: 'Kho', render: (m) => m.warehouse, rev: (m) => m.warehouse },
     { key: 'company', label: 'Công ty', render: (m) => m.company || [...new Set((m.lines || []).map((l) => l.company).filter(Boolean))].join(', '), rev: (m) => <span className="small">{m.cancelReason}</span> },
     { key: 'plate', label: 'Số xe / chuyến', cls: 'mono', render: (m) => (m.plate ? <span className="plate">{m.plate}</span> : m.tripId) },
+    { key: 'contNo', label: 'Số cont', hideDefault: true, cls: 'mono', render: (m) => m.contNo || '' },
     { key: 'carrier', label: 'Đơn vị vận tải', render: (m) => m.carrierName || m.carrier || '' },
     { key: 'driver', label: 'Tài xế', render: (m) => m.driverName || '' },
     { key: 'idCard', label: 'CCCD tài xế', hideDefault: true, cls: 'mono', render: (m) => m.idCard || '' },
@@ -335,7 +336,7 @@ export function MovementDetail({ m, onClose }) {
         {canEdit && <> <button type="button" className="btn sm" onClick={() => setEditing(true)} title="Sửa mã hàng, lot, vị trí, số lượng, ngày, ghi chú; tồn kho và đơn SO / PO / STO cập nhật theo">✏️ Sửa phiếu</button></>}</p>
       {editing && <EditSlip m={m} onClose={() => setEditing(false)} />}
       {m.status === 'cancelled' && <div className="error-box">Đã hủy: {m.cancelReason}</div>}
-      {m.type === 'out' && <TransportBox m={m} />}
+      {['in', 'out'].includes(m.type) && <TransportBox m={m} />}
       {['in', 'out'].includes(m.type) && <HandlingView m={m} />}
       <div className="table-wrap" style={{ marginBottom: 12 }}>
         <table>
@@ -366,17 +367,20 @@ export function MovementDetail({ m, onClose }) {
 
 // Thông tin vận tải của phiếu xuất: không bắt buộc khi lập phiếu, thủ kho / quản trị bổ sung sau
 const TRANSPORT = ['plate', 'carrier', 'carrierName', 'idCard', 'driverName', 'driverPhone'];
+const IN_TRANSPORT = [...TRANSPORT, 'contNo'];
 function TransportBox({ m }) {
-  const { hasRole, inMyWarehouses, email, name } = useApp();
+  const { hasRole, inMyWarehouses, email, name, isAdmin } = useApp();
   const vehicles = useCollection('vehicles').rows;
   const carriers = useCollection('carriers').rows;
   const drivers = useCollection('drivers').rows;
   const [edit, setEdit] = useState(false);
-  const [h, setH] = useState(() => Object.fromEntries(TRANSPORT.map((k) => [k, m[k] || ''])));
+  const KEYS = m.type === 'in' ? IN_TRANSPORT : TRANSPORT;
+  const [h, setH] = useState(() => Object.fromEntries(KEYS.map((k) => [k, m[k] || ''])));
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const can = hasRole('thu_kho') && inMyWarehouses(m.warehouse) && m.status !== 'cancelled';
-  const missing = !m.plate && !m.driverName && !m.carrierName && !m.carrier;
+  // Phiếu nhập: quản trị sửa (quy tắc Firestore cho thủ kho chỉ mở với phiếu xuất)
+  const can = (m.type === 'in' ? isAdmin : hasRole('thu_kho') && inMyWarehouses(m.warehouse)) && m.status !== 'cancelled';
+  const missing = !m.plate && !m.driverName && !m.carrierName && !m.carrier && !m.contNo;
   const set = (k, v) => setH((x) => ({ ...x, [k]: v }));
   const pickPlate = (v) => {
     const veh = vehicles.find((x) => x.plate === v.trim().toUpperCase());
@@ -398,7 +402,7 @@ function TransportBox({ m }) {
         if (!list.some((x) => x.id === m.id)) list.push(m);
       }
       for (const x of list) {
-        await updateDoc(doc(db, 'movements', x.id), { ...Object.fromEntries(TRANSPORT.map((k) => [k, String(h[k] || '').trim()])), updatedAt: at, updatedBy: email,
+        await updateDoc(doc(db, 'movements', x.id), { ...Object.fromEntries(KEYS.map((k) => [k, String(h[k] || '').trim()])), updatedAt: at, updatedBy: email,
           history: [...(x.history || []), { at, by: email, byName: name, action: `Cập nhật thông tin vận tải${list.length > 1 ? ` (phiếu gộp ${m.groupId})` : ''}` }] });
       }
       setEdit(false);
@@ -411,10 +415,11 @@ function TransportBox({ m }) {
         {can && !edit && <button type="button" className="btn sm" onClick={() => setEdit(true)}>{missing ? '+ Bổ sung' : '✏️ Sửa'} thông tin vận tải</button>}</div>
       {!edit ? (
         <p style={{ margin: 0 }}>{missing ? <span className="small">Chưa có thông tin vận tải.</span>
-          : <>Số xe <b>{m.plate || '–'}</b> · Đơn vị vận tải {m.carrierName || m.carrier || '–'} · Tài xế {m.driverName || '–'}{m.idCard ? ` · CCCD ${m.idCard}` : ''}{m.driverPhone ? ` · ĐT ${m.driverPhone}` : ''}</>}</p>
+          : <>{m.contNo ? <>Cont <b>{m.contNo}</b> · </> : null}Số xe <b>{m.plate || '–'}</b> · Đơn vị vận tải {m.carrierName || m.carrier || '–'} · Tài xế {m.driverName || '–'}{m.idCard ? ` · CCCD ${m.idCard}` : ''}{m.driverPhone ? ` · ĐT ${m.driverPhone}` : ''}</>}</p>
       ) : (
         <>
           <div className="form-grid">
+            {m.type === 'in' && <label className="field"><span>Số cont</span><input value={h.contNo} onChange={(e) => set('contNo', e.target.value.toUpperCase())} /></label>}
             <label className="field"><span>Số xe</span><WithAdd cat="vehicles" preset={{ plate: h.plate, carrier: h.carrier }} onAdded={(id, r) => pickPlate(r?.plate || id)}><input list="dl-tb-plate" value={h.plate} onChange={(e) => pickPlate(e.target.value)} placeholder="VD: 51C-12345" /></WithAdd></label>
             <label className="field"><span>Đơn vị vận tải</span><WithAdd cat="carriers" onAdded={(id, r) => { pickCarrier(id); if (r?.name) set('carrierName', r.name); }}><input list="dl-tb-carrier" value={h.carrier} placeholder="Mã" onChange={(e) => pickCarrier(e.target.value)} /></WithAdd>
               <input value={h.carrierName} placeholder="Tên đơn vị" style={{ marginTop: 4 }} onChange={(e) => set('carrierName', e.target.value)} /></label>

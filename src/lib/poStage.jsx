@@ -2,11 +2,13 @@
 //  - Chưa thực hiện (đỏ): PO đã lập, hàng chưa về cảng / kho mua nội địa (chưa nhận kg nào)
 //  - Chưa phân bổ (vàng): hàng đã về (đã nhận) nhưng chưa phân bổ cont / kg nào ở Kế hoạch phân bổ
 //  - Phân bổ 1 phần (xanh dương): đã phân bổ một phần
+//  - Chỉ áp dụng cho PO về kho cảng; PO về kho khác hiện Hoàn thành
 //  - Hoàn thành (xanh lá): đã phân bổ hết (hết số đặt, hoặc hết số đã nhận khi PO đã nhận xong), hoặc PO đã đóng
 //  - Đã hủy
 // Trạng thái lưu trên đơn (open / partial / done / closed / cancelled) giữ nguyên cho phiếu nhập; đây là trạng thái hiển thị.
 import { useMemo } from 'react';
 import { useCollection } from './hooks';
+import { isPortWh } from './whGroups';
 
 const n = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? 0 : Number(v));
 const EPS = 0.001;
@@ -20,10 +22,18 @@ export const PO_STAGE = {
 };
 export const PO_STAGE_KEYS = Object.keys(PO_STAGE);
 
+// PO có cần phân bổ không: có dòng về kho cảng, hoặc chưa chỉ định kho nào
+export function poNeedsAlloc(o) {
+  const whs = [...new Set((o.lines || []).map((l) => l.warehouse || o.warehouse).filter(Boolean))];
+  return !whs.length || whs.some(isPortWh);
+}
+
 export function poStage(o, allocKg = 0) {
   if (o.status === 'cancelled') return 'cancelled';
   if (o.status === 'closed') return 'full';
   const lines = o.lines || [];
+  // Chỉ PO về kho cảng mới cần phân bổ; PO về kho khác (kho Đức Hòa, kho khách…): hàng đã về = Hoàn thành (LE 06/12/2026)
+  if (!poNeedsAlloc(o)) return lines.some((l) => n(l.doneKg) > EPS) ? 'full' : 'todo';
   const qty = lines.reduce((s, l) => s + n(l.qtyKg), 0);
   const done = lines.reduce((s, l) => s + n(l.doneKg), 0);
   const a = n(allocKg);

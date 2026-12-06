@@ -14,7 +14,7 @@ import { STATUS_META, fmtTime, vnDate } from '../../lib/trips';
 import { exportSheets, exportTemplate, readFirstSheet, toNumber, toYmd } from '../../lib/excel';
 import { fmtDate, fmtNum, norm } from '../../lib/utils';
 import { packOf } from '../../lib/fields';
-import { PO_STAGE, PoStageBadge, poStage, usePoAllocKg } from '../../lib/poStage';
+import { PO_STAGE, PoStageBadge, poNeedsAlloc, poStage, usePoAllocKg } from '../../lib/poStage';
 import { Empty, ErrorBox, Modal, RowOpen } from '../../components/ui';
 import Balance from './Balance';
 import SlipList from './Slips';
@@ -165,7 +165,7 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
   const allocKg = usePoAllocKg(type === 'PO');
   const rows = useMemo(() => rawRows.map((o) => {
     const v = viewOrder(o, secMap, headSeen, lineSeen);
-    return type === 'PO' ? { ...v, poStage: poStage(o, allocKg.get(o.id)) } : v;
+    return type === 'PO' ? { ...v, poStage: poStage(o, allocKg.get(o.id)), poNoAlloc: !poNeedsAlloc(o) } : v;
   }), [rawRows, secMap, headSeen, lineSeen, type, allocKg]);
   // Quản trị: giữ "sale phụ trách" trên giá trị riêng tư khớp với đơn (đổi sale / gán sale cho đơn cũ)
   useEffect(() => {
@@ -249,7 +249,7 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
     const base = mine
       .filter((o) => scope.inCo(o.company))
       .filter((o) => !scope.whs.length || (o.lines || []).some((l) => [lineWh(o, l, 'out'), lineWh(o, l, 'in')].some((w) => w && scope.inWh(w))))
-      .filter((o) => (status === 'opening' ? (o.poStage ? !['full', 'cancelled'].includes(o.poStage) : OPEN_STATUSES.includes(o.status)) : !status || (status.startsWith('st:') ? o.poStage === status.slice(3) : o.status === status)))
+      .filter((o) => (status === 'opening' ? (o.poStage && !o.poNoAlloc ? !['full', 'cancelled'].includes(o.poStage) : OPEN_STATUSES.includes(o.status)) : !status || (status.startsWith('st:') ? o.poStage === status.slice(3) : o.status === status)))
       .filter((o) => !f || norm([o.id, o.refNo, o.partyCode, o.partyName, o.fromWarehouse, o.toWarehouse, o.shipCode, ...(o.lines || []).flatMap((l) => [l.item, l.itemName, l.warehouse, l.fromWarehouse, l.toWarehouse, l.shipCode])].join(' ')).includes(f))
       .sort((a, b) => String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999')) || String(b.createdAt).localeCompare(String(a.createdAt)));
     if (!advN) return base;
@@ -509,7 +509,7 @@ function OrderDetail({ o, onClose, onEdit }) {
           {' '}(điền sẵn vào phiếu {o.type === 'SO' ? 'xuất' : 'nhập'} kho)</p>
       )}
       {o.direct && <p className="small">Đơn mua lập tự động khi <b>nhập kho trực tiếp</b> (hàng về không có PO trước).</p>}
-      {o.transport && Object.values(o.transport).some(Boolean) && <p className="small">🚚 Vận tải: {[o.transport.carrierName || o.transport.carrier, o.transport.plate && `xe ${o.transport.plate}`, o.transport.driverName && `tài xế ${o.transport.driverName}`, o.transport.idCard && `CCCD ${o.transport.idCard}`, o.transport.driverPhone && `ĐT ${o.transport.driverPhone}`].filter(Boolean).join(' · ')}</p>}
+      {o.transport && Object.values(o.transport).some(Boolean) && <p className="small">🚚 Vận tải: {[o.transport.contNo && `cont ${o.transport.contNo}`, o.transport.carrierName || o.transport.carrier, o.transport.plate && `xe ${o.transport.plate}`, o.transport.driverName && `tài xế ${o.transport.driverName}`, o.transport.idCard && `CCCD ${o.transport.idCard}`, o.transport.driverPhone && `ĐT ${o.transport.driverPhone}`].filter(Boolean).join(' · ')}</p>}
       {o.note && <p className="small">Ghi chú: {o.note}</p>}
       {o.closeReason && <p className="small">Lý do {o.status === 'cancelled' ? 'hủy' : 'đóng'}: {o.closeReason}</p>}
       <div className="stats">
