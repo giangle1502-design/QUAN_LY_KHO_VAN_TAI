@@ -1,0 +1,185 @@
+import { collection, doc, getDocs, limit, query, updateDoc, where } from 'firebase/firestore';
+import { db } from '../firebase';
+import { createOrder, summarizeLines } from './orders';
+import { ecountWarehouse, matchItem, matchParty } from './docScan';
+import { customerSales, salesFor, typesOf } from './plasticSales';
+import { notifyOrder } from './chat';
+
+// ============================================================================
+// Đơn bán Ecount → SO (LE 07/12/2026). Robot (script Tampermonkey chạy trong trình duyệt đang mở Ecount,
+// public/ecount-robot.user.js) đọc "Danh sách bán hàng", lọc kho xuất PLA / VAP - KHO ĐỨC HÒA 1, ghi mỗi phiếu bán
+// thành 1 bản ghi ecountSales/{EC<yyyymmdd>-<số>} (Ngày-Số của Ecount là khóa duy nhất → không bao giờ tạo trùng).
+// Robot chỉ được TẠO bản ghi mới (status 'new'), không sửa / đọc dữ liệu khác.
+// Máy quản trị đang mở app tự chuyển bản ghi 'new' thành SO (EcountAutoSO trong Layout), trong cùng giao dịch
+// đánh dấu bản ghi 'done' + số SO → 2 máy cùng mở cũng chỉ ra 1 SO. Thiếu mã khách / mã hàng / pháp nhân → 'error',
+// quản trị thêm danh mục rồi bấm Thử lại ở trang /don-hang/ecount.
+// Không điền giá bán (LE 06/12/2026). Đơn vị vận tải / số xe / tài xế chỉ là tạm, quản trị sửa lại trên SO.
+// ============================================================================
+
+export const ECOUNT_COLL = 'ecountSales';
+export const ECOUNT_STATUS = {
+  new: { label: 'Chờ tạo SO', cls: 'warn' },
+  done: { label: 'Đã tạo SO', cls: 'ok' },
+  error: { label: 'Thiếu dữ liệu', cls: 'bad' },
+  skipped: { label: 'Bỏ qua', cls: '' },
+};
+export const newEcountQuery = () => query(collection(db, ECOUNT_COLL), where('status', '==', 'new'));
+
+const norm = (s) => String(s ?? '').trim();
+const up = (s) => norm(s).toUpperCase();
+const num = (v) => {
+  if (typeof v === 'number') return v;
+  const s = norm(v).replace(/\s/g, '');
+  if (!s) return 0;
+  // Ecount VN hiển thị 1,950 / 197,500,000 / 71,175.5 → bỏ dấu phẩy ngăn nghìn
+  return Number(s.replace(/,/g, '')) || 0;
+};
+
+// "BÙI NAM DAN, SỐ CCCD: 080088016776" → { driverName, idCard }; "Tran hữu Gplx 79004623…" → tên + số giấy tờ
+export function parseDriver(text) {
+  const t = norm(text).replace(/\s+/g, ' ');
+  if (!t) return { driverName: '', idCard: '' };
+  const id = (t.match(/(\d{9,12})/) || [])[1] || '';
+  const name = t.split(/[,;:-]|\b(?:s[oố]\s*)?(?:cccd|cmnd|gplx|cmt)\b/i)[0].replace(/\d+/g, '').replace(/[\s.,;:-]+$/, '').trim();
+  return { driverName: name || t, idCard: id };
+}
+
+// Số lượng theo đơn vị Ecount → kg
+const toKg = (qty, unit) => {
+  const u = up(unit);
+  if (/^T(AN|ẤN|ON)?$/.test(u) || u === 'TẤN') return qty * 1000;
+  return qty;
+};
+
+// Pháp nhân: mã Ecount PLA / VAP → mã trong danh mục (PLAC / VAPC), theo mã đúng, mã bắt đầu bằng, rồi theo tên
+function matchCompany(rec, companies) {
+  const act = companies.filter((c) => c.active !== false);
+  const code = up(rec.companyCode);
+  if (code) {
+    const exact = act.find((c) => up(c.code) === code);
+    if (exact) return exact;
+    const pre = act.filter((c) => up(c.code).startsWith(code));
+    if (pre.length === 1) return pre[0];
+  }
+  return matchParty({ name: rec.companyName }, act).rec || null;
+}
+
+function matchCarrier(rec, carriers) {
+  const act = carriers.filter((c) => c.active !== false);
+  const code = up(rec.carrier);
+  if (!code) return null;
+  return act.find((c) => up(c.code) === code) || matchParty({ name: rec.carrierName || rec.carrier }, act).rec || null;
+}
+
+// Danh sách bán hàng Ecount chỉ có tên hàng (chưa bật cột Mã mặt hàng): "Hạt nhựa nguyên sinh LLDPE 7420 D1-P [LLDPE FILM -CÓ PG]"
+// → bỏ "Hạt nhựa nguyên sinh / tái sinh", phần [..], khoảng trắng → "LLDPE7420D1-P"; mã hàng dài nhất là phần đầu của chuỗi đó (LLDPE7420D) thắng.
+// Không ra thì khớp theo tên (matchItem).
+const compact = (s) => up(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/Đ/g, 'D')
+  .replace(/^HAT NHUA (NGUYEN SINH|TAI SINH)\s*/, '').replace(/\[.*?\]/g, '').replace(/[^A-Z0-9-]/g, '');
+export function itemFromName(name, items) {
+  const act = items.filter((x) => x.active !== false);
+  const c = compact(name);
+  if (c) {
+    const exact = act.find((x) => compact(x.code) === c);
+    if (exact) return { rec: exact, how: 'name' };
+    const pre = act.filter((x) => { const k = compact(x.code); return k.length >= 5 && c.startsWith(k); }).sort((a, b) => compact(b.code).length - compact(a.code).length);
+    if (pre.length) return { rec: pre[0], how: 'name' };
+  }
+  const m = matchItem({ code: '', name: norm(name) }, act);
+  return m.rec ? { rec: m.rec, how: 'name' } : m;
+}
+
+// Bản ghi Ecount → dữ liệu SO + danh sách vấn đề (problems: chặn tạo SO, warnings: vẫn tạo)
+// cat: { companies, soldto, items, warehouses, carriers }
+export function buildEcountSO(rec, cat) {
+  const problems = []; const warnings = [];
+  const co = matchCompany(rec, cat.companies || []);
+  if (!co) problems.push(`Chưa có pháp nhân "${rec.companyCode || rec.companyName}" trong danh mục Công ty`);
+  const custExact = (cat.soldto || []).find((c) => c.active !== false && up(c.code) === up(rec.custCode));
+  const cust = custExact || (rec.custName ? matchParty({ name: rec.custName }, cat.soldto || []).rec : null);
+  if (!cust) problems.push(`Chưa có khách hàng ${rec.custCode || ''} ${rec.custName ? `(${rec.custName})` : ''} trong danh mục Khách hàng`.replace(/\s+/g, ' '));
+  else if (!custExact) warnings.push(`Khách hàng Ecount ${rec.custCode} → ${cust.code} (khớp theo tên)`);
+  const whText = rec.whName || rec.whCode || '';
+  // "PLA - KHO ĐỨC HÒA 1" → PLAD, "VAP - KHO ĐỨC HÒA 1" → VAPD (như OCR phiếu Ecount)
+  const wh = ecountWarehouse(whText, cat.warehouses || []);
+  if (!wh) warnings.push(`Không tìm thấy kho "${whText}" — SO để trống kho, chọn khi xuất`);
+  const itemMap = new Map((cat.items || []).map((i) => [i.code, i]));
+  const lines = [];
+  (rec.lines || []).forEach((l, i) => {
+    const m = l.item ? matchItem({ code: norm(l.item), name: norm(l.itemName) }, cat.items || []) : itemFromName(l.itemName, cat.items || []);
+    const kg = toKg(num(l.qty), l.unit);
+    if (!m.rec) { problems.push(`Dòng ${i + 1}: chưa có mã hàng ${l.item || l.itemName} trong danh mục Mã hàng`); return; }
+    if (m.how !== 'exact') warnings.push(`Dòng ${i + 1}: ${l.item ? `mã Ecount ${l.item}` : `tên "${l.itemName}"`} → ${m.rec.code} (khớp gần đúng, kiểm tra lại)`);
+    if (!(kg > 0)) { problems.push(`Dòng ${i + 1}: số lượng ${l.qty || '(trống)'} không hợp lệ`); return; }
+    const lot = norm(l.lot);
+    // Lot Ecount dạng "KTC-LLDPE7420D": phần đầu là tình trạng hàng (KTC / DGC)
+    const tthh = (lot.match(/^(KTC|DGC)\b/i) || [])[1]?.toUpperCase() || '';
+    lines.push({
+      item: m.rec.code, itemName: m.rec.name || l.itemName || '', qtyKg: kg, dueDate: rec.ioDate || '',
+      warehouse: wh?.code || '', shipCode: '', goodsStatus: tthh, note: lot ? `Lot Ecount: ${lot}` : '',
+    });
+  });
+  if (!lines.length && !problems.length) problems.push('Phiếu Ecount không có dòng hàng');
+  const car = matchCarrier(rec, cat.carriers || []);
+  if (rec.carrier && !car) warnings.push(`Đơn vị vận tải ${rec.carrier} chưa có trong danh mục — ghi tạm tên`);
+  const drv = parseDriver(rec.driver);
+  // Sale phụ trách: theo khách hàng + loại hạt nhựa của mã hàng (như form SO)
+  const types = typesOf(lines.map((l) => l.item), itemMap);
+  const sales = !cust ? '' : types.length === 1 ? salesFor(cust, types[0]) : customerSales(cust).length === 1 ? customerSales(cust)[0] : '';
+  if (problems.length) return { problems, warnings, data: null };
+  const data = {
+    type: 'SO', company: co.code, date: rec.ioDate || new Date().toISOString().slice(0, 10), sales,
+    partyCode: cust.code, partyName: cust.name || rec.custName || '',
+    refNo: rec.soNo || rec.slipNo || '', tolerancePct: 0,
+    note: `Tự tạo từ Ecount (robot) ${rec.ioDate || ''}-${rec.ioNo || ''}. Vận tải / số xe / tài xế là tạm, kiểm tra lại.`.replace(/\s+/g, ' '),
+    ecount: {
+      doc: 'SALE', robot: true, key: rec.id || '', soNo: rec.soNo || '', slipNo: rec.slipNo || '', ioDate: rec.ioDate || '', ioNo: rec.ioNo || '',
+      companyCode: rec.companyCode || '', whName: rec.whName || '', custCode: rec.custCode || '',
+      carrier: rec.carrier || '', plate: rec.plate || '', driver: rec.driver || '',
+    },
+    lines, ...summarizeLines(lines),
+    transport: {
+      contNo: '', carrier: car?.code || '', carrierName: car?.name || rec.carrierName || rec.carrier || '',
+      plate: norm(rec.plate), driverName: drv.driverName, idCard: drv.idCard, driverPhone: '',
+    },
+  };
+  return { problems, warnings, data };
+}
+
+// Tạo SO cho 1 bản ghi (chỉ khi còn 'new'); trả về số SO, hoặc null nếu máy khác đã làm / thiếu dữ liệu
+export async function convertEcountSale(rec, cat, user) {
+  const ref = doc(db, ECOUNT_COLL, rec.id);
+  const { problems, warnings, data } = buildEcountSO(rec, cat);
+  const at = new Date().toISOString();
+  if (!data) {
+    await updateDoc(ref, { status: 'error', problems, warnings, checkedAt: at, checkedBy: user.email });
+    return null;
+  }
+  // Phiếu giao hàng (PXK…) đã có SO lập tay / từ ảnh Ecount → không tạo thêm
+  if (rec.slipNo) {
+    const dup = await getDocs(query(collection(db, 'orders'), where('ecount.slipNo', '==', rec.slipNo), limit(1)));
+    if (!dup.empty) {
+      await updateDoc(ref, { status: 'skipped', soId: dup.docs[0].id, problems: [], warnings: [`Phiếu ${rec.slipNo} đã có ${dup.docs[0].id} (lập trước đó) — không tạo thêm`], checkedAt: at, checkedBy: user.email });
+      return null;
+    }
+  }
+  let id = null;
+  try {
+    id = await createOrder(data, user, {}, {
+      read: async (tx) => {
+        const s = await tx.get(ref);
+        if (!s.exists() || s.data().status !== 'new') throw new Error('ECOUNT_SKIP');
+        return null;
+      },
+      write: (tx, soId) => tx.update(ref, { status: 'done', soId, problems: [], warnings, doneAt: at, doneBy: user.email }),
+    });
+  } catch (e) {
+    if (e.message === 'ECOUNT_SKIP') return null;
+    throw e;
+  }
+  notifyOrder(id, data, user);
+  return id;
+}
+
+export const retryEcountSale = (id, user) => updateDoc(doc(db, ECOUNT_COLL, id), { status: 'new', retryAt: new Date().toISOString(), retryBy: user.email });
+export const skipEcountSale = (id, user) => updateDoc(doc(db, ECOUNT_COLL, id), { status: 'skipped', skippedAt: new Date().toISOString(), skippedBy: user.email });
