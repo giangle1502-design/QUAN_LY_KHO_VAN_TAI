@@ -9,7 +9,7 @@ import { usePref } from '../../lib/prefs';
 import { OPEN_STATUSES } from '../../lib/orders';
 import PickupSelect from '../../components/PickupSelect';
 import { enrichLine, pickupFrom, navUrl, placeOf, whOf, whText, isGHA, isInternal, isAdminDone, canProxySteps, kindText, usesVehicleList } from '../../lib/dispatch';
-import Dispatch, { AutoAdminDone } from './Dispatch';
+import Dispatch from './Dispatch';
 import Statements from './Statements';
 import TripReport from './Report';
 import { STATUS_META, destPhase, fmtTime, inYard, nowISO, waitingIn, yardWh } from '../../lib/trips';
@@ -45,16 +45,14 @@ export default function Hauling() {
   const tab = tabs.some(([k]) => k === sp.get('tab')) ? sp.get('tab') : tabs[0][0];
   const [orders, setOrders] = useState([]);
   const [allTrips, setTrips] = useState([]);
-  const [tripsReady, setTripsReady] = useState(false);
-  const [ordersReady, setOrdersReady] = useState(false);
   const [priv, setPriv] = useState({});
   const [error, setError] = useState('');
   const [split, setSplit] = useState(null);
   // Đơn đang mở: chỉ quản trị cần (Chờ giao vận tải). Đơn vị vận tải chỉ thấy chuyến đã được giao
   useEffect(() => (isAdmin ? onSnapshot(query(collection(db, 'orders'), where('status', 'in', OPEN_STATUSES)),
-    (s) => { setOrders(s.docs.map((d) => d.data())); setOrdersReady(true); }, (e) => setError(e.message)) : undefined), [isAdmin]);
+    (s) => { setOrders(s.docs.map((d) => d.data())); }, (e) => setError(e.message)) : undefined), [isAdmin]);
   useEffect(() => onSnapshot(isCarrier || isTpl ? query(collection(db, 'trips'), where('carrier', '==', myCarrier || '-')) : query(collection(db, 'trips'), where('source', '==', 'plan')),
-    (s) => { setTrips(s.docs.map((d) => ({ ...d.data(), id: d.id })).filter((x) => x.source === 'plan').sort((a, b) => String(b.plannedDate + b.id).localeCompare(String(a.plannedDate + a.id)))); setTripsReady(true); },
+    (s) => { setTrips(s.docs.map((d) => ({ ...d.data(), id: d.id })).filter((x) => x.source === 'plan').sort((a, b) => String(b.plannedDate + b.id).localeCompare(String(a.plannedDate + a.id)))); },
     (e) => setError(e.message)), [isCarrier, isTpl, myCarrier]);
   // 3PL lưu riêng: GHA và quản trị gốc đọc tất cả của GHA, 3PL chỉ đọc chuyến của mình
   useEffect(() => {
@@ -74,7 +72,6 @@ export default function Hauling() {
         {tabs.map(([k, l]) => <button key={k} type="button" className={'btn sm' + (tab === k ? ' primary' : '')} onClick={() => setSp({ tab: k })}>{l}</button>)}
       </div>
       <ErrorBox error={error} />
-      {isAdmin && <AutoAdminDone orders={orders} trips={allTrips} ready={tripsReady && ordersReady} />}
       {tab === 'cho-giao' && <Dispatch orders={orders} trips={allTrips} onSplit={setSplit} />}
       {tab === 'chuyen' && <TripList trips={trips} priv={priv} />}
       {tab === 'chi-phi' && <Costs trips={trips} priv={priv} />}

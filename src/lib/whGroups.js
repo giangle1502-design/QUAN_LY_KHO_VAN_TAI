@@ -62,6 +62,14 @@ export const hasKeeper = (wh) => {
   return whRows.get(wh)?.hasGuard !== false;
 };
 
+// Bảo vệ đã bắt đầu dùng app để xác nhận xe đến lấy hàng (ô "Bảo vệ xác nhận xe đến" của Kho chung / kho lẻ).
+// Chưa tích (mặc định, LE 07/12/2026): tài xế tự bấm "Đến điểm nhận hàng" cả ở Kho chung Đức Hòa.
+export const guardArrival = (wh) => {
+  if (!wh || !hasKeeper(wh)) return false;
+  const g = groups.get(wh) || byWh.get(wh);
+  return g ? g.guardArrival === true : whRows.get(wh)?.guardArrival === true;
+};
+
 // Kiểm kê / cycle count chỉ làm ở kho mình tự quản lý (Kho Đức Hòa): kho thuộc Kho chung có thủ kho, hoặc kho lẻ tên / mã có "Đức Hòa"
 export const countable = (wh) => {
   if (!wh) return false;

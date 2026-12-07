@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../firebase';
-import { pendingDispatch, pointOf, pointText, kindText } from '../../lib/dispatch';
+import { isAdminDone, pendingDispatch, pointOf, pointText, kindText } from '../../lib/dispatch';
 import { createPlannedTrips } from '../../lib/transport';
 import { STATUS_META } from '../../lib/trips';
 import { fmtDate, fmtNum, today } from '../../lib/utils';
@@ -105,7 +105,8 @@ export function GiveCarrierModal({ rows, allocs, cats, user, onClose }) {
   const [busy, setBusy] = useState(false);
   const car = (c) => (cats.carriers || []).find((x) => x.code === c);
   const wh = (c) => (cats.warehouses || []).find((x) => x.code === c);
-  const pick = groups.filter((g) => on[g.key]);
+  // Admin tự hoàn thành (Grab, Lalamove…): admin tự lo, không tạo Shipment / không chuyển qua vận tải
+  const pick = groups.filter((g) => on[g.key] && !isAdminDone(car(g.carrier)));
   const go = async () => {
     setErr('');
     const bad = pick.find((g) => !car(g.carrier));

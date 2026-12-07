@@ -274,6 +274,9 @@ export const CATALOGS = [
       { key: 'hasGuard', label: 'Có bảo vệ & thủ kho điều phối xe', type: 'checkbox',
         help: 'Tích với kho có bảo vệ, thủ kho (VD Kho Đức Hòa): chuyến xe qua bảo vệ cổng; thủ kho chỉ định xe vào cửa nào và xác nhận nhập / xuất xong. '
           + 'Không tích (Cảng, Mua nội địa, Ngoại quan, 3PL…): chuyến xe bỏ các bước đó. Phiếu nhập ở mọi kho đều ghi tồn ngay khi lưu. Áp cho mọi kho pháp nhân trong nhóm' },
+      { key: 'guardArrival', label: 'Bảo vệ xác nhận xe đến (tài xế không bấm Đến điểm nhận)', type: 'checkbox',
+        help: 'Chỉ tích khi bảo vệ kho này BẮT ĐẦU dùng app: xe đến lấy hàng thì bảo vệ xác nhận, link tài xế không bấm Đến điểm nhận hàng nữa. '
+          + 'Chưa tích (mặc định): tài xế tự bấm Đến điểm nhận hàng như kho khác (xe vào thẳng danh sách chờ vào cửa của thủ kho). Áp cho chuyến tạo sau khi tích' },
       { key: 'printLabels', label: 'In nhãn pallet', type: 'checkbox',
         help: 'Tích với kho mình tự quản lý (VD Kho Đức Hòa): có in nhãn pallet / lot khi nhập hàng. Không tích (kho khách: Cảng, Mua nội địa, Ngoại quan, 3PL…): không in nhãn. Chưa đặt: Kho chung có chữ "Đức Hòa" = có. Áp cho mọi kho pháp nhân trong nhóm' },
       { key: 'address', label: 'Địa chỉ', type: 'textarea' },
@@ -312,6 +315,8 @@ export const CATALOGS = [
         help: 'Kho được nhập hàng mua (PO, nhập trực tiếp từ NCC). Kho thuộc Kho chung có tích thì không cần tích riêng. Chưa kho nào tích = kho nào cũng nhập được' },
       { key: 'hasGuard', label: 'Có bảo vệ', type: 'checkbox', default: true,
         help: 'Kho không có bảo vệ = không có thủ kho: chuyến xe bỏ qua bảo vệ, thủ kho chỉ định cửa, ra cổng. Kho thuộc Kho chung: theo ô của Kho chung' },
+      { key: 'guardArrival', label: 'Bảo vệ xác nhận xe đến (tài xế không bấm Đến điểm nhận)', type: 'checkbox',
+        help: 'Chỉ tích khi bảo vệ kho này bắt đầu dùng app. Chưa tích: tài xế tự bấm Đến điểm nhận hàng. Kho thuộc Kho chung: theo ô của Kho chung' },
       { key: 'printLabels', label: 'In nhãn pallet', type: 'checkbox',
         help: 'Kho mình tự quản lý thì tích để in nhãn pallet / lot khi nhập. Kho khách không tích. Kho thuộc Kho chung: theo ô của Kho chung' },
       { key: 'releaseStatus', label: 'TTHH khi giải chấp', type: 'select', options: ['DGC', 'KTC'],
@@ -453,7 +458,7 @@ export const CATALOGS = [
   },
   {
     key: 'vehicles', group: 'Vận tải', icon: '🚚', title: 'Xe của đơn vị vận tải (khai trước để tìm nhanh)', short: 'Xe vận tải',
-    help: 'Mỗi đơn vị vận tải tự khai trước các xe thường chạy (số xe, tải trọng, tài xế, CCCD): gõ số xe ở Shipment / link tài xế là tự hiện. Xe 3PL / xe thuê thỉnh thoảng mới chạy không cần khai: gõ số xe khi chạy, hệ thống tự lưu lịch sử.', idField: 'plate', upperId: true, editRoles: ['van_tai'], carrierField: 'carrier',
+    help: 'Mỗi đơn vị vận tải tự khai trước các xe thường chạy (số xe, tải trọng, tài xế, CCCD): gõ số xe ở Shipment / link tài xế là tự hiện. Xe 3PL / xe thuê thỉnh thoảng mới chạy không cần khai: gõ số xe khi chạy, hệ thống tự lưu lịch sử. Nhập cả tài xế lẫn xe từ 1 file: 📄 Mẫu DS tài xế & xe → ⬆ Nhập DS tài xế & xe.', idField: 'plate', upperId: true, editRoles: ['van_tai'], carrierField: 'carrier',
     fields: [
       { key: 'plate', label: 'Biển số xe', type: 'text', required: true },
       { key: 'carrier', label: 'Đơn vị vận tải', type: 'ref', ref: 'carriers', required: true },
@@ -467,12 +472,14 @@ export const CATALOGS = [
     ],
   },
   {
-    key: 'drivers', group: 'Vận tải', icon: '🧑‍✈️', title: 'Tài xế', short: 'Tài xế', idField: 'idCard', editRoles: ['van_tai'], carrierField: 'carrier',
+    key: 'drivers', group: 'Vận tải', icon: '🧑‍✈️', title: 'Tài xế', short: 'Tài xế',
+    help: 'Đơn vị vận tải gửi danh sách tài xế (Họ tên, CCCD, SĐT, GPLX) và số xe thường chạy: bấm 📄 Mẫu DS tài xế & xe, điền rồi ⬆ Nhập DS tài xế & xe (ghi cả danh mục Tài xế và Xe vận tải). Xe 3PL / xe thuê khác không cần có trong danh sách: vẫn gõ số xe tự do khi chạy.',
+    idField: 'idCard', editRoles: ['van_tai'], carrierField: 'carrier',
     fields: [
       { key: 'idCard', label: 'Số CCCD', type: 'text', required: true },
       { key: 'name', label: 'Họ tên tài xế', type: 'text', required: true },
       { key: 'phone', label: 'Điện thoại', type: 'text' },
-      { key: 'license', label: 'Số bằng lái', type: 'text' },
+      { key: 'license', label: 'Số GPLX (bằng lái)', type: 'text' },
       { key: 'carrier', label: 'Đơn vị vận tải', type: 'ref', ref: 'carriers' },
     ],
   },  {
