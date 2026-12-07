@@ -26,6 +26,7 @@ import { dragHeadProps, orderCols } from '../lib/colOrder';
 import { RenameUserButton } from './admin/RenameUser';
 import { RenameCodeButton } from './admin/RenameCode';
 import { mergeIntoGroup } from '../lib/mergeGroup';
+import { downloadDriverListTemplate, exportDriverList, importDriverList } from '../lib/driverList';
 import { AddRoleButton, PartnerFixedFilters, PartnerForm, PartnerNotices, usePartnerRows } from './Partners';
 
 // Bố cục thẻ tìm kiếm gợi ý cho Đối tác (giống MISA); người dùng tự chỉnh lại được
@@ -187,6 +188,7 @@ function Catalog({ cat }) {
             <>
               <button className="btn" onClick={() => fileRef.current.click()}>⬆ Nhập Excel</button>
               <button className="btn ghost" onClick={downloadTemplate} title="File Excel trống, mỗi cột có ghi chú hướng dẫn (kiểu dữ liệu, bắt buộc, ví dụ) và sheet Huong dan">📄 Tải file mẫu</button>
+              {['drivers', 'vehicles'].includes(cat.key) && <DriverListButtons app={app} onMsg={(t, e) => { setMsg(t); setErr(e || ''); }} />}
               {cat.key === 'items' && <PriceQuoteButtons items={rows} onMsg={(t, e) => { setMsg(t); setErr(e || ''); }} />}
               <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" hidden onChange={(e) => e.target.files[0] && importExcel(e.target.files[0])} />
             </>
@@ -267,6 +269,37 @@ function Catalog({ cat }) {
           onSaved={(t, _id, _f, e2) => { setEditing(null); setMsg(t); setErr(e2 || ''); }} />
       ))}
     </div>
+  );
+}
+
+// Danh sách tài xế & xe thường chạy (đơn vị vận tải gửi): 1 file ghi cả danh mục Tài xế và Xe vận tải
+function DriverListButtons({ app, onMsg }) {
+  const ref = useRef();
+  const [busy, setBusy] = useState(false);
+  const run = async (file) => {
+    setBusy(true);
+    try {
+      const r = await importDriverList(file, { email: app.email, isAdmin: app.isAdmin, myCarrier: app.myCarrier || '' });
+      const notes = [...r.skipped, ...r.notes];
+      onMsg(`Nhập danh sách tài xế & xe: tài xế ${r.drvNew} mới, ${r.drvUpd} cập nhật; xe ${r.vehNew} mới, ${r.vehUpd} cập nhật.${r.skipped.length ? ` Bỏ qua ${r.skipped.length} dòng / xe.` : ''}`,
+        notes.slice(0, 15).join('\n') + (notes.length > 15 ? `\n… và ${notes.length - 15} dòng khác` : ''));
+    } catch (e) { onMsg('', e.message); }
+    setBusy(false);
+    ref.current.value = '';
+  };
+  const exportNow = async () => {
+    try {
+      const [d, v] = await Promise.all(['drivers', 'vehicles'].map((c) => getDocs(collection(db, c)).then((s) => s.docs.map((x) => x.data()))));
+      exportDriverList(d, v, app.myCarrier || '');
+    } catch (e) { onMsg('', e.message); }
+  };
+  return (
+    <span className="btn-group" style={{ display: 'inline-flex', gap: 4, padding: '0 4px', borderLeft: '1px solid #ccc' }}>
+      <button className="btn" disabled={busy} onClick={() => ref.current.click()} title="1 file Excel đơn vị vận tải gửi: mỗi dòng 1 tài xế (Họ tên, CCCD, SĐT, GPLX) + các số xe thường chạy. Ghi cả danh mục Tài xế và Xe vận tải. Xe 3PL / xe thuê không cần có trong danh sách">⬆ Nhập DS tài xế & xe</button>
+      <button className="btn ghost" onClick={exportNow} title="Tải danh sách tài xế & xe hiện có theo đúng mẫu (sửa rồi nhập lại được)">⬇ Xuất DS tài xế & xe</button>
+      <button className="btn ghost" onClick={downloadDriverListTemplate} title="File mẫu danh sách tài xế & xe, mỗi cột có ghi chú hướng dẫn và sheet Huong dan">📄 Mẫu DS tài xế & xe</button>
+      <input ref={ref} type="file" accept=".xlsx,.xls,.csv" hidden onChange={(e) => e.target.files[0] && run(e.target.files[0])} />
+    </span>
   );
 }
 
@@ -511,6 +544,8 @@ async function importRows(cat, fields, file, app) {
       if (!ref) { notes.push(`${f.label} "${r[f.key]}" chưa có trong danh mục`); continue; }
       if (f.fill) Object.entries(f.fill).forEach(([to, from]) => { if (!r[to]) r[to] = ref[from] ?? ''; });
     }
+    // Tài khoản đơn vị vận tải nhập xe / tài xế: luôn ghi đơn vị của mình
+    if (cat.carrierField && app.myCarrier) r[cat.carrierField] = app.myCarrier;
     if (cat.warehouseField && !app.canEdit(cat, r)) return skipped.push(`Dòng ${line}: không có quyền với kho ${r[cat.warehouseField]}`);
     const keyMissing = keyFieldsOf(cat).filter((k) => r[k] === '' || r[k] == null);
     const id = keyMissing.length ? '' : docIdOf(cat, r);

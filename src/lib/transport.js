@@ -1,4 +1,4 @@
-import { hasKeeper, locWh, locOfWh } from './whGroups';
+import { guardArrival, hasKeeper, locWh, locOfWh } from './whGroups';
 import { collection, doc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore';
 import { enrichLine } from './dispatch';
 import { db } from '../firebase';
@@ -51,8 +51,8 @@ export function stepBlocked(t, step) {
     if (step === 'delivered' && t.yard === 'dest') return t.status === ST.WAITING_GATE ? 'Chờ thủ kho gọi vào cửa' : 'Thủ kho xác nhận nhập xong (hoàn thành)';
   }
   if (noYard(t)) return '';
-  // Lấy hàng ở kho có bảo vệ: bảo vệ xác nhận xe đến kho (tài xế không tự bấm)
-  if (step === 'arrive') return 'Đến kho: trình thông tin cho bảo vệ, bảo vệ xác nhận xe đã đến';
+  // Lấy hàng ở kho có bảo vệ: bảo vệ xác nhận xe đến kho (tài xế không tự bấm), chỉ khi kho đã bật "Bảo vệ xác nhận xe đến"
+  if (step === 'arrive') return t.guardArrival ? 'Đến kho: trình thông tin cho bảo vệ, bảo vệ xác nhận xe đã đến' : '';
   if (step === 'loaded' && t.status === ST.PROCESSING) return `Thủ kho đang xuất hàng${t.dock ? ` ở cửa ${t.dock}` : ''}`;
   if (step === 'loaded' && [ST.ARRIVED, ST.WAITING_GATE].includes(t.status)) return t.status === ST.ARRIVED ? 'Chờ bảo vệ cho xe vào cổng' : 'Chờ thủ kho gọi vào cửa';
   if ((step === 'atDest' || step === 'delivered') && t.status !== ST.WAITING_DELIVERY)
@@ -75,7 +75,8 @@ export async function doStep(t, step, user, data = {}, database = db) {
     // Giữ thông tin điều phối đã nhập nếu tài xế để trống
     for (const k of ['idCard', 'driverName', 'driverPhone', 'vehicleType']) if (!upd[k]) upd[k] = t[k] || '';
   } else if (step === 'arrive') {
-    const status = noYard(t) ? ST.WAITING_DELIVERY : firstStatus(t.hasGuard !== false);
+    // Kho có bảo vệ nhưng bảo vệ chưa dùng app: tài xế báo đến = xếp tài luôn (vào danh sách chờ vào cửa của thủ kho)
+    const status = noYard(t) ? ST.WAITING_DELIVERY : firstStatus(t.hasGuard !== false && !!t.guardArrival);
     upd = { status, arrivalTime: at, arrivalDate: vnDate(at), driverArrivedAt: at, ...(status === ST.WAITING_GATE ? { gateConfirmTime: at } : {}) };
   } else if (step === 'loaded') {
     upd = { driverLoadedAt: at };
@@ -149,7 +150,7 @@ export async function createPlannedTrips({ wh, carrier, trips }, user, action = 
     const locRec = locCodes.map((c) => locs.find((x) => locOfWh(x, wh.code) && x.code === c)).find((x) => x?.address || x?.mapLink);
     const trip = {
       source: 'plan', purpose: 'export', warehouse: wh.code, warehouseName: wh.name || '', warehouseAddress: wh.address || '', warehouseMap: wh.mapLink || '',
-      ...(t.pickup ? { pickup: t.pickup.code, pickupName: t.pickup.name || '', pickupAddress: t.pickup.address || '', pickupMap: t.pickup.mapLink || '' } : {}), hasGuard: hasKeeper(wh.code),
+      ...(t.pickup ? { pickup: t.pickup.code, pickupName: t.pickup.name || '', pickupAddress: t.pickup.address || '', pickupMap: t.pickup.mapLink || '' } : {}), hasGuard: hasKeeper(wh.code), ...(guardArrival(wh.code) ? { guardArrival: true } : {}),
       ...(locCodes.length ? { pickupLocation: locCodes.join(', '), pickupLocAddress: locRec?.address || '', pickupLocMap: locRec?.mapLink || '' } : {}),
       carrier: carrier.code, carrierName: carrier.name || '', plate: (t.plate || '').trim().toUpperCase(), vehicleType: t.vehicleType || '',
       idCard: (t.idCard || '').trim(), driverName: (t.driverName || '').trim(), driverPhone: (t.driverPhone || '').trim(),
