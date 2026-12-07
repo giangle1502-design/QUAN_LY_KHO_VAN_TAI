@@ -1264,3 +1264,7 @@ table.out-table select.need, table.out-table .need { border-color: var(--amber);
 .gate-poster img { width: 130mm; height: 130mm; image-rendering: pixelated; }
 .gate-poster-link { font-family: monospace; font-size: 14px; margin-top: 4mm; }
 .dock-tabs button:not(.on) .count { background: #eef1f5; }
+
+/* Dòng tổng luôn hiện ở đáy bảng khi cuộn (Phiếu kho) */
+.table-wrap tfoot.sticky-foot td { position: sticky; bottom: 0; background: #eef2f7; border-top: 2px solid #d3dbe6; z-index: 2; }
+@media print { .table-wrap tfoot.sticky-foot td { position: static; } }

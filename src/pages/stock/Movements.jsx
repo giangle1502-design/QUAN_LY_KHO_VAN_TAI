@@ -16,7 +16,7 @@ import { revertMovementFromOrderPlans, revertMovementFromPlan } from '../../lib/
 import { MVT, MVT_GROUPS, moveCodes, signedTotal, stepOf, wasPosted } from '../../lib/moveCodes';
 import { fmtTime } from '../../lib/trips';
 import { exportSheets } from '../../lib/excel';
-import { fmtDate, fmtNum } from '../../lib/utils';
+import { fmtDate, fmtInt, fmtNum } from '../../lib/utils';
 import { Empty, ErrorBox, Modal, RowOpen } from '../../components/ui';
 import { ColumnPicker, WithAdd } from '../../components/FormTools';
 import { dragHeadProps, orderCols } from '../../lib/colOrder';
@@ -155,6 +155,26 @@ export default function Movements() {
   const ordered = orderCols(cols, colOrder);
   const colKeys = ordered.map((c) => c.key);
   const shown = ordered.filter((c) => c.locked || !hidden.includes(c.key));
+  // Dòng tổng cuối danh sách: theo bộ lọc đang chọn; số đã ghi tồn (kể cả dòng đảo hủy) và số chưa ghi tồn tách riêng
+  const totals = useMemo(() => {
+    const t = { slips: list.length, cancelled: 0, kg: 0, bags: 0, kgWait: 0, bagsWait: 0 };
+    list.forEach((m) => { if (m.status === 'cancelled') t.cancelled += 1; });
+    view.forEach(({ m, rev }) => {
+      const live = rev || m.status === 'posted' || (m.status === 'cancelled' && wasPosted(m));
+      if (m.status === 'cancelled' && !wasPosted(m)) return;
+      ['kg', 'bags'].forEach((k) => {
+        const v = signedTotal(m, k, !!rev);
+        if (live) t[k] += v; else t[k + 'Wait'] += v;
+      });
+    });
+    return t;
+  }, [list, view]);
+  const totCell = (k) => {
+    const v = totals[k]; const w = totals[k + 'Wait'];
+    const sgn = (x) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${fmtNum(Math.abs(x))}`;
+    return <><b style={{ color: v > 0 ? 'var(--green)' : v < 0 ? 'var(--red)' : undefined }}>{sgn(v)}</b>
+      {Math.abs(w) > 1e-9 && <div className="small" title="Phiếu chưa ghi vào tồn kho (chờ nhận / chờ giải chấp)">({sgn(w)} chưa ghi tồn)</div>}</>;
+  };
   const [editId, setEditId] = useState(null);
   const editRow = editId && rows.find((m) => m.id === editId);
 
@@ -234,6 +254,11 @@ export default function Movements() {
                 );
               })}
             </tbody>
+            <tfoot className="sticky-foot"><tr>
+              <td colSpan={isAdmin ? 2 : 1} className="nowrap">Tổng</td>
+              {shown.map((c, i) => <td key={c.key} className={c.num ? 'num nowrap' : 'nowrap'}>{c.key === 'kg' || c.key === 'bags' ? totCell(c.key)
+                : i === 0 ? <>{fmtInt(totals.slips)} phiếu{totals.cancelled ? <span className="small"> ({fmtInt(totals.cancelled)} đã hủy)</span> : null}</> : ''}</td>)}<td></td>
+            </tr></tfoot>
           </table>
         )}
       </div>
