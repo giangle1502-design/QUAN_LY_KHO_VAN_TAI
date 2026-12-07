@@ -1274,3 +1274,10 @@ table.out-table select.need, table.out-table .need { border-color: var(--amber);
 /* Dòng tổng luôn hiện ở đáy bảng khi cuộn (Phiếu kho) */
 .table-wrap tfoot.sticky-foot td { position: sticky; bottom: 0; background: #eef2f7; border-top: 2px solid #d3dbe6; z-index: 2; }
 @media print { .table-wrap tfoot.sticky-foot td { position: static; } }
+
+/* Chuyển vị trí: bảng pallet ID dưới dòng tồn đã tick */
+tr.pid-sub > td { padding-top: 0; }
+.pid-table { width: auto; min-width: 640px; border: 1px solid var(--line); border-radius: 6px; margin: 2px 0 6px; background: #fff; }
+.pid-table th { background: #eef4fb; font-size: 12px; padding: 4px 8px; }
+.pid-table td { padding: 3px 8px; font-size: 12.5px; }
+.pid-table tr.on td { background: #f2f8ff; }
