@@ -282,6 +282,22 @@ export const CATALOGS = [
     ],
   },
   {
+    // Nhập PO từ file MUA (LE 07/12/2026): cột ĐIỂM LẤY CONT của sheet COST CONT → Kho chung + vị trí nhập PO
+    key: 'contPickups', group: 'Kho', icon: '⚓', title: 'Điểm lấy cont → Kho chung / Vị trí (nhập file MUA)', short: 'Điểm lấy cont', idField: 'code', upperId: true,
+    help: 'Nhập PO từ file MUA: mỗi cont lấy cột ĐIỂM LẤY CONT (sheet COST CONT) tra bảng này để biết PO nhập vào Kho chung nào, vị trí nào '
+      + '(VD CATLAI → Kho Cảng, vị trí CẢNG CÁT LÁI). Kho pháp nhân chọn theo pháp nhân của dòng (VAP → kho VAP trong Kho chung). '
+      + 'Nhập xong hệ thống tự ghi nhập kho chung và lập STO chuyển về Kho Đức Hòa. Có thể nhập thẳng file KHO - VANTAI.xlsx (sheet Kho - Vị trí).',
+    fields: [
+      { key: 'code', label: 'Điểm lấy cont', type: 'text', required: true, help: 'Ghi đúng như cột ĐIỂM LẤY CONT trong file MUA. Bắt buộc. VD: CATLAI, SP-ITC, KHO VĨNH CƯỜNG (khoảng trắng, gạch ngang không phân biệt)' },
+      { key: 'group', label: 'Kho chung', type: 'ref', ref: 'warehouseGroups', required: true,
+        help: 'Bắt buộc. Mã hoặc tên Kho chung. VD: KHOCANG hoặc KHO CẢNG, KHO NGOẠI QUAN, MUANOIDIA, LINHPHAT, SOTRANS, BÃI XE' },
+      { key: 'location', label: 'Vị trí hệ thống', type: 'text',
+        help: 'Không bắt buộc. Mã vị trí trong Kho chung. VD: CẢNG CÁT LÁI. Để trống với kho 3PL không quản lý vị trí (Sotrans, Linh Phát): hệ thống dùng vị trí chung của kho đó' },
+      { key: 'note', label: 'Ghi chú', type: 'text' },
+      { key: 'active', label: 'Đang dùng', type: 'checkbox', default: true },
+    ],
+  },
+  {
     key: 'warehouses', group: 'Kho', icon: '🏬', title: 'Danh sách kho', short: 'Danh sách kho', idField: 'code',
     fields: [
       { key: 'code', label: 'Mã kho', type: 'text', required: true },
@@ -422,6 +438,17 @@ export const CATALOGS = [
         help: 'Job = 1 xe lấy / giao nhiều điểm. Cước Job tính theo cách này rồi phân bổ về từng Shipment theo tấn' },
       { key: 'extraStopFee', label: 'Phí mỗi điểm lấy / giao thêm (đ)', type: 'number', help: 'Cách A: cộng phí này cho mỗi điểm ngoài 1 điểm lấy + 1 điểm giao' },
       { key: 'active', label: 'Đang hợp tác', type: 'checkbox', default: true },
+    ],
+  },
+  {
+    // Nhập PO từ file MUA (LE 07/12/2026): cột NHÀ VẬN CHUYỂN của sheet COST CONT → Đơn vị vận tải của STO về Đức Hòa
+    key: 'carrierAliases', group: 'Vận tải', icon: '🔁', title: 'Nhà vận chuyển (file MUA) → Đơn vị vận tải', short: 'Tên nhà vận chuyển', idField: 'code', upperId: true,
+    help: 'Nhập PO từ file MUA: cột NHÀ VẬN CHUYỂN (sheet COST CONT) tra bảng này để ghi Đơn vị vận tải vào STO chuyển về Kho Đức Hòa (VD ANHGIAP → LEPHAT). '
+      + 'Tên trùng mã đơn vị vận tải thì không cần khai. Có thể nhập thẳng file KHO - VANTAI.xlsx (sheet Vận tải).',
+    fields: [
+      { key: 'code', label: 'Nhà vận chuyển', type: 'text', required: true, help: 'Bắt buộc. Ghi đúng như cột NHÀ VẬN CHUYỂN trong file MUA. VD: ANHGIAP, GHA-GP TOÀN CẦU' },
+      { key: 'carrier', label: 'Vận chuyển hệ thống', type: 'ref', ref: 'carriers', required: true, help: 'Bắt buộc. Mã đơn vị vận tải trong danh mục Đơn vị vận tải. VD: LEPHAT, GHA, QUANGLOC' },
+      { key: 'note', label: 'Ghi chú', type: 'text' },
     ],
   },
   {
