@@ -280,6 +280,7 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
     { key: 'company', label: 'Công ty', render: (o) => <CompanyBadge code={o.company} /> },
     { key: 'refNo', label: 'Số Ecount', cls: 'mono', render: (o) => o.refNo, hideDefault: true },
     { key: 'date', label: 'Ngày tạo đơn', cls: 'nowrap', date: true, render: (o) => fmtDate(o.date) },
+    { key: 'conts', ...(type === 'PO' ? {} : { extra: true }), label: 'Số cont', cls: 'mono small', sortVal: (o) => orderConts(o).join(', '), render: (o) => orderConts(o).join(', ') },
     ...(sto ? [] : [{ key: 'party', label: meta.partyLabel, cls: 'nowrap', sortVal: (o) => partyText(o), render: (o) => partyText(o) }, { key: 'sales', label: 'Sale phụ trách', cls: 'small', render: (o) => o.sales || '' }]),
     ...customHead.map((f) => ({ key: f.key, label: f.label, num: NUMERIC.includes(f.type), date: f.type === 'date', sortVal: (o) => (f.key === 'orderKind' ? kindOf(o) : o[f.key]), render: (o) => displayValue(f, f.key === 'orderKind' ? kindOf(o) : o[f.key], false, moneyUnit(f, o, fxLists)) })),
     ...(sto ? [{ key: 'from', label: 'Kho xuất', sortVal: (o) => whFullNames(uniqText(o, lineFrom)), render: (o) => whFullNames(uniqText(o, lineFrom)) }, { key: 'to', label: 'Kho nhập', sortVal: (o) => whFullNames(uniqText(o, lineTo)), render: (o) => whFullNames(uniqText(o, lineTo)) }]
@@ -299,7 +300,6 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
     // Trường tự thêm ở dòng hàng (kể cả công thức như Thành tiền, trường riêng tư mình được xem): mỗi dòng một giá trị
     ...customLine.map((f) => ({ key: `l_${f.key}`, extra: true, label: f.label, cls: 'nowrap', num: NUMERIC.includes(f.type) || (f.type === 'formula' && f.resultType !== 'text'),
       sortVal: (o) => (o.lines || []).map((l) => l[f.key]).filter((v) => v !== '' && v != null), render: (o) => lineValues(o, f, moneyUnit(f, o, fxLists)) })),
-    { key: 'conts', extra: true, label: 'Số cont', cls: 'mono small', sortVal: (o) => orderConts(o).join(', '), render: (o) => orderConts(o).join(', ') },
     { key: 'plate', extra: true, label: 'Số xe', cls: 'nowrap', sortVal: (o) => o.transport?.plate || '', render: (o) => (o.transport?.plate ? <span className="plate">{o.transport.plate}</span> : '') },
     { key: 'goodsStatus', extra: true, label: 'TTHH', sortVal: (o) => uniqText(o, (_, l) => l.goodsStatus), render: (o) => uniqText(o, (_, l) => l.goodsStatus) },
     { key: 'lineNote', extra: true, label: 'Ghi chú dòng', cls: 'small', sortVal: (o) => uniqText(o, (_, l) => l.note), render: (o) => uniqText(o, (_, l) => l.note) },
@@ -320,6 +320,14 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
     if (hiddenBase.includes('date')) setHiddenBase(hiddenBase.filter((k) => k !== 'date'));
     setDateOn(true);
   }, [dateOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Cột Số cont của PO (LE 07/12/2026): người đã lưu thứ tự cột thì chèn 1 lần ngay sau Ngày tạo đơn, bỏ ẩn nếu có
+  const [contOn, setContOn] = usePref(`orderListContOn:${type}`, false);
+  useEffect(() => {
+    if (contOn || type !== 'PO') return;
+    if (hiddenBase.includes('conts')) setHiddenBase(hiddenBase.filter((k) => k !== 'conts'));
+    if (colOrder?.length && !colOrder.includes('conts')) { const o = [...colOrder]; o.splice(o.includes('date') ? o.indexOf('date') + 1 : 1, 0, 'conts'); setColOrder(o); }
+    setContOn(true);
+  }, [contOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const orderedCols = orderCols(cols, colOrder);
   const colKeys = orderedCols.map((c) => c.key);
   const shownCols = orderedCols.filter((c) => c.locked || !hidden.includes(c.key));
