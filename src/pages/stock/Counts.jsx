@@ -1,4 +1,4 @@
-import { countable, locsOfWh, whLabel } from '../../lib/whGroups';
+import { allGroups, countable, groupOf, hasKeeper, locsOfWh, whLabel } from '../../lib/whGroups';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
@@ -8,7 +8,7 @@ import { Empty, ErrorBox, Field, Modal } from '../../components/ui';
 import { exportSheets } from '../../lib/excel';
 import { vnDate } from '../../lib/trips';
 import { fmtDate, fmtInt, fmtNum, matchQ } from '../../lib/utils';
-import { COUNT_KINDS, COUNT_STATUS, assigneeText, countWhs, createCount, isAssigned, itemsMoved, lineResult, lineWh, loadLines, pickStock, scopeText, whsText } from '../../lib/counts';
+import { COUNT_KINDS, COUNT_STATUS, assigneeText, countWhs, createCount, isAssigned, itemsMoved, lineResult, lineWh, loadLines, locCmp, pickStock, scopeText, whsText } from '../../lib/counts';
 import Select from '../../components/Select';
 import MultiPick from '../../components/MultiPick';
 import { KeeperPick, RecountModal } from './CountRecount';
@@ -72,7 +72,7 @@ function List({ counts, loading, email }) {
         </div>
       )}
       <p className="hint">
-        Chỉ làm ở <b>kho Đức Hòa</b> (chọn được nhiều kho pháp nhân cùng lúc để đi đếm 1 lần). Quản trị lập lệnh theo <b>hàng có giao dịch</b> hoặc <b>mã hàng chọn</b>, giao cho thủ kho;
+        Chọn <b>Kho chung</b> và 1 hoặc nhiều <b>kho riêng</b> để đi đếm 1 lần. Quản trị lập lệnh theo <b>mã hàng</b>, <b>vị trí từ – đến / dãy</b> hoặc <b>hàng phát sinh nhập / xuất</b>, giao cho thủ kho;
         thủ kho mở app (📱 Đếm) thấy Vị trí, Mã hàng, SL hệ thống và nhập SL thực kiểm. Quản trị xem báo cáo chênh lệch, tạo lệnh đếm lại các dòng lệch, rồi duyệt điều chỉnh tồn.
       </p>
       <div className="filters">
@@ -119,30 +119,50 @@ function List({ counts, loading, email }) {
   );
 }
 
-const SCOPES = [['moved', 'Hàng có giao dịch'], ['items', 'Chọn mã hàng'], ['all', 'Toàn bộ tồn']];
+const SCOPES = [['items', 'Theo mã hàng'], ['loc', 'Theo vị trí / dãy'], ['moved', 'Hàng phát sinh nhập / xuất'], ['all', 'Toàn bộ tồn']];
+// Dãy = phần chữ đầu mã vị trí (A01 → A, N12 → N)
+const aisleOf = (loc) => (String(loc || '').trim().toUpperCase().match(/^[A-Z]+/) || [''])[0];
 
 function CreateCount({ onClose }) {
-  const { email, name } = useApp();
+  const { email, name, whTick } = useApp();
   const myWhs = useMyWarehouses();
-  const dhWhs = useMemo(() => myWhs.filter((w) => countable(w.code)), [myWhs]);
+  const mineSet = useMemo(() => new Set(myWhs.map((w) => w.code)), [myWhs]);
+  // Kho chung có kho mình được giao (Kho Đức Hòa có thủ kho lên đầu)
+  const groups = useMemo(() => allGroups().map((g) => ({ ...g, mine: g.members.filter((m) => mineSet.has(m)) })).filter((g) => g.mine.length)
+    .sort((a, b) => Number(hasKeeper(b.code)) - Number(hasKeeper(a.code)) || String(a.code).localeCompare(String(b.code))), [mineSet, whTick]); // eslint-disable-line react-hooks/exhaustive-deps
   const [opCo] = useOpCompany();
   const items = useCollection('items').rows;
   const itemMap = useMemo(() => new Map(items.map((i) => [i.code, i])), [items]);
-  const [f, setF] = useState({ kind: 'cycle', company: opCo || '', warehouses: [], date: vnDate(), mode: 'moved', movedFrom: vnDate(), movedTo: vnDate(),
-    items: [], locFrom: '', locTo: '', areas: '', showSys: true, assignees: [], note: '' });
+  const [f, setF] = useState({ kind: 'cycle', company: opCo || '', group: null, warehouses: [], date: vnDate(), mode: 'items', movedFrom: vnDate(), movedTo: vnDate(),
+    items: [], locFrom: '', locTo: '', aisles: [], showSys: true, assignees: [], note: '' });
   const set = (p) => setF((x) => ({ ...x, ...p }));
-  // Mặc định chọn hết các kho Đức Hòa được giao
-  useEffect(() => { if (!f.warehouses.length && dhWhs.length) set({ warehouses: dhWhs.map((w) => w.code) }); }, [dhWhs.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Kho riêng chọn được: thành viên Kho chung đã chọn, không chọn Kho chung thì mọi kho được giao
+  const grp = groups.find((g) => g.code === f.group);
+  const whOpts = grp ? myWhs.filter((w) => grp.mine.includes(w.code)) : myWhs;
+  // Mặc định: Kho chung đầu tiên (Đức Hòa), chọn hết kho riêng của nó; chưa có Kho chung thì các kho Đức Hòa
+  useEffect(() => {
+    if (f.group !== null || !myWhs.length) return;
+    const g = groups[0];
+    if (g) set({ group: g.code, warehouses: g.mine });
+    else set({ group: '', warehouses: myWhs.filter((w) => countable(w.code)).map((w) => w.code) });
+  }, [groups, myWhs.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickGroup = (code) => {
+    const g = groups.find((x) => x.code === code);
+    set({ group: code, warehouses: g ? g.mine : [], items: [], locFrom: '', locTo: '', aisles: [] });
+  };
   const whs = f.warehouses;
   const { rows: stock, loading } = useStockMulti(whs);
   const locRows = useCollection('locations').rows;
-  const locs = [...new Set(whs.flatMap((w) => locsOfWh(locRows, w).map((l) => l.code)))];
+  const locs = useMemo(() => [...new Set([...whs.flatMap((w) => locsOfWh(locRows, w).map((l) => l.code)), ...stock.filter((r) => whs.includes(r.warehouse)).map((r) => r.location)].filter(Boolean))]
+    .sort(locCmp), [locRows, stock, whs.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const aisles = useMemo(() => [...new Set(locs.map(aisleOf).filter(Boolean))].sort(), [locs]);
   const [moved, setMoved] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const ex = useExtraFields('stockCount');
+  const byLoc = f.mode === 'loc';
   const scope = {
-    locFrom: f.locFrom.trim(), locTo: f.locTo.trim(), areas: f.areas.trim(), mode: f.mode,
+    mode: f.mode, locFrom: byLoc ? f.locFrom.trim() : '', locTo: byLoc ? f.locTo.trim() : '', areas: byLoc ? f.aisles.join(', ') : '',
     ...(f.mode === 'items' ? { items: f.items } : {}), ...(f.mode === 'moved' ? { movedFrom: f.movedFrom, movedTo: f.movedTo || f.movedFrom } : {}),
   };
   const whKey = whs.join(',');
@@ -153,7 +173,7 @@ function CreateCount({ onClose }) {
     itemsMoved(whs, f.movedFrom, f.movedTo || f.movedFrom).then((m) => !off && setMoved(m)).catch((e) => !off && setErr(e.message));
     return () => { off = true; };
   }, [f.mode, whKey, f.movedFrom, f.movedTo]); // eslint-disable-line react-hooks/exhaustive-deps
-  const preview = useMemo(() => pickStock(stock, { ...scope, warehouses: whs, company: f.company }, f.mode === 'moved' ? moved || new Set() : null),
+  const preview = useMemo(() => (f.mode === 'items' && !f.items.length) || (byLoc && !scope.locFrom && !scope.locTo && !f.aisles.length) ? [] : pickStock(stock, { ...scope, warehouses: whs, company: f.company }, f.mode === 'moved' ? moved || new Set() : null),
     [stock, f.company, whKey, scope.locFrom, scope.locTo, scope.areas, f.mode, f.items, moved]); // eslint-disable-line react-hooks/exhaustive-deps
   // Mã hàng có tồn ở các kho đã chọn (để chọn kiểm theo mã)
   const itemOpts = useMemo(() => {
@@ -164,13 +184,14 @@ function CreateCount({ onClose }) {
 
   const save = async () => {
     setErr('');
-    if (!whs.length) return setErr('Chọn ít nhất 1 kho Đức Hòa.');
+    if (!whs.length) return setErr('Chọn ít nhất 1 kho riêng.');
+    if (byLoc && !scope.locFrom && !scope.locTo && !f.aisles.length) return setErr('Chọn vị trí từ – đến hoặc dãy cần kiểm.');
     if (f.mode === 'items' && !f.items.length) return setErr('Chọn mã hàng cần kiểm.');
     if (f.kind === 'cycle' && !f.assignees.length) return setErr('Chọn thủ kho đi đếm.');
     if (ex.missing()) return setErr(`Vui lòng nhập: ${ex.missing()}`);
     setBusy(true);
     try {
-      const id = await createCount({ kind: f.kind, company: f.company, warehouses: whs, date: f.date, scope, blind: !f.showSys, assignees: f.assignees, note: f.note.trim(), ...ex.values() }, stock, itemMap, { email, name });
+      const id = await createCount({ kind: f.kind, company: f.company, group: f.group || '', warehouses: whs, date: f.date, scope, blind: !f.showSys, assignees: f.assignees, note: f.note.trim(), ...ex.values() }, stock, itemMap, { email, name });
       onClose(id);
     } catch (e) {
       setErr(e.code === 'permission-denied' ? 'Bạn không có quyền lập phiếu kiểm kê cho kho này.' : e.message);
@@ -182,41 +203,64 @@ function CreateCount({ onClose }) {
     <Modal title="Lập lệnh kiểm kê / cycle count" onClose={() => onClose('')} wide>
       <div className="seg" style={{ marginBottom: 12 }}>
         <button type="button" className={f.kind === 'cycle' ? 'on' : ''} onClick={() => set({ kind: 'cycle' })}>Cycle count</button>
-        <button type="button" className={f.kind === 'full' ? 'on' : ''} onClick={() => set({ kind: 'full', mode: 'all' })}>Kiểm kê (toàn kho / dãy vị trí)</button>
+        <button type="button" className={f.kind === 'full' ? 'on' : ''} onClick={() => set({ kind: 'full', mode: f.mode === 'loc' ? 'loc' : 'all' })}>Kiểm kê (toàn kho / dãy vị trí)</button>
       </div>
-      {!dhWhs.length && <div className="error-box">Kiểm kê chỉ áp dụng cho kho Đức Hòa, bạn chưa được giao kho Đức Hòa nào.</div>}
+      {!myWhs.length && <div className="error-box">Bạn chưa được giao kho nào.</div>}
       <div className="form-grid">
-        <Field label="Kho Đức Hòa" required help="Chọn nhiều kho pháp nhân để đi đếm 1 lần">
+        <Field label="Kho chung" help="Chọn Kho chung rồi chọn 1 hoặc nhiều kho riêng (pháp nhân) để đi đếm 1 lần">
+          <Select searchable value={f.group || ''} onChange={(e) => pickGroup(e.target.value)}>
+            <option value="">-- Không theo Kho chung (mọi kho được giao) --</option>
+            {groups.map((g) => <option key={g.code} value={g.code} data-search={g.mine.join(' ')}>{g.code} – {g.name || ''} ({g.mine.join(', ')})</option>)}
+          </Select>
+        </Field>
+        <Field label="Kho riêng" required help={grp ? `Kho thuộc ${grp.name || grp.code}` : 'Gõ mã hoặc tên kho để tìm'}>
           <MultiPick value={whs} onChange={(v) => set({ warehouses: v, items: [] })} allLabel="-- Chọn kho --" unit="kho"
-            opts={dhWhs.map((w) => ({ value: w.code, label: whLabel(w.code), short: w.code }))} />
+            quick={grp ? [] : groups.map((g) => ({ label: g.name || g.code, values: g.mine }))}
+            opts={whOpts.map((w) => ({ value: w.code, label: whLabel(w.code), short: w.code, group: groupOf(w.code)?.name || '' }))} />
         </Field>
         <Field label="Công ty"><CompanyPicker value={f.company} onChange={(v) => set({ company: v })} /></Field>
         <Field label="Ngày kiểm" required><input type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} /></Field>
-        <Field label="Kiểm theo" full>
+        <Field label="Phương pháp kiểm kê" full>
           <div className="seg">
             {SCOPES.map(([k, l]) => <button key={k} type="button" className={f.mode === k ? 'on' : ''} onClick={() => set({ mode: k })}>{l}</button>)}
           </div>
         </Field>
         {f.mode === 'moved' && <>
-          <Field label="Có giao dịch từ ngày" required><input type="date" value={f.movedFrom} onChange={(e) => set({ movedFrom: e.target.value })} /></Field>
+          <Field label="Phát sinh nhập / xuất từ ngày" required><input type="date" value={f.movedFrom} onChange={(e) => set({ movedFrom: e.target.value })} /></Field>
           <Field label="Đến ngày" required><input type="date" value={f.movedTo} onChange={(e) => set({ movedTo: e.target.value })} /></Field>
         </>}
         {f.mode === 'items' && (
-          <Field label="Mã hàng cần kiểm" required full help="Chỉ hiện mã đang có tồn ở kho đã chọn">
+          <Field label="Mã hàng cần kiểm" required full help="Chỉ hiện mã đang có tồn ở kho đã chọn, gõ mã / tên để tìm">
             <MultiPick value={f.items} onChange={(v) => set({ items: v })} opts={itemOpts} allLabel="-- Chọn mã hàng --" unit="mã" />
           </Field>
         )}
+        {byLoc && <>
+          <Field label="Từ vị trí" help="Để trống = đầu kho">
+            <Select searchable value={f.locFrom} onChange={(e) => set({ locFrom: e.target.value })}>
+              <option value="">-- Đầu kho --</option>{locs.map((l) => <option key={l} value={l}>{l}</option>)}
+            </Select>
+          </Field>
+          <Field label="Đến vị trí" help="Để trống = cuối kho">
+            <Select searchable value={f.locTo} onChange={(e) => set({ locTo: e.target.value })}>
+              <option value="">-- Cuối kho --</option>{locs.filter((l) => !f.locFrom || locCmp(l, f.locFrom) >= 0).map((l) => <option key={l} value={l}>{l}</option>)}
+            </Select>
+          </Field>
+          <Field label="Theo dãy" full help="Bấm chọn 1 hoặc nhiều dãy (chữ đầu mã vị trí). Kết hợp được với Từ – Đến vị trí">
+            <div className="seg" style={{ flexWrap: 'wrap' }}>
+              {aisles.map((a) => <button key={a} type="button" className={f.aisles.includes(a) ? 'on' : ''}
+                onClick={() => set({ aisles: f.aisles.includes(a) ? f.aisles.filter((x) => x !== a) : [...f.aisles, a].sort() })}>Dãy {a}</button>)}
+              {!aisles.length && <span className="small">Kho đã chọn chưa có vị trí</span>}
+              {f.aisles.length > 0 && <button type="button" onClick={() => set({ aisles: [] })}>✕ Bỏ chọn dãy</button>}
+            </div>
+          </Field>
+        </>}
         <Field label="Thủ kho đi đếm" required={f.kind === 'cycle'}><KeeperPick whs={whs} value={f.assignees} onChange={(v) => set({ assignees: v })} /></Field>
         <Field label="Số hệ thống">
           <label className="small"><input type="checkbox" checked={f.showSys} onChange={(e) => set({ showSys: e.target.checked })} /> Thủ kho thấy SL hệ thống khi đếm (bỏ tích = đếm mù)</label>
         </Field>
-        <Field label="Từ vị trí"><input list="kk-locs" value={f.locFrom} onChange={(e) => set({ locFrom: e.target.value })} placeholder="Để trống = đầu kho" /></Field>
-        <Field label="Đến vị trí"><input list="kk-locs" value={f.locTo} onChange={(e) => set({ locTo: e.target.value })} placeholder="Để trống = cuối kho" /></Field>
-        <Field label="Khu vực (đầu mã vị trí)" help="Vd. A, B1 (cách nhau dấu phẩy)"><input value={f.areas} onChange={(e) => set({ areas: e.target.value })} /></Field>
         <Field label="Ghi chú" full><input value={f.note} onChange={(e) => set({ note: e.target.value })} /></Field>
       </div>
       <ExtraFields ex={ex} />
-      <datalist id="kk-locs">{locs.map((l) => <option key={l} value={l} />)}</datalist>
       <p className="small">
         {loading || (f.mode === 'moved' && !moved && whs.length) ? 'Đang tải tồn kho…' : <>Lệnh sẽ có <b>{fmtInt(preview.length)}</b> dòng tồn ({fmtNum(preview.reduce((s, r) => s + Number(r.kg || 0), 0), 3)} kg) ở {new Set(preview.map((r) => r.location)).size} vị trí, {new Set(preview.map((r) => r.item)).size} mã hàng.</>}
         {' '}Số hệ thống được chụp lại lúc lập lệnh.
