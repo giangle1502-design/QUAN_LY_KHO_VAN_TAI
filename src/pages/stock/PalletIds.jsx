@@ -10,7 +10,10 @@ import { usePref } from '../../lib/prefs';
 import { dragHeadProps, orderCols } from '../../lib/colOrder';
 import { ColumnPicker } from '../../components/FormTools';
 import { useTableTools } from '../../components/TableTools';
-import { CloseButton, ErrorBox } from '../../components/ui';
+import { CloseButton, ErrorBox, Field, Modal } from '../../components/ui';
+import Select from '../../components/Select';
+import { postMovement } from '../../lib/stock';
+import { vnDate } from '../../lib/trips';
 import CompanyBadge from '../../components/CompanyBadge';
 import MultiPick from '../../components/MultiPick';
 
@@ -29,7 +32,8 @@ export default function PalletIds() {
 }
 
 function PalletIdsTab() {
-  const { isAdmin, email, name } = useApp();
+  const { isAdmin, email, name, hasRole } = useApp();
+  const [xfer, setXfer] = useState(null); // chuyển kg giữa 2 pallet: { from, to }
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') || 'list';
   const warehouses = useMyWarehouses();
@@ -53,7 +57,7 @@ function PalletIdsTab() {
   const pallets = useMemo(() => stock.flatMap((r) => (Array.isArray(r.pids) ? r.pids : []).map((p) => ({
     _id: p.id, id: p.id, kg: num(p.kg), stockId: r._id, warehouse: r.warehouse, company: r.company || '', location: r.location, item: r.item,
     itemName: r.itemName || itemMap.get(r.item)?.name || '', lot: r.lot || '', goodsStatus: r.goodsStatus || '', pledgee: r.pledgee || '', inDate: r.inDate || '',
-    from: p.from || '',
+    from: p.from || '', rowKg: num(r.kg), rowBags: num(r.bags), mfgDate: r.mfgDate || '', expDate: r.expDate || '',
   }))), [stock, itemMap]);
   // Dòng tồn còn kg chưa có mã
   const missing = useMemo(() => stock.map((r) => {
@@ -159,6 +163,8 @@ function PalletIdsTab() {
       {msg && <div className="ok-box" style={{ marginBottom: 10 }}>{msg}</div>}
       {prog && <div className="hint" style={{ marginBottom: 10 }}>Đang cấp mã: {fmtInt(prog.done)}/{fmtInt(prog.total)} dòng tồn…</div>}
 
+      {xfer && <PalletTransfer pallets={pallets} init={xfer} user={{ email, name }} onClose={() => setXfer(null)}
+        onDone={(id, t) => { setXfer(null); setSel(new Set()); setMsg(`Đã chuyển ${fmtNum(t.kg, 2)} kg từ pallet ${t.from} sang ${t.to} (phiếu chuyển vị trí ${id}).${t.empty ? ` Pallet ${t.from} đã hết hàng, mã được đóng.` : ''}`); }} />}
       <div className="card">
         <div className="filters" style={{ padding: '8px 12px', flexWrap: 'wrap' }}>
           <MultiPick value={whSel.filter((c) => pidWhs.some((w) => w.code === c))} onChange={setWhSel} allLabel="Mọi kho in nhãn" unit="kho"
@@ -168,6 +174,8 @@ function PalletIdsTab() {
           <div className="actions" style={{ marginLeft: 'auto' }}>
             {tab === 'list' && <Link className={'btn' + (printIds.length ? ' primary' : ' disabled')} to={printIds.length ? `/kho/ma-pallet/in?ids=${printIds.join(',')}` : '#'} target={printIds.length ? '_blank' : undefined}
               onClick={(e) => { if (!printIds.length) { e.preventDefault(); setErr('Tick các pallet cần in nhãn.'); } }}>🏷️ In nhãn ({printIds.length})</Link>}
+            {tab === 'list' && hasRole('thu_kho') && <button type="button" className="btn" disabled={!on} title="Chuyển số kg từ 1 pallet sang 1 pallet khác cùng mã hàng, lot (VD gộp 2 pallet lẻ)"
+              onClick={() => { const t = [...sel].filter((id) => pallets.some((p) => p.id === id)); setXfer({ from: t[0] || '', to: t[1] || '' }); }}>⇄ Chuyển kg giữa pallet</button>}
             {tab === 'missing' && isAdmin && <button type="button" className="btn primary" disabled={busy || !on || !view.length} onClick={assign}>🔖 Cấp mã {sel.size ? `${sel.size} dòng đã tick` : `${fmtInt(view.length)} dòng đang hiện`}</button>}
             <button type="button" className="btn" disabled={!view.length} onClick={excel}>⬇ Excel</button>
             {tools.toolbar}
@@ -200,5 +208,76 @@ function PalletIdsTab() {
         </div>
       </div>
     </div>
+  );
+}
+
+// Chuyển số lượng từ 1 mã pallet sang 1 mã pallet khác (cùng kho, mã hàng, lot, tình trạng, pháp nhân).
+// Lưu thành 1 phiếu chuyển vị trí (CV) để có lịch sử và hủy được; pallet nguồn hết kg thì mã đóng lại.
+function PalletTransfer({ pallets, init, user, onClose, onDone }) {
+  const [from, setFrom] = useState(init.from || '');
+  const [to, setTo] = useState(init.to || '');
+  const src = pallets.find((p) => p.id === from);
+  const [kg, setKg] = useState(src ? String(src.kg) : '');
+  const [note, setNote] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const label = (p) => `${p.id} · ${p.item} · lot ${p.lot || '-'} · ${p.location} · ${fmtNum(p.kg, 2)} kg${p.goodsStatus && p.goodsStatus !== 'KTC' ? ` · ${p.goodsStatus}` : ''}`;
+  const same = (a, b) => a.warehouse === b.warehouse && a.item === b.item && (a.lot || '') === (b.lot || '') && a.goodsStatus === b.goodsStatus
+    && (a.pledgee || '') === (b.pledgee || '') && (a.company || '') === (b.company || '');
+  const targets = src ? pallets.filter((p) => p.id !== src.id && same(p, src)).sort((a, b) => (a.location === src.location ? 0 : 1) - (b.location === src.location ? 0 : 1) || a.id.localeCompare(b.id)) : [];
+  const dst = targets.find((p) => p.id === to);
+  const pickFrom = (v) => { setFrom(v); const p = pallets.find((x) => x.id === v); setKg(p ? String(p.kg) : ''); if (p && !pallets.some((x) => x.id === to && x.id !== v && same(x, p))) setTo(''); };
+  const save = async () => {
+    setErr('');
+    const k = Math.round(num(kg) * 1000) / 1000;
+    if (!src) return setErr('Chọn pallet nguồn.');
+    if (!dst) return setErr('Chọn pallet đích (cùng kho, mã hàng, lot, tình trạng, pháp nhân với pallet nguồn).');
+    if (!(k > 0)) return setErr('Nhập số kg chuyển.');
+    if (k > src.kg + 0.001) return setErr(`Pallet ${src.id} chỉ còn ${fmtNum(src.kg, 2)} kg.`);
+    setBusy(true);
+    try {
+      const bags = src.rowKg > 0 ? Math.round((src.rowBags * k / src.rowKg) * 1000) / 1000 : 0;
+      const res = await postMovement({ type: 'move', warehouse: src.warehouse, company: src.company || '', date: vnDate(), tripId: '', partyCode: '', partyName: '', shipCode: '',
+        reason: `Chuyển kg giữa pallet ${src.id} → ${dst.id}`, note: note.trim(), palletTransfer: true,
+        lines: [{ item: src.item, itemName: src.itemName, lot: src.lot, mfgDate: src.mfgDate, expDate: src.expDate, inDate: src.inDate,
+          location: src.location, toLocation: dst.location, goodsStatus: src.goodsStatus, pledgee: src.pledgee, company: src.company,
+          bags, pallets: 0, kg: k, pidFrom: src.id, pidTo: dst.id }] }, user);
+      onDone(typeof res === 'string' ? res : res.id, { from: src.id, to: dst.id, kg: k, empty: k >= src.kg - 0.001 });
+    } catch (e) { setErr(e.message); }
+    setBusy(false);
+  };
+  return (
+    <Modal title="⇄ Chuyển số lượng giữa 2 mã pallet" onClose={onClose} dirty={!!(from || to)}>
+      <p className="hint">Chuyển kg từ pallet nguồn sang pallet đích cùng kho, mã hàng, lot, tình trạng và pháp nhân (VD gộp 2 pallet lẻ thành 1). Pallet nguồn hết kg thì mã được đóng. Hệ thống lưu 1 phiếu chuyển vị trí để xem lịch sử và hủy được.</p>
+      <div className="form-grid">
+        <Field label="Pallet nguồn" required full>
+          <Select searchable value={from} onChange={(e) => pickFrom(e.target.value)}>
+            <option value="">-- Gõ / quét mã pallet nguồn --</option>
+            {pallets.map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}
+          </Select>
+        </Field>
+        <Field label="Pallet đích" required full help={src && !targets.length ? 'Không có pallet nào khác cùng mã hàng, lot, tình trạng, pháp nhân ở kho này.' : 'Chỉ hiện pallet cùng kho, mã hàng, lot, tình trạng, pháp nhân; cùng vị trí xếp trước'}>
+          <Select searchable value={to} onChange={(e) => setTo(e.target.value)} disabled={!src}>
+            <option value="">-- Gõ / quét mã pallet đích --</option>
+            {targets.map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}
+          </Select>
+        </Field>
+        <Field label="Số kg chuyển" required>
+          <div className="row" style={{ gap: 6 }}>
+            <input type="number" step="any" min="0" value={kg} onChange={(e) => setKg(e.target.value)} style={{ width: 140 }} />
+            {src && <button type="button" className="btn sm" onClick={() => setKg(String(src.kg))}>Tất cả ({fmtNum(src.kg, 2)})</button>}
+          </div>
+        </Field>
+        <Field label="Ghi chú"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="VD: gộp pallet lẻ" /></Field>
+      </div>
+      {src && dst && num(kg) > 0 && <div className="small" style={{ margin: '6px 0' }}>
+        Sau khi chuyển: <b>{src.id}</b> còn {fmtNum(Math.max(0, src.kg - num(kg)), 2)} kg{src.kg - num(kg) <= 0.001 ? ' (đóng mã)' : ''} · <b>{dst.id}</b> có {fmtNum(dst.kg + num(kg), 2)} kg{src.location !== dst.location ? ` (chuyển từ vị trí ${src.location} sang ${dst.location})` : ''}
+      </div>}
+      <ErrorBox error={err} />
+      <div className="form-actions">
+        <button type="button" className="btn ghost" onClick={onClose}>Hủy</button>
+        <button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? 'Đang lưu…' : '💾 Chuyển'}</button>
+      </div>
+    </Modal>
   );
 }
