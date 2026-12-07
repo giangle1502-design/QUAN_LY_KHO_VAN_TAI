@@ -582,12 +582,12 @@ service cloud.firestore {
       allow read: if coll == 'vehicles' && txOk() && resource.data.get('carrier', '') == txCarrier();
       allow read: if isStaff() && coll in [
         'companies', 'partners', 'soldto', 'shipto', 'items', 'goodsStatus', 'pledgees', 'suppliers', 'warehouses', 'warehouseGroups',
-        'locations', 'docks', 'reasons', 'carriers', 'vehicles', 'drivers', 'codeRules', 'pallets', 'pickupPoints', 'handlers'];
+        'locations', 'docks', 'reasons', 'carriers', 'vehicles', 'drivers', 'codeRules', 'pallets', 'pickupPoints', 'handlers', 'contPickups', 'carrierAliases'];
       allow read: if isOffice() && coll == 'freightRates';
       allow read: if isGuard() && coll in ['warehouses', 'warehouseGroups', 'docks', 'reasons', 'carriers'];
       allow create, update: if isAdmin() && coll in [
         'companies', 'partners', 'soldto', 'shipto', 'items', 'goodsStatus', 'pledgees', 'suppliers', 'warehouses', 'warehouseGroups',
-        'locations', 'docks', 'reasons', 'carriers', 'vehicles', 'drivers', 'codeRules', 'freightRates', 'pallets', 'pickupPoints', 'handlers'];
+        'locations', 'docks', 'reasons', 'carriers', 'vehicles', 'drivers', 'codeRules', 'freightRates', 'pallets', 'pickupPoints', 'handlers', 'contPickups', 'carrierAliases'];
       // Kinh doanh, kế toán thêm/sửa nhanh khách hàng, địa chỉ giao, mã hàng ngay khi lập đơn (không xóa)
       allow create, update: if coll in ['partners', 'soldto', 'shipto', 'items', 'suppliers'] && (hasRole('kinh_doanh') || hasRole('ke_toan'));
       // Kế toán quản lý bảng giá cước

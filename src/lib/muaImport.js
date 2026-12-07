@@ -26,7 +26,7 @@ export function packingOf(v) {
 const COST = {
   bct: ['bct', 'so bct', 'so ct'], company: ['phap nhan'], supplier: ['ncc', 'ma ncc'], item: ['ma hang'],
   qty: ['so luong 1 cont'], contType: ['loai cont'], contNo: ['so cont'], deliveryDate: ['ngay giao'], dest: ['diem giao'],
-  pledged: ['hang cam'], packing: ['hinh thuc van chuyen'], customsNo: ['so to khai'], customsDate: ['ngay khai'], customsLane: ['luong khai'], shippingLine: ['hang tau'], bookingNo: ['so bill'],
+  pledged: ['hang cam'], packing: ['hinh thuc van chuyen'], pickup: ['diem lay cont'], carrier: ['nha van chuyen'], customsNo: ['so to khai'], customsDate: ['ngay khai'], customsLane: ['luong khai'], shippingLine: ['hang tau'], bookingNo: ['so bill'],
 };
 const MUA = {
   bct: ['so ct', 'bct', 'so bct'], company: ['phap nhan'], importKind: ['hinh thuc'], supplier: ['ma ncc'], supplierName: ['ten ncc'],
@@ -146,6 +146,7 @@ export function parseMuaWorkbook(wb, dest = MUA_DESTS) {
       packing: packingOf(cell(ct, x, 'packing')) || packByBct.get(bct) || '', packingRead: txt(cell(ct, x, 'packing')),
       contNo: txt(cell(ct, x, 'contNo')).toUpperCase(), contType: txt(cell(ct, x, 'contType')),
       deliveryDate: toYmd(cell(ct, x, 'deliveryDate')), eta: toYmd(mv('eta')), dest: txt(cell(ct, x, 'dest')), head,
+      pickup: txt(cell(ct, x, 'pickup')), carrierRead: txt(cell(ct, x, 'carrier')),
     });
   }
   // Thống kê điểm giao của file (để biết vì sao không có dòng nào)

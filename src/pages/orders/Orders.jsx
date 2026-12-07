@@ -23,6 +23,7 @@ import SOForm from './SOForm';
 import OrderGrid from './OrderGrid';
 import { ScanButton } from '../../components/ScanSlip';
 import { MuaImportButton } from './MuaImport';
+import PortFlowBox, { PortFlowBadge } from './PortFlowBox';
 import DrtList, { DrtButton } from './Returns';
 import RtvList, { RtvButton } from './VendorReturns';
 import { ColumnPicker, WithAdd } from '../../components/FormTools';
@@ -281,7 +282,7 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
   const carrierName = useMemo(() => new Map(carrierRows.map((c) => [c.code || c._id, c.name || c.code])), [carrierRows]);
   const uniqText = (o, f) => [...new Set((o.lines || []).map((l) => f(o, l)).filter(Boolean))].join(', ');
   const cols = [
-    { key: 'id', label: 'Số đơn', locked: true, cls: 'mono nowrap', render: (o) => <>{o.id}{o.direct ? <span className="badge" title="Lập tự động khi nhập kho trực tiếp" style={{ marginLeft: 4 }}>trực tiếp</span> : null}</> },
+    { key: 'id', label: 'Số đơn', locked: true, cls: 'mono nowrap', render: (o) => <>{o.id}{o.direct ? <span className="badge" title="Lập tự động khi nhập kho trực tiếp" style={{ marginLeft: 4 }}>trực tiếp</span> : null}<PortFlowBadge o={o} />{o.fromPo ? <span className="badge" title={`Tự lập từ ${o.fromPo} (file MUA)`} style={{ marginLeft: 4 }}>từ {o.fromPo}</span> : null}</> },
     { key: 'company', label: 'Công ty', render: (o) => <CompanyBadge code={o.company} /> },
     { key: 'refNo', label: 'Số Ecount', cls: 'mono', render: (o) => o.refNo, hideDefault: true },
     { key: 'date', label: 'Ngày tạo đơn', cls: 'nowrap', date: true, render: (o) => fmtDate(o.date) },
@@ -573,6 +574,8 @@ function OrderDetail({ o, onClose, onEdit }) {
         </table>
       </div>
 
+      <PortFlowBox o={o} />
+      {o.fromPo && <p className="small">🔁 Lệnh chuyển kho tự lập từ đơn mua <b className="mono">{o.fromPo}</b> (file MUA): hàng đã xuất khỏi kho chung, chờ Kho Đức Hòa nhập.</p>}
       {o.type === 'PO' && !o.direct && <PoAllocations o={o} />}
       <div className="form-actions" style={{ justifyContent: 'flex-start', marginBottom: 8 }}><MoveButtons o={o} pend={pendIn.get(o.id)} wait={waitOut.get(o.id)} />
         <DrtButton so={o} />
