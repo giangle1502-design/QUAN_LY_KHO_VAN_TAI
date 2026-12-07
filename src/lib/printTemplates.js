@@ -219,6 +219,9 @@ export function fieldDefs(docType, fieldsOf) {
       { label: 'Số lớp/pallet', key: 'layers', get: (d, l) => d.items?.get(l.item)?.layersPerPallet || '' },
       { label: 'Công ty trên nhãn', key: 'labelCompany', get: (d) => d.labelCompany || d.co?.name || '' },
       { label: 'Dấu in lại', key: 'reprintMark', get: (d, l) => l.reprintMark || '' },
+      { label: 'Mã pallet hàng hóa', key: 'palletId', get: (d, l) => l.palletId || '' },
+      { label: 'QR mã pallet', key: 'palletQr', type: 'image', get: (d, l) => l.palletQr || '' },
+      { label: 'Mã vạch pallet', key: 'palletBar', type: 'image', get: (d, l) => l.palletBar || '' },
     );
   }
   return { head, line };
@@ -404,6 +407,8 @@ export function pageCss(tpl) {
 .tpl-sheet { width: ${w}mm; min-height: ${h}mm; padding: ${mg}mm; box-sizing: border-box; background: #fff; color: #000; margin: 0 auto 16px; box-shadow: 0 2px 10px rgba(0,0,0,.15); overflow: hidden; position: relative;
   font-family: ${tpl.fontFamily || FONTS[0][0]}; font-size: ${num(tpl.fontSize) || 13}px; line-height: ${num(tpl.lineHeight) || 1.35}; }
 .tpl-sheet.tpl-label { height: ${h}mm; }
+.tpl-sheet .tpl-pid-auto { position: absolute; bottom: 2mm; right: 2mm; display: flex; flex-direction: column; align-items: center; background: #fff; font-size: 11px; }
+.tpl-sheet .tpl-pid-auto img { width: 18mm; height: 18mm; }
 .tpl-sheet .tpl-reprint { position: absolute; top: 2mm; right: 2mm; font-size: 8px; font-weight: 700; border: 1px solid #000; padding: 0 3px; background: #fff; }
 .tpl-sheet p { margin: 0 0 3px; }
 .tpl-sheet h1, .tpl-sheet h2, .tpl-sheet h3 { margin: 6px 0; }

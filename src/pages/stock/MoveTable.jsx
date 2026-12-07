@@ -2,8 +2,9 @@ import { useMemo, useState } from 'react';
 import CompanyBadge from '../../components/CompanyBadge';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { useCollection, useMyWarehouses, useOpCompany, useOpWarehouse, useStock, useStockMulti, useWaitingOut } from '../../lib/hooks';
-import { locsOfWh, siblingsOf, whsForCo } from '../../lib/whGroups';
+import { useCollection, useMyWarehouses, useOpCompany, useOpWarehouse, useStockMulti, useWaitingOut } from '../../lib/hooks';
+import { allGroups, locWh, locsOfWh, siblingsOf, whLabel, whsForCo } from '../../lib/whGroups';
+import MultiPick from '../../components/MultiPick';
 import { MV_FORM } from '../../catalogs';
 import { estPallets, postMovement } from '../../lib/stock';
 import { vnDate } from '../../lib/trips';
@@ -41,23 +42,38 @@ export default function MoveTable() {
   const [whMem, setWhMem] = useOpWarehouse();
   const [opCo, setOpCo] = useOpCompany();
   const [co, setCo] = useState(opCo);
-  const wh = warehouses.find((w) => w.code === whMem) || (warehouses.length === 1 ? warehouses[0] : null);
-  const whCode = wh?.code || '';
+  // Chọn được nhiều kho (VD cả kho Đức Hòa của VAP, PLA, DAM): mỗi kho lưu 1 phiếu chuyển vị trí riêng
+  const [whList, setWhList] = usePref('move-table:whs', []);
+  const myCodes = useMemo(() => new Set(warehouses.map((w) => w.code)), [warehouses]);
+  const picked0 = (whList || []).filter((c) => myCodes.has(c));
+  const whs = picked0.length ? picked0 : myCodes.has(whMem) ? [whMem] : warehouses.length === 1 ? [warehouses[0].code] : [];
+  const whCode = whs[0] || '';
   const items = useCollection('items').rows;
   const itemMap = useMemo(() => new Map(items.map((i) => [i.code, i])), [items]);
-  const { rows: stockAll, loading } = useStock(whCode || '__none__');
+  const { rows: stockAll, loading } = useStockMulti(whs);
   // Hàng đang giữ cho phiếu xuất chờ giải chấp: chỉ chuyển phần còn lại
   const waitOut = useWaitingOut();
   const stock = useMemo(() => (!waitOut.byStock?.size ? stockAll : stockAll.map((r) => {
     const h = waitOut.byStock.get(r._id);
     return h ? { ...r, kg: r3(num(r.kg) - h.kg), bags: r3(num(r.bags) - h.bags), pallets: r3(num(r.pallets) - h.pallets), heldKg: h.kg } : r;
   }).filter((r) => num(r.kg) > 0.001)), [stockAll, waitOut]);
-  // Vị trí + chỗ trống: kho thuộc kho chung tính tồn của mọi kho pháp nhân dùng chung vị trí
-  const whLocations = locsOfWh(useCollection('locations').rows, whCode);
-  const sib = useStockMulti(whCode ? siblingsOf(whCode) : []);
+  // Vị trí + chỗ trống theo từng kho vật lý (kho chung): tính tồn của mọi kho pháp nhân dùng chung vị trí
+  const allLocs = useCollection('locations').rows;
+  const sib = useStockMulti([...new Set(whs.flatMap(siblingsOf))]);
   const occStock = sib.rows.length || !stockAll.length ? sib.rows : stockAll;
-  const locations = useMemo(() => withStockOccupancy(whLocations, occStock, itemMap), [whLocations, occStock, itemMap]);
-  const locBy = useMemo(() => new Map(locations.map((l) => [l.code, l])), [locations]);
+  const locSets = useMemo(() => {
+    const m = new Map();
+    for (const w of whs) {
+      const k = locWh(w);
+      if (m.has(k)) continue;
+      const list = withStockOccupancy(locsOfWh(allLocs, w), occStock, itemMap);
+      m.set(k, { wh: w, list, by: new Map(list.map((l) => [l.code, l])) });
+    }
+    return m;
+  }, [whs.join(','), allLocs, occStock, itemMap]); // eslint-disable-line react-hooks/exhaustive-deps
+  const EMPTY = { wh: '', list: [], by: new Map() };
+  const locsOf = (w) => locSets.get(locWh(w)) || EMPTY;
+  const locAt = (w, code) => locsOf(w).by.get(code);
   const ex = useExtraFields(MV_FORM.move);
 
   const [sel, setSel] = useState({}); // stockId → { kg: chuỗi, to }
@@ -72,15 +88,16 @@ export default function MoveTable() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
 
-  const changeWh = (v) => { setWhMem(v); setSel({}); setDone(''); setErr(''); };
+  const changeWhs = (v) => { setWhList(v); if (v.length === 1) setWhMem(v[0]); setSel({}); setDone(''); setErr(''); };
   const changeCo = (v) => { setCo(v); setOpCo(v); setSel({}); };
 
   const cols = [
+    { key: 'warehouse', label: 'Kho', cls: 'nowrap', render: (r) => r.warehouse },
     { key: 'company', label: 'Pháp nhân', render: (r) => <CompanyBadge code={r.company} /> },
     { key: 'item', label: 'Mã hàng', cls: 'mono nowrap', render: (r) => r.item },
     { key: 'itemName', label: 'Tên hàng', render: (r) => r.itemName || itemMap.get(r.item)?.name || '' },
     { key: 'lot', label: 'Lot', cls: 'mono', render: (r) => r.lot || '' },
-    { key: 'location', label: 'Vị trí', cls: 'mono nowrap', render: (r) => <>{r.location}{locBy.get(r.location)?.blockStock ? ' 🚫' : ''}</> },
+    { key: 'location', label: 'Vị trí', cls: 'mono nowrap', render: (r) => <>{r.location}{locAt(r.warehouse, r.location)?.blockStock ? ' 🚫' : ''}</> },
     { key: 'goodsStatus', label: 'TTHH', render: (r) => `${r.goodsStatus || ''}${r.pledgee ? ` (${r.pledgee})` : ''}` },
     { key: 'inDate', label: 'Ngày nhập', hideDefault: true, date: true, sortVal: (r) => r.inDate || '', render: (r) => fmtDate(r.inDate) },
     { key: 'kg', label: 'Số lượng (kg)', num: true, sortVal: (r) => num(r.kg), render: (r) => <>{fmtNum(num(r.kg), 2)}{r.heldKg ? <div className="small" title="Đang giữ cho phiếu xuất chờ giải chấp">giữ {fmtNum(r.heldKg, 2)}</div> : null}</> },
@@ -97,7 +114,7 @@ export default function MoveTable() {
   const shown = ordered.filter((c) => c.locked || !hidden.includes(c.key));
 
   const base = useMemo(() => stock.filter((r) => (!co || (r.company || '') === co) && (!fLoc || r.location === fLoc)
-    && matchQ(q, r.company, r.item, r.itemName, itemMap.get(r.item)?.name, r.lot, r.location, r.goodsStatus, r.pledgee)), [stock, co, fLoc, q, itemMap]);
+    && matchQ(q, r.warehouse, r.company, r.item, r.itemName, itemMap.get(r.item)?.name, r.lot, r.location, r.goodsStatus, r.pledgee)), [stock, co, fLoc, q, itemMap]);
   const tools = useTableTools(pid, cols.filter((c) => !['qty', 'to'].includes(c.key)), base, { defaultSort: [{ key: 'location', dir: 'asc' }] });
   const view = tools.rows;
   const byId = useMemo(() => new Map(stock.map((r) => [r._id, r])), [stock]);
@@ -120,12 +137,17 @@ export default function MoveTable() {
     });
   };
   // 1 vị trí đến cho mọi dòng đã tick (bỏ qua dòng đang ở chính vị trí đó)
+  // Nhiều kho vật lý: chỉ áp cho dòng thuộc kho có vị trí đó
+  const bulkWh = picked[0]?.warehouse || whCode;
   const applyBulk = (v) => {
     setBulkTo(v);
     if (!v || !picked.length) return;
-    const diff = [...new Set(picked.filter((r) => r.location !== v).map((r) => r.item))].filter((it) => otherItemsAt(locBy.get(v), it));
-    if (diff.length && !window.confirm(`${DIFF_ITEM_MSG}?\n\nVị trí ${v} đang chứa: ${locBy.get(v).items.join(', ')}\nMã hàng chuyển đến: ${diff.join(', ')}`)) return;
-    setSel((s) => Object.fromEntries(Object.entries(s).map(([id, x]) => [id, { ...x, to: byId.get(id)?.location === v ? x.to : v }])));
+    const fit = picked.filter((r) => r.location !== v && locAt(r.warehouse, v));
+    const tgt = locAt(bulkWh, v);
+    const diff = [...new Set(fit.map((r) => r.item))].filter((it) => otherItemsAt(tgt, it));
+    if (diff.length && !window.confirm(`${DIFF_ITEM_MSG}?\n\nVị trí ${v} đang chứa: ${tgt.items.join(', ')}\nMã hàng chuyển đến: ${diff.join(', ')}`)) return;
+    const ok = new Set(fit.map((r) => r._id));
+    setSel((s) => Object.fromEntries(Object.entries(s).map(([id, x]) => [id, { ...x, to: ok.has(id) ? v : x.to }])));
   };
 
   // Sức chứa vị trí đến: pallet chuyển vào so với chỗ trống (cộng phần các dòng tick đang chuyển ra khỏi chính vị trí đó)
@@ -134,23 +156,25 @@ export default function MoveTable() {
     for (const r of picked) {
       const x = sel[r._id];
       const p = estPallets(itemMap.get(r.item), part(r, Math.min(num(x.kg), num(r.kg))));
-      outP.set(r.location, (outP.get(r.location) || 0) + p);
-      if (x.to) inc.set(x.to, (inc.get(x.to) || 0) + p);
+      const g = locWh(r.warehouse);
+      outP.set(`${g}|${r.location}`, (outP.get(`${g}|${r.location}`) || 0) + p);
+      if (x.to) inc.set(`${g}|${x.to}`, (inc.get(`${g}|${x.to}`) || 0) + p);
     }
     const res = new Map();
-    for (const [code, need] of inc) {
-      const loc = locBy.get(code);
+    for (const [k, need] of inc) {
+      const [g, code] = k.split('|');
+      const loc = locSets.get(g)?.by.get(code);
       if (!hasCapacity(loc)) continue;
-      const free = Math.max(0, r3(num(loc.capacity) - num(loc.currentPallets) + (outP.get(code) || 0)));
-      res.set(code, { code, need: r3(need), free, capacity: num(loc.capacity), over: need > free + 1e-6 });
+      const free = Math.max(0, r3(num(loc.capacity) - num(loc.currentPallets) + (outP.get(k) || 0)));
+      res.set(k, { code: locSets.size > 1 ? `${g} ${code}` : code, need: r3(need), free, capacity: num(loc.capacity), over: need > free + 1e-6 });
     }
     return res;
-  }, [picked, sel, itemMap, locBy]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [picked, sel, itemMap, locSets]); // eslint-disable-line react-hooks/exhaustive-deps
   const overs = [...capInfo.values()].filter((c) => c.over);
 
   const save = async () => {
     setErr(''); setDone('');
-    if (!whCode) return setErr('Chọn kho.');
+    if (!whs.length) return setErr('Chọn kho.');
     if (!picked.length) return setErr('Tick ít nhất 1 dòng tồn cần chuyển.');
     if (ex.missing()) return setErr(`Vui lòng nhập: ${ex.missing()}`);
     const lines = [];
@@ -162,22 +186,33 @@ export default function MoveTable() {
       if (kg > num(r.kg) + 0.001) return setErr(tag + `chỉ còn ${fmtNum(num(r.kg), 2)} kg.`);
       if (!x.to) return setErr(tag + 'chọn vị trí chuyển đến.');
       if (x.to === r.location) return setErr(tag + 'vị trí chuyển đến phải khác vị trí cũ.');
-      if (locBy.get(x.to)?.locked) return setErr(tag + `vị trí ${x.to} đang khóa.`);
+      if (locAt(r.warehouse, x.to)?.locked) return setErr(tag + `vị trí ${x.to} đang khóa.`);
       const q2 = part(r, kg);
       lines.push({ item: r.item, itemName: r.itemName || itemMap.get(r.item)?.name || '', lot: r.lot || '', mfgDate: r.mfgDate || '', expDate: r.expDate || '', inDate: r.inDate || '',
         location: r.location, goodsStatus: r.goodsStatus, pledgee: r.pledgee || '', company: r.company || '',
-        bags: q2.bags, pallets: q2.pallets, kg: q2.kg, toLocation: x.to });
+        bags: q2.bags, pallets: q2.pallets, kg: q2.kg, toLocation: x.to, _wh: r.warehouse });
     }
     if (overs.length && !overOk) return setErr(`Vượt sức chứa vị trí ${overs.map((c) => c.code).join(', ')}: chọn vị trí khác hoặc tích "Xác nhận chuyển vượt giới hạn".`);
-    const cos = [...new Set(lines.map((l) => l.company))];
-    if (!window.confirm(`Lập 1 phiếu chuyển vị trí ${lines.length} dòng (${fmtNum(lines.reduce((a, l) => a + l.kg, 0), 2)} kg) ở kho ${whCode}?`)) return;
+    // Mỗi kho 1 phiếu chuyển vị trí
+    const byWh = new Map();
+    for (const { _wh, ...l } of lines) byWh.set(_wh, [...(byWh.get(_wh) || []), l]);
+    const whTxt = [...byWh.keys()].join(', ');
+    if (!window.confirm(`Lập ${byWh.size > 1 ? `${byWh.size} phiếu chuyển vị trí (mỗi kho 1 phiếu)` : '1 phiếu chuyển vị trí'}: ${lines.length} dòng (${fmtNum(lines.reduce((a, l) => a + l.kg, 0), 2)} kg) ở kho ${whTxt}?`)) return;
     setBusy(true);
+    const ok = [];
     try {
-      const res = await postMovement({ type: 'move', warehouse: whCode, company: cos.length === 1 ? cos[0] : '', date, tripId: '', partyCode: '', partyName: '', shipCode: '',
-        reason: '', note: note.trim(), ...ex.values(), lines }, { email, name });
-      setDone(typeof res === 'string' ? res : res.id);
+      for (const [w, ls] of byWh) {
+        const cos = [...new Set(ls.map((l) => l.company))];
+        const res = await postMovement({ type: 'move', warehouse: w, company: cos.length === 1 ? cos[0] : '', date, tripId: '', partyCode: '', partyName: '', shipCode: '',
+          reason: '', note: note.trim(), ...ex.values(), lines: ls }, { email, name });
+        ok.push(typeof res === 'string' ? res : res.id);
+      }
+      setDone(ok.join(', '));
       setSel({}); setNote(''); setOverOk(false); ex.reset?.();
-    } catch (e) { setErr(e.message); }
+    } catch (e) {
+      setErr(ok.length ? `Đã lập ${ok.join(', ')}; kho tiếp theo bị lỗi: ${e.message}` : e.message);
+      if (ok.length) { setDone(ok.join(', ')); setSel({}); }
+    }
     setBusy(false);
   };
 
@@ -187,12 +222,11 @@ export default function MoveTable() {
     <div>
       <div className="card mv-head" style={{ marginBottom: 10 }}>
         <div className="form-grid">
-          <Field label="Kho" required>
-            <WithAdd cat="warehouses" preset={co ? { company: co } : undefined} onAdded={(id) => changeWh(id)}>
-              <Select value={whCode} onChange={(e) => changeWh(e.target.value)}>
-                <option value="">-- Chọn kho --</option>
-                {whsForCo(warehouses, co, whCode).map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>)}
-              </Select>
+          <Field label="Kho" required help="Chọn được nhiều kho (bấm nút Kho chung để chọn cả nhóm); mỗi kho lưu 1 phiếu">
+            <WithAdd cat="warehouses" preset={co ? { company: co } : undefined} onAdded={(id) => changeWhs([...whs, id])}>
+              <MultiPick value={whs} onChange={changeWhs} allLabel="-- Chọn kho --" unit="kho"
+                quick={allGroups().map((g) => ({ label: g.name || g.code, values: g.members.filter((m) => myCodes.has(m)) })).filter((g) => g.values.length > 1)}
+                opts={whsForCo(warehouses, co, whs).map((w) => ({ value: w.code, label: whLabel(w.code), short: w.code }))} />
             </WithAdd>
           </Field>
           <Field label="Pháp nhân" help="Chỉ hiện tồn của pháp nhân này; bỏ trống = mọi pháp nhân"><CompanyPicker value={co} onChange={changeCo} /></Field>
@@ -201,7 +235,7 @@ export default function MoveTable() {
         </div>
         <ExtraFields ex={ex} title="Thông tin bổ sung của chuyển vị trí" />
       </div>
-      {done && <div className="ok-box" style={{ marginBottom: 10 }}>✅ Đã lập phiếu chuyển vị trí <b className="mono">{done}</b>, tồn kho đã cập nhật. <Link className="btn sm" to={`/kho/phieu/${done}/in`} target="_blank">🖨 In phiếu</Link></div>}
+      {done && <div className="ok-box" style={{ marginBottom: 10 }}>✅ Đã lập phiếu chuyển vị trí <b className="mono">{done}</b>, tồn kho đã cập nhật. {done.split(', ').map((d) => <Link key={d} className="btn sm" to={`/kho/phieu/${d}/in`} target="_blank">🖨 In phiếu {d}</Link>)}</div>}
 
       <div className="card">
         <div className="filters" style={{ padding: '8px 12px', flexWrap: 'wrap' }}>
@@ -211,7 +245,7 @@ export default function MoveTable() {
             {locOpts.map((l) => <option key={l} value={l}>{l}</option>)}
           </Select>
           <span className="small" style={{ whiteSpace: 'nowrap' }}>Chuyển các dòng đã tick đến:</span>
-          <div style={{ minWidth: 220 }}><LocationSelect value={bulkTo} onChange={applyBulk} locations={locations} wh={whCode} /></div>
+          <div style={{ minWidth: 220 }}><LocationSelect value={bulkTo} onChange={applyBulk} locations={locsOf(bulkWh).list} wh={bulkWh} /></div>
           <div className="actions" style={{ marginLeft: 'auto' }}>
             {tools.toolbar}
             <ColumnPicker cols={cols.map((c) => ({ key: c.key, label: c.label, locked: c.locked }))} hidden={hidden} setHidden={setHidden} order={colOrder} setOrder={setColOrder} />
@@ -226,20 +260,20 @@ export default function MoveTable() {
               {shown.map((c) => <th key={c.key} className={c.num ? 'num' : undefined} {...dragHeadProps(c.key, colKeys, setColOrder)} {...(['qty', 'to'].includes(c.key) ? {} : tools.headProps(c))}>{c.label}{['qty', 'to'].includes(c.key) ? null : tools.headMark(c)}</th>)}
             </tr></thead>
             <tbody>
-              {!whCode && <tr><td colSpan={shown.length + 1} className="small">Chọn kho để hiện tồn.</td></tr>}
+              {!whs.length && <tr><td colSpan={shown.length + 1} className="small">Chọn kho để hiện tồn.</td></tr>}
               {whCode && loading && <tr><td colSpan={shown.length + 1} className="small">Đang tải tồn…</td></tr>}
               {whCode && !loading && !view.length && <tr><td colSpan={shown.length + 1} className="small">Không có tồn phù hợp.</td></tr>}
               {view.slice(0, limit).map((r) => {
                 const x = sel[r._id];
-                const cap = x?.to ? capInfo.get(x.to) : null;
-                const other = x?.to ? otherItemsAt(locBy.get(x.to), r.item) : null;
+                const cap = x?.to ? capInfo.get(`${locWh(r.warehouse)}|${x.to}`) : null;
+                const other = x?.to ? otherItemsAt(locAt(r.warehouse, x.to), r.item) : null;
                 return (
                   <tr key={r._id} className={x ? 'picked' : ''}>
                     <td><input type="checkbox" checked={!!x} onChange={() => toggle(r)} /></td>
                     {shown.map((c) => {
                       if (c.key === 'qty') return <td key={c.key} className="num">{x ? <input type="number" step="any" min="0" value={x.kg} style={{ width: 100 }} onChange={(e) => setRow(r._id, { kg: e.target.value })} /> : ''}</td>;
                       if (c.key === 'to') return <td key={c.key} style={{ minWidth: 220 }}>{x ? <>
-                        <LocationSelect value={x.to} onChange={(v) => setRow(r._id, { to: v })} locations={locations} exclude={r.location} wh={whCode} item={r.item} />
+                        <LocationSelect value={x.to} onChange={(v) => setRow(r._id, { to: v })} locations={locsOf(r.warehouse).list} exclude={r.location} wh={r.warehouse} item={r.item} />
                         {other && <small className="small" style={{ color: 'var(--amber)', display: 'block' }}>⚠ {x.to} đang chứa mã khác: {other.join(', ')}</small>}
                         {cap?.over && <small className="small" style={{ color: 'var(--red)', display: 'block' }}>⚠ Vượt sức chứa: {x.to} còn {fmtNum(cap.free, 2)}/{fmtNum(cap.capacity)} pallet, chuyển vào {fmtNum(cap.need, 2)}</small>}
                       </> : <span className="small">tick để chọn</span>}</td>;

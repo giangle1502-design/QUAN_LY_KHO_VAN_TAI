@@ -30,3 +30,14 @@ export function clearLabelState(ids) {
   for (const id of ids) { try { localStorage.removeItem(DRAFT(id)); localStorage.removeItem(PRINTED(id)); } catch { /* bỏ qua */ } }
 }
 export const PRINTED_KEY = PRINTED;
+
+// Mã pallet hàng hóa giữ trước cho bộ nhãn đang in (theo chữ ký số liệu): lines[i] = [{ id, kg }] của dòng i
+export function saveDraftPids(id, sig, lines) {
+  const d = read(DRAFT(id));
+  if (!d) return null;
+  const next = { ...d, pids: { sig, lines } };
+  write(DRAFT(id), next);
+  return next;
+}
+// Mã pallet đã giữ cho đúng số liệu hiện tại (đổi số liệu → phải in lại, cấp mã mới)
+export const draftPids = (d, sig) => (d?.pids && d.pids.sig === sig ? d.pids.lines : null);

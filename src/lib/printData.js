@@ -1,5 +1,6 @@
 import { qrDataUrl, slipQrText } from './qr';
 import { palletManaged } from './pallets';
+import { fullPalletKg, splitPallets } from './palletIds';
 // Nạp dữ liệu liên quan của 1 phiếu để điền vào mẫu in tự thiết kế
 import { useEffect, useState } from 'react';
 import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
@@ -9,39 +10,15 @@ const num = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? 0 : Numbe
 const r3 = (x) => Math.round(x * 1000) / 1000;
 const one = (coll, id) => (id ? getDoc(doc(db, coll, String(id))).then((s) => (s.exists() ? s.data() : null)).catch(() => null) : Promise.resolve(null));
 
-// Kg của 1 pallet full theo quy cách mã hàng
-export function fullPalletKg(item) {
-  if (!item) return 0;
-  return num(item.palletWeight) || num(item.bagsPerLayer) * num(item.layersPerPallet) * num(item.bagWeight);
-}
-
-// Chia 1 dòng phiếu nhập thành các pallet: mỗi pallet full 1 nhãn, phần lẻ 1 nhãn riêng
-export function splitPallets(line, item) {
-  const kg = Math.abs(num(line.kg));
-  const bags = Math.abs(num(line.bags));
-  const per = fullPalletKg(item);
-  const bagW = num(item?.bagWeight) || (bags ? kg / bags : 0);
-  if (per > 0 && kg > 0) {
-    const out = [];
-    let left = kg;
-    while (left > 0.001) {
-      const k = Math.min(per, left);
-      out.push({ kg: r3(k), bags: bagW ? Math.round(k / bagW) : '', full: k >= per - 0.001 });
-      left -= k;
-    }
-    return out;
-  }
-  // Mã hàng chưa khai quy cách pallet: chia đều theo số pallet trên phiếu
-  const n = Math.max(1, Math.ceil(Math.abs(num(line.pallets)) - 1e-9));
-  return Array.from({ length: n }, () => ({ kg: r3(kg / n), bags: bags ? r3(bags / n) : '', full: true }));
-}
+// Chia pallet (dùng chung với cấp mã pallet hàng hóa)
+export { fullPalletKg, splitPallets };
 
 // Mỗi pallet 1 nhãn: dòng phiếu nhập + số kg, số bao của pallet đó
 export function labelLines(m, items) {
   const out = [];
   (m?.lines || []).forEach((l, li) => {
     const parts = splitPallets(l, items?.get(l.item));
-    parts.forEach((p, pi) => out.push({ ...l, kg: p.kg, bags: p.bags, pallets: 1, full: p.full, palletNo: pi + 1, palletOf: parts.length, _line: li }));
+    parts.forEach((p, pi) => out.push({ ...l, kg: p.kg, bags: p.bags, pallets: 1, full: p.full, palletNo: pi + 1, palletOf: parts.length, _line: li, palletId: l.palletIds?.[pi]?.id || '' }));
   });
   return out;
 }

@@ -5,6 +5,7 @@ import { applyOrder, applyPoReturn, drtToSo, summarizeLines } from './orders';
 import { palletEffects, palletManaged, readPallets } from './pallets';
 import { locWh } from './whGroups';
 import { fmtNum } from './utils';
+import { fitPids, palletAllocator, splitKg, splitPallets, sumKg, takeFromPids, usesPalletIds } from './palletIds';
 
 // ============================================================================
 // Tồn kho: mỗi dòng tồn = 1 document `stock/{kho__vị trí__mã hàng__lot__tình trạng}`
@@ -41,8 +42,10 @@ export function effectsOf(m, sign = 1) {
   });
   const q = (l, s) => ({ dBags: s * n(l.bags), dPallets: s * n(l.pallets), dKg: s * n(l.kg) });
   for (const l of m.lines || []) {
-    if (m.type === 'in') out.push({ ...base(l), ...q(l, sign), receive: sign > 0 });
-    if (m.type === 'out') out.push({ ...base(l), ...q(l, -sign), ship: sign > 0 });
+    // Mã pallet hàng hóa của dòng: phiếu nhập ghi vào tồn; hủy / sửa phiếu xuất trả lại đúng các pallet đã xuất
+    const pids = Array.isArray(l.palletIds) && l.palletIds.length ? l.palletIds : null;
+    if (m.type === 'in') out.push({ ...base(l), ...q(l, sign), receive: sign > 0, ...(pids && sign > 0 ? { pids } : {}) });
+    if (m.type === 'out') out.push({ ...base(l), ...q(l, -sign), ship: sign > 0, ...(pids && sign < 0 ? { pids } : {}) });
     if (m.type === 'adjust') out.push({ ...base(l), ...q(l, sign) });
     if (m.type === 'move') {
       out.push({ ...base(l), ...q(l, -sign) });
@@ -171,7 +174,11 @@ async function commit(tx, mv, user, at, newOrder, bump) {
     mv.palletTracked = whSnap.exists() ? palletManaged(whSnap.data()) : false;
     writePallets = await readPallets(tx, palletEffects(mv, 1));
   }
-  await applyEffects(tx, mv, effectsOf(mv, 1), user);
+  // Mã pallet hàng hóa: phiếu nhập kho có in nhãn → mỗi pallet (nhãn) 1 mã. Dòng đã giữ mã khi in nhãn (Nhận hàng) dùng luôn
+  const alloc = usesPalletIds(mv.warehouse) ? await palletAllocator(tx) : null;
+  if (alloc && mv.type === 'in') await assignInPids(tx, mv, alloc);
+  const taken = await applyEffects(tx, mv, effectsOf(mv, 1), user, alloc);
+  notePids(mv, taken);
   if (writePallets) writePallets(user, id);
   if (direct) {
     tx.set(doc(db, 'orders', direct.order.id), direct.order);
@@ -223,7 +230,7 @@ export async function cancelMovement(m, reason, user) {
     const soLink = orderSnap?.exists() ? await readDrtSo(tx, { ...orderSnap.data(), id: m.orderId }, m, -1) : null;
     const cur0 = cur.data();
     const writePallets = ['in', 'out'].includes(cur0.type) ? await readPallets(tx, palletEffects(cur0, -1)) : null;
-    await applyEffects(tx, { ...m, id: m.id }, effectsOf(m, -1), user);
+    await applyEffects(tx, { ...m, id: m.id }, effectsOf(m, -1), user, usesPalletIds(m.warehouse) ? await palletAllocator(tx) : null);
     if (writePallets) writePallets(user, m.id);
     const at = new Date().toISOString();
     if (orderUpd) tx.update(orderRef, { ...orderUpd, lastMovement: m.id, updatedAt: at, updatedBy: user.email });
@@ -294,7 +301,9 @@ export async function editMovement(id, patch, reason, user, { retag } = {}) {
         history: [...(ord.history || []), ...hist.map((h) => ({ at, by: user.email, byName: user.name, action: h })), { at, by: user.email, byName: user.name, action: `${what} — phiếu ${id}` }] };
     }
     const writePallets = ['in', 'out'].includes(old.type) ? await readPallets(tx, [...palletEffects(old, -1), ...palletEffects(next, 1)]) : null;
-    await applyEffects(tx, next, [...effectsOf(old, -1), ...effectsOf(next, 1)], user);
+    const alloc = usesPalletIds(next.warehouse) ? await palletAllocator(tx) : null;
+    if (alloc && next.type === 'in') await assignInPids(tx, next, alloc);
+    notePids(next, await applyEffects(tx, next, [...effectsOf(old, -1), ...effectsOf(next, 1)], user, alloc));
     if (writePallets) writePallets(user, id);
     if (orderUpd) tx.update(orderRef, { ...orderUpd, lastMovement: id, updatedAt: at, updatedBy: user.email });
     if (soLink) soLink.write(id, at, user);
@@ -324,14 +333,15 @@ export function lineDiff(before, after) {
   return out;
 }
 
-async function applyEffects(tx, mv, effects, user) {
+async function applyEffects(tx, mv, effects, user, alloc = null) {
   // Gộp biến động theo dòng tồn
   const byStock = new Map();
   for (const e of effects) {
     if (!e.location || !e.item) throw new Error('Thiếu vị trí hoặc mã hàng.');
     const id = stockId(e);
-    const cur = byStock.get(id) || { ...e, dBags: 0, dPallets: 0, dKg: 0 };
+    const cur = byStock.get(id) || { ...e, dBags: 0, dPallets: 0, dKg: 0, pids: [] };
     cur.dBags += e.dBags; cur.dPallets += e.dPallets; cur.dKg += e.dKg;
+    if (e.pids) cur.pids = [...cur.pids, ...e.pids];
     cur.receive = cur.receive || e.receive; cur.ship = cur.ship || e.ship;
     byStock.set(id, cur);
   }
@@ -375,10 +385,13 @@ async function applyEffects(tx, mv, effects, user) {
     locDelta.set(lid, (locDelta.get(lid) || 0) + e.dPallets);
   }
 
+  const taken = alloc ? palletPlan(byStock, alloc) : new Map();
+
   // Ghi
   const at = new Date().toISOString();
+  if (alloc) alloc.flush();
   for (const [id, e] of byStock) {
-    const common = { ...e.next, lastMovement: mv.id, updatedAt: at, updatedBy: user.email };
+    const common = { ...e.next, ...(e.nextPids ? { pids: e.nextPids, pidList: e.nextPids.map((p) => p.id) } : {}), lastMovement: mv.id, updatedAt: at, updatedBy: user.email };
     if (e.exists) tx.update(doc(db, 'stock', id), common);
     else tx.set(doc(db, 'stock', id), {
       warehouse: e.warehouse, company: e.company || '', location: e.location, item: e.item, itemName: e.itemName, lot: e.lot,
@@ -396,6 +409,7 @@ async function applyEffects(tx, mv, effects, user) {
       lastMovement: mv.id, updatedAt: at, updatedBy: user.email,
     });
   }
+  return taken;
 }
 
 const round = (x) => Math.round(x * 1000) / 1000;
@@ -422,3 +436,96 @@ export function ageDays(inDate) {
   if (!inDate) return null;
   return Math.floor((Date.now() - Date.parse(inDate + 'T00:00:00+07:00')) / 86400000);
 }
+
+// ---------- Mã pallet hàng hóa (xem lib/palletIds.js) ----------
+// Phiếu nhập: dòng chưa có mã → chia pallet đúng như nhãn (quy cách mã hàng) và cấp mỗi pallet 1 mã
+async function assignInPids(tx, mv, alloc) {
+  const need = (mv.lines || []).filter((l) => !(Array.isArray(l.palletIds) && l.palletIds.length) && (n(l.kg) > EPS));
+  if (!need.length) return;
+  const codes = [...new Set(need.map((l) => l.item).filter(Boolean))];
+  const items = new Map();
+  for (const c of codes) {
+    const s = await tx.get(doc(db, 'items', String(c).replace(/\//g, '_')));
+    if (s.exists()) items.set(c, s.data());
+  }
+  mv.lines = mv.lines.map((l) => {
+    if ((Array.isArray(l.palletIds) && l.palletIds.length) || !(n(l.kg) > EPS)) return l;
+    const parts = splitPallets(l, items.get(l.item));
+    const ids = alloc.take(parts.length);
+    return { ...l, palletIds: parts.map((p, i) => ({ id: ids[i], kg: p.kg })) };
+  });
+}
+
+// Tính danh sách pallet mới của từng dòng tồn trong phiếu (sau khi đã kiểm tra tồn, trước khi ghi)
+// Trả về Map stockId → pallet đã lấy ra (để ghi vào dòng phiếu xuất / chuyển)
+function palletPlan(byStock, alloc) {
+  const pool = new Map(); // mã hàng|lot → pallet lấy ra từ dòng tồn khác trong cùng phiếu (chuyển vị trí, đổi tình trạng)
+  const keyOf = (e) => `${e.item}|${e.lot || ''}`;
+  const taken = new Map();
+  const lists = new Map();
+  // 1. Trừ: lấy pallet ra khỏi dòng tồn (pallet nhỏ trước; xuất lẻ thì pallet giữ mã, trừ kg)
+  for (const [id, e] of byStock) {
+    if (!usesPalletIds(e.warehouse)) continue;
+    let list = Array.isArray(e.prev?.pids) ? e.prev.pids.map((p) => ({ id: p.id, kg: n(p.kg) })) : [];
+    if (e.dKg < -EPS && list.length) {
+      const r = takeFromPids(list, -e.dKg);
+      list = r.left;
+      const k = keyOf(e);
+      pool.set(k, [...(pool.get(k) || []), ...r.taken, ...r.cut.map((c) => ({ id: '', kg: c.kg, from: c.from }))]);
+      taken.set(id, [...r.taken, ...r.cut.map((c) => ({ id: c.from, kg: c.kg, part: true }))]);
+    }
+    lists.set(id, list);
+  }
+  // 2. Cộng: pallet ghi sẵn trên dòng phiếu → pallet chuyển từ dòng khác (giữ mã) → còn thiếu thì cấp mã mới
+  for (const [id, e] of byStock) {
+    if (!lists.has(id)) continue;
+    let list = lists.get(id);
+    if (e.dKg > EPS) {
+      let need = e.dKg;
+      const have = new Set(list.map((p) => p.id));
+      // (phần cắt lẻ của 1 pallet còn nằm ở dòng khác: trả lại thì cấp mã mới, không ghi trùng mã)
+      for (const p of e.pids || []) {
+        if (need <= 0.001) break;
+        if (!p?.id || p.part || have.has(p.id)) continue;
+        const kg = round(Math.min(n(p.kg), need));
+        if (kg <= EPS) continue;
+        list = [...list, { id: p.id, kg }]; have.add(p.id); need -= kg;
+      }
+      const k = keyOf(e);
+      const rest = [];
+      for (const p of pool.get(k) || []) {
+        if (need > 0.001 && p.kg <= need + 0.001 && !have.has(p.id)) {
+          const pid = p.id || alloc.take(1)[0];
+          list = [...list, { id: pid, kg: round(p.kg), ...(p.from ? { from: p.from } : {}) }]; have.add(pid); need -= p.kg;
+        } else rest.push(p);
+      }
+      pool.set(k, rest);
+      if (need > 0.001) {
+        // Số pallet theo tỉ lệ pallet / kg của biến động (không có: 1 pallet)
+        const per = e.dPallets > EPS ? e.dKg / e.dPallets : 0;
+        const parts = splitKg(need, per, 1);
+        const ids = alloc.take(parts.length);
+        list = [...list, ...parts.map((kg, i) => ({ id: ids[i], kg }))];
+      }
+    }
+    const prevHad = Array.isArray(e.prev?.pids) && e.prev.pids.length > 0;
+    list = e.next.kg <= 0.001 ? [] : fitPids(list, e.next.kg);
+    list = list.map((p) => ({ id: p.id, kg: round(p.kg), ...(p.from ? { from: p.from } : {}) }));
+    if (prevHad || list.length) e.nextPids = list;
+  }
+  return taken;
+}
+
+// Ghi các pallet đã lấy ra vào dòng phiếu xuất / chuyển vị trí / đổi tình trạng (mỗi dòng tồn ghi cho dòng phiếu đầu tiên của nó)
+function notePids(mv, taken) {
+  if (!taken?.size || mv.type === 'in') return;
+  const left = new Map(taken);
+  mv.lines = (mv.lines || []).map((l) => {
+    const sid = stockId({ ...l, warehouse: mv.warehouse, goodsStatus: l.goodsStatus || 'KTC', pledgee: l.goodsStatus === 'HTC' ? l.pledgee || '' : '', company: l.company ?? mv.company ?? '' });
+    const t = left.get(sid);
+    if (!t) return l;
+    left.delete(sid);
+    return { ...l, palletIds: t };
+  });
+}
+export { sumKg as sumPidKg };
