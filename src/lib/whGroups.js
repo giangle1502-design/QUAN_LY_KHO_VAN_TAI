@@ -94,6 +94,7 @@ export const isPortWh = (wh) => {
   if (g && typeof g.isPort === 'boolean') return g.isPort;
   return /\bcang\b|\bport\b/.test(unaccent([wh, r?.name, g?.code, g?.name].join(' ')));
 };
+export const whRow = (code) => whRows.get(code) || null;
 export const companyOfWh = (wh) => whRows.get(wh)?.company || '';
 export const whLabel = (code) => {
   const g = groups.get(code);

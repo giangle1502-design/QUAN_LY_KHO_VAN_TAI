@@ -5,6 +5,7 @@ import { OPEN_PLAN, planLeft, usePlans } from './shipPlans';
 import { useMovesRange } from './slips';
 import { splitConts, leftKg, lineDue, lineFrom, lineShip, lineTo, lineWh, OPEN_STATUSES, stoRoute, transitKg } from './orders';
 import { ACTIVE, ST, vnDate } from './trips';
+import { groupOf, whRow } from './whGroups';
 
 // ============================================================================
 // Điều phối kho: gom mọi đơn CÒN PHẢI XUẤT / CÒN PHẢI NHẬP thành 1 dòng mỗi đơn (không phải mỗi phiếu).
@@ -56,8 +57,32 @@ const tripStage = (t) => ({
 }[t.status] || t.status);
 export { tripStage };
 
+// Tên tuyến STO dễ đọc (LE 07/12/2026): "Cát Lái → Đức Hòa" thay vì "VAPC → VAPD".
+//  - Kho quản lý vị trí (vị trí thật, VD Kho Cảng có vị trí Cát Lái): lấy tên vị trí hàng xuất đi (ghi ở luồng file MUA trên PO)
+//  - Kho 3PL / không quản lý vị trí, hoặc chưa biết vị trí: lấy tên kho (tên Kho chung bỏ chữ "Kho", không thì tên kho)
+const ckey = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/[^a-z0-9]/g, '');
+const stripKho = (x) => String(x || '').trim().replace(/^kho\s+(chung\s+)?/i, '').trim();
+export function whPlace(wh) {
+  if (!wh) return '';
+  const g = groupOf(wh);
+  if (g?.name) return stripKho(g.name) || wh;
+  return stripKho(whRow(wh)?.name) || wh;
+}
+export function stoPlaces(o, byId) {
+  const pfl = Object.values(byId.get(o.fromPo)?.portFlow?.lines || {}).filter((x) => x?.sto === o.id);
+  const fromOf = (wh) => {
+    const g = groupOf(wh);
+    const locs = [...new Set(pfl.filter((x) => !x.wh || x.wh === wh).map((x) => String(x.loc || '').trim()).filter(Boolean))]
+      .filter((l) => ckey(l) !== ckey(g?.code) && ckey(l) !== ckey(wh));
+    return locs.length ? locs.join(', ') : whPlace(wh);
+  };
+  const froms = [...new Set((o.lines || []).map((l) => l.fromWarehouse || o.fromWarehouse).filter(Boolean))];
+  const tos = [...new Set((o.lines || []).map((l) => l.toWarehouse || o.toWarehouse).filter(Boolean))];
+  return `${[...new Set(froms.map(fromOf))].join(', ')} → ${[...new Set(tos.map((w) => whPlace(w)))].join(', ')}`;
+}
+
 export function usePendingData() {
-  const { inMyWarehouses } = useApp();
+  const { inMyWarehouses, whTick } = useApp();
   const { rows: orders, loading } = useOrders('');
   const pendIn = usePendingIn();
   const waitOut = useWaitingOut();
@@ -92,7 +117,8 @@ export function usePendingData() {
       const whs = uniq(lines.map((l) => l.wh));
       const r = {
         key: `${kind}:${o.id}`, id: o.id, kind, type: o.type, o, company: o.company || '', refNo: o.refNo || '',
-        party: o.type === 'STO' ? stoRoute(o) : o.partyName || o.partyCode || '', partyCode: o.partyCode || '',
+        party: o.type === 'STO' ? stoPlaces(o, byId) : o.partyName || o.partyCode || '', partyCode: o.partyCode || '',
+        routeCode: o.type === 'STO' ? stoRoute(o) : '',
         sales: o.salesName || o.sales || '', whs, wh: whs.join(', '), due, lines,
         items: uniq(lines.map((l) => l.item)), itemNames: uniq(lines.map((l) => l.itemName)),
         ships: uniq(lines.map((l) => l.ship)), qty: lines.reduce((a, l) => a + l.qty, 0), done: lines.reduce((a, l) => a + l.done, 0),
@@ -171,7 +197,7 @@ export function usePendingData() {
       todayMoves: todayMoves.filter((m) => inMyWarehouses(m.warehouse) && m.status === 'posted' && ['in', 'out'].includes(m.type) && m.orderId),
       today, loading,
     };
-  }, [orders, pendIn, waitOut, plans, allocs, trips, todayMoves, today, loading, inMyWarehouses]);
+  }, [orders, pendIn, waitOut, plans, allocs, trips, todayMoves, today, loading, inMyWarehouses, whTick]);
 }
 
 // Lọc theo bộ chọn nhiều kho / nhiều công ty (mảng rỗng = tất cả)

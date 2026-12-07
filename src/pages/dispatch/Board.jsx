@@ -231,7 +231,7 @@ function Card({ r, today, a, onOpen }) {
       {(r.plates.length > 0 || r.conts.length > 0) && (
         <div className="m dp-ids">
           {r.plates.map((x) => <span key={x} className="plate" title="Số xe">{x}</span>)}
-          {r.conts.length > 0 && <span className="mono small" title={`Số cont: ${r.conts.join(', ')}`}>📦 {r.conts[0]}{r.conts.length > 1 ? ` +${r.conts.length - 1}` : ''}</span>}
+          {r.conts.length > 0 && <span className="mono cont-no" title={`Số cont: ${r.conts.join(', ')}`}>📦 {r.conts[0]}{r.conts.length > 1 ? ` +${r.conts.length - 1}` : ''}</span>}
         </div>
       )}
       {(['goods', 'release', 'truck', 'pending', 'transit', 'notShipped'].includes(r.stage) || r.plate) && <div className="m"><StageBadge r={r} /></div>}

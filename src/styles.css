@@ -745,6 +745,11 @@ tr.row-bad td { background: #fdecec; }
 .mv-head .transport-box { padding: 6px 8px; }
 .mv-head .transport-box.span2 { grid-column: span 2; }
 .mv-head .transport-box .form-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+/* Phiếu nhập: Kho / Công ty chủ hàng / Ngày xếp chồng, chiếm 2 cột để thấy hết tên */
+.mv-flat { display: contents; }
+.mv-stack { grid-column: span 2; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; }
+.mv-stack > .field:last-child { max-width: 200px; }
+@media (max-width: 600px) { .mv-stack { grid-column: 1 / -1; } }
 .mv-boxes { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px; }
 .mv-boxes > .transport-box { grid-column: auto; margin: 0; }
 .cell-add.pair > input.code { flex: 0 0 34%; }
@@ -1281,3 +1286,7 @@ tr.pid-sub > td { padding-top: 0; }
 .pid-table th { background: #eef4fb; font-size: 12px; padding: 4px 8px; }
 .pid-table td { padding: 3px 8px; font-size: 12.5px; }
 .pid-table tr.on td { background: #f2f8ff; }
+
+/* Số cont đậm, nổi: kho nhìn số cont để phân biệt đơn (Đơn chờ nhập, Bàn điều phối) */
+.cont-no { font-weight: 700; color: #0b3d91; font-size: 13.5px; letter-spacing: .3px; }
+td.cont-no { white-space: nowrap; }

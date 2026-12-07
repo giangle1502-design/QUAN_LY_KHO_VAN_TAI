@@ -50,7 +50,7 @@ export default function PendingList({ kind }) {
   const inHorizon = (r) => L.horizon === 'all' || (r.due && r.due <= addDays(today, Number(L.horizon)));
   const base = useMemo(() => {
     const f = norm(q);
-    return all.filter((r) => inHorizon(r) && (!type || r.type === type) && (!f || norm([r.id, r.refNo, r.party, r.partyCode, r.wh, r.company, r.plate, r.sales,
+    return all.filter((r) => inHorizon(r) && (!type || r.type === type) && (!f || norm([r.id, r.refNo, r.party, r.routeCode, r.partyCode, r.wh, r.company, r.plate, r.sales,
       ...r.items, ...r.itemNames, ...r.ships, ...(r.conts || []), ...r.slipIds, ...(r.plans || []).map((p) => p.id)].join(' ')).includes(f)));
   }, [all, q, type, L.horizon]); // eslint-disable-line react-hooks/exhaustive-deps
   const list = useMemo(() => base.filter((r) => !stage || (stage === 'late' ? r.late : r.stage === stage)), [base, stage]);
@@ -60,10 +60,10 @@ export default function PendingList({ kind }) {
     { key: 'id', label: 'Số đơn', locked: true, cls: 'nowrap', sortVal: (r) => r.id, render: (r) => <span className="dp-idcell"><TypeTag type={r.type} /><span><b className="mono">{r.id}</b>{r.refNo && <div className="small mono">{r.refNo}</div>}</span></span> },
     { key: 'stage', label: 'Tình trạng', cls: 'nowrap', sortVal: (r) => STAGES.findIndex((s) => s.key === r.stage), excel: (r) => stageMeta(kind, r.stage).label, render: (r) => <StageBadge r={r} /> },
     { key: 'due', label: isOut ? 'Ngày giao' : 'Ngày về / ETA', cls: 'nowrap', date: true, sortVal: (r) => r.due, render: (r) => <DueCell r={r} today={today} /> },
-    { key: 'party', label: isOut ? 'Khách hàng / tuyến' : 'NCC / khách trả / tuyến', sortVal: (r) => r.party, render: (r) => <span className="dp-ell" title={r.party}>{r.party}</span> },
+    { key: 'party', label: isOut ? 'Khách hàng / tuyến' : 'NCC / khách trả / tuyến', sortVal: (r) => r.party, render: (r) => <span className="dp-ell" title={r.routeCode ? `${r.party} (${r.routeCode})` : r.party}>{r.party}</span> },
     { key: 'wh', label: isOut ? 'Kho xuất' : 'Kho nhập', cls: 'nowrap', sortVal: (r) => r.wh, render: (r) => whFullName(r.wh) || <span className="small">chưa chọn</span> },
     { key: 'plate', label: 'Số xe', cls: 'nowrap', sortVal: (r) => r.plate, excel: (r) => r.plate, render: (r) => (r.plates.length ? <Multi list={r.plates} plate /> : <span className="small">–</span>) },
-    { key: 'conts', label: 'Số cont', cls: 'nowrap small mono', sortVal: (r) => r.conts.join(', '), excel: (r) => r.conts.join(', '), render: (r) => <Multi list={r.conts} /> },
+    { key: 'conts', label: 'Số cont', cls: 'nowrap mono cont-no', sortVal: (r) => r.conts.join(', '), excel: (r) => r.conts.join(', '), render: (r) => <Multi list={r.conts} /> },
     { key: 'company', label: 'Công ty', hideDefault: true, cls: 'nowrap', sortVal: (r) => r.company, render: (r) => <CompanyBadge code={r.company} /> },
     { key: 'items', label: 'Mặt hàng', cls: 'nowrap', sortVal: (r) => r.items.join(', '), excel: (r) => r.items.join(', '), render: (r) => <Items r={r} /> },
     { key: 'itemNames', label: 'Tên hàng', hideDefault: true, sortVal: (r) => r.itemNames.join(', '), render: (r) => <span className="dp-ell small">{r.itemNames.join(', ')}</span> },
@@ -77,7 +77,7 @@ export default function PendingList({ kind }) {
       { key: 'ships', label: 'Mã giao', cls: 'nowrap small', hideDefault: true, sortVal: (r) => r.ships.join(', '), render: (r) => r.ships.join(', ') },
       { key: 'plans', label: 'Dự kiến xuất', cls: 'nowrap small mono', hideDefault: true, sortVal: (r) => (r.plans || []).map((p) => p.id).join(', '), render: (r) => (r.plans || []).map((p) => p.id).join(', ') },
     ] : [
-      { key: 'route', label: 'Tuyến (STO)', cls: 'nowrap small', hideDefault: true, sortVal: (r) => (r.type === 'STO' ? r.party : ''), render: (r) => (r.type === 'STO' ? r.lines.map((l) => l.from).filter((x, i, a) => x && a.indexOf(x) === i).join(', ') + ' →' : '') },
+      { key: 'route', label: 'Tuyến (STO)', cls: 'nowrap small', hideDefault: true, sortVal: (r) => (r.type === 'STO' ? r.party : ''), render: (r) => (r.type === 'STO' ? <span title={r.routeCode}>{r.party}</span> : '') },
     ]),
     { key: 'slips', label: isOut ? 'Phiếu chờ giải chấp' : 'Phiếu chờ nhận', cls: 'nowrap small mono', hideDefault: true, sortVal: (r) => r.slipIds.join(', '), render: (r) => r.slipIds.join(', ') },
     { key: 'carrier', label: 'Đơn vị vận tải', hideDefault: true, cls: 'small', sortVal: (r) => r.trip?.carrierName || r.trip?.carrier || '', render: (r) => r.trip?.carrierName || r.trip?.carrier || '' },
