@@ -1,1 +1,7 @@
-{ "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }] }
+{
+  "rewrites": [
+    { "source": "/__/auth/(.*)", "destination": "https://quan-ly-kho-van-tai.firebaseapp.com/__/auth/$1" },
+    { "source": "/__/firebase/(.*)", "destination": "https://quan-ly-kho-van-tai.firebaseapp.com/__/firebase/$1" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}

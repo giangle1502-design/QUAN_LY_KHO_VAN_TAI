@@ -5,9 +5,14 @@ import { connectFirestoreEmulator, getFirestore, initializeFirestore, persistent
 // Cấu hình web Firebase lấy từ biến môi trường (Vercel → Settings → Environment Variables,
 // hoặc file .env.local khi chạy trên máy). Xem README mục 1.
 const env = import.meta.env;
+// Đăng nhập Google trên iPhone (Safari chặn lưu trữ chéo tên miền): trên tên miền chính của app,
+// dùng chính tên miền đó làm authDomain; vercel.json chuyển tiếp /__/auth/* sang trang xử lý của Firebase.
+// Tên miền xem trước của Vercel vẫn dùng firebaseapp.com (chưa khai địa chỉ chuyển hướng cho chúng).
+const APP_HOSTS = (env.VITE_AUTH_SAME_HOSTS || 'quan-ly-kho-van-tai.vercel.app').split(',').map((s) => s.trim()).filter(Boolean);
+const here = typeof window !== 'undefined' ? window.location.host : '';
 export const firebaseConfig = {
   apiKey: env.VITE_FIREBASE_API_KEY,
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
+  authDomain: APP_HOSTS.includes(here) ? here : env.VITE_FIREBASE_AUTH_DOMAIN,
   projectId: env.VITE_FIREBASE_PROJECT_ID,
   storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
   messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
