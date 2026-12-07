@@ -33,8 +33,10 @@ const LINE_FALLBACK = ['warehouse', 'dueDate'];
 const RO_TYPES = ['formula', 'image', 'multiref'];
 const NUMERIC = ['number', 'currency', 'percent'];
 const REF_NO = { key: 'refNo', label: 'Số Ecount / Số CT', type: 'text' };
+// Số cont theo dòng PO (nhập từ file MUA / bổ sung số cont), sửa được trên bảng (LE 07/12/2026)
+const CONT_NO = { key: 'contNo', label: 'Số cont', type: 'text', builtin: true };
 // Thứ tự cột mặc định theo sheet MUA
-const MUA_ORDER = ['x:id', 'h:date', 'h:refNo', 'h:company', 'h:importKind', 'h:orderKind', 'h:partyCode', 'x:partyName', 'l:item', 'x:itemName', 'l:qtyKg', '@lineCustom',
+const MUA_ORDER = ['x:id', 'h:date', 'h:refNo', 'l:contNo', 'h:company', 'h:importKind', 'h:orderKind', 'h:partyCode', 'x:partyName', 'l:item', 'x:itemName', 'l:qtyKg', '@lineCustom',
   'h:currency', 'h:fxRate', 'h:contractDate', 'h:contractNo', 'h:origin', 'h:bank', 'h:lcDate', 'h:lcNo', 'h:customsDate', 'h:customsNo', 'h:port', 'h:shippingLine',
   'h:bookingNo', 'l:dueDate', 'h:bctNote', 'h:paymentDue', 'h:paymentTerm', 'h:incoterm', 'h:lcStatus', 'h:pledge', 'h:customsStatus', 'h:customsLane',
   'h:localFee', 'h:localFeeInvoice', 'h:insuranceFee', 'h:insuranceInvoice', 'l:warehouse', 'l:goodsStatus', 'l:packing', 'x:done', 'x:left', 'x:status',
@@ -57,7 +59,7 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
 
   // ---- Cột ----
   const headFields = useMemo(() => [...headSeen.filter((f) => f.key !== 'refNo'), REF_NO], [headSeen]);
-  const lineFields = lineSeen;
+  const lineFields = useMemo(() => (type === 'PO' && !lineSeen.some((f) => f.key === 'contNo') ? [...lineSeen, CONT_NO] : lineSeen), [lineSeen, type]);
   const cols = useMemo(() => {
     const c = [];
     const ro = (f) => RO_TYPES.includes(f.type) || f.system;
@@ -91,6 +93,14 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
     if (colOrder?.includes('h:date')) { const o = colOrder.filter((k) => k !== 'h:date'); o.splice(Math.max(0, o.indexOf('x:id') + 1), 0, 'h:date'); setColOrder(o); }
     setDateOn(true);
   }, [dateOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Cột Số cont (LE 07/12/2026): người đã lưu thứ tự cột thì chèn 1 lần ngay sau Số Ecount / Số CT
+  const [contOn, setContOn] = usePref(`orderListContOn:${type}-grid`, false);
+  useEffect(() => {
+    if (contOn || type !== 'PO') return;
+    if (hidden?.includes('l:contNo')) setHidden(hidden.filter((k) => k !== 'l:contNo'));
+    if (colOrder?.length && !colOrder.includes('l:contNo')) { const o = [...colOrder]; o.splice(o.includes('h:refNo') ? o.indexOf('h:refNo') + 1 : 1, 0, 'l:contNo'); setColOrder(o); }
+    setContOn(true);
+  }, [contOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const ordered = orderCols(cols, colOrder);
   const colKeys = ordered.map((c) => c.key);
   const shown = ordered.filter((c) => c.locked || !hiddenKeys.includes(c.key));
