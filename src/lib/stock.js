@@ -50,7 +50,9 @@ export function effectsOf(m, sign = 1) {
     if (m.type === 'move') {
       // Chuyển số lượng giữa 2 mã pallet (pidFrom → pidTo): bên trừ lấy đúng pallet nguồn, bên cộng dồn vào đúng pallet đích (hủy phiếu: đảo lại)
       const xf = l.pidFrom && l.pidTo ? (out0, in0) => [{ xTake: out0 }, { xInto: in0 }] : null;
-      const [xa, xb] = xf ? (sign > 0 ? xf(l.pidFrom, l.pidTo) : [{ xInto: l.pidFrom, xRe: true }, { xTake: l.pidTo }]) : [{}, {}];
+      // Chuyển vị trí theo pallet ID đã tick (pidPick): lấy đúng pallet đó; cả pallet thì giữ mã sang vị trí mới, chuyển lẻ thì phần chuyển đi cấp mã mới
+      const pk = !xf && l.pidPick && sign > 0 ? [{ xPick: l.pidPick }, { xPickTo: l.pidPick }] : null;
+      const [xa, xb] = xf ? (sign > 0 ? xf(l.pidFrom, l.pidTo) : [{ xInto: l.pidFrom, xRe: true }, { xTake: l.pidTo }]) : pk || [{}, {}];
       out.push({ ...base(l), ...q(l, -sign), ...xa });
       out.push({ ...base(l, { location: l.toLocation }), ...q(l, sign), receive: sign > 0 && !xf, ...xb });
     }
@@ -345,7 +347,10 @@ async function applyEffects(tx, mv, effects, user, alloc = null) {
     const cur = byStock.get(id) || { ...e, dBags: 0, dPallets: 0, dKg: 0, pids: [] };
     cur.dBags += e.dBags; cur.dPallets += e.dPallets; cur.dKg += e.dKg;
     if (e.pids) cur.pids = [...cur.pids, ...e.pids];
-    if (e.xTake || e.xInto) { cur.xKg = (cur.xKg || 0) + e.dKg; cur.xfers = [...(cur.xfers || []), { take: e.xTake || '', into: e.xInto || '', re: !!e.xRe, kg: Math.abs(e.dKg) }]; }
+    if (e.xTake || e.xInto || e.xPick || e.xPickTo) {
+      cur.xKg = (cur.xKg || 0) + e.dKg;
+      cur.xfers = [...(cur.xfers || []), { take: e.xTake || '', into: e.xInto || '', re: !!e.xRe, pick: e.xPick || '', pickTo: e.xPickTo || '', kg: Math.abs(e.dKg) }];
+    }
     cur.receive = cur.receive || e.receive; cur.ship = cur.ship || e.ship;
     byStock.set(id, cur);
   }
@@ -472,6 +477,27 @@ function palletPlan(byStock, alloc) {
     lists.set(id, Array.isArray(e.prev?.pids) ? e.prev.pids.map((p) => ({ id: p.id, kg: n(p.kg), ...(p.from ? { from: p.from } : {}) })) : []);
   }
   // 0. Chuyển số lượng giữa 2 mã pallet: trừ đúng pallet nguồn (hết kg thì bỏ mã), cộng vào đúng pallet đích
+  //    Chuyển vị trí theo pallet đã tick: lấy đúng pallet (cả pallet giữ mã; lẻ: pallet giữ mã, phần chuyển đi cấp mã mới)
+  const picked = new Map();
+  for (const [id, e] of byStock) {
+    for (const x of e.xfers || []) {
+      if (!x.pick || !lists.has(id)) continue;
+      const list = lists.get(id);
+      const p = list.find((y) => y.id === x.pick);
+      if (!p) throw new Error(`Pallet ${x.pick} không còn ở ${e.item} lot ${e.lot || '-'} vị trí ${e.location}: tải lại trang rồi chọn lại.`);
+      if (x.kg > p.kg + 0.001) throw new Error(`Pallet ${x.pick} chỉ còn ${fmtNum(p.kg, 2)} kg, không chuyển được ${fmtNum(x.kg, 2)} kg.`);
+      if (x.kg >= p.kg - 0.001) { picked.set(x.pick, { id: p.id, kg: p.kg }); lists.set(id, list.filter((y) => y !== p)); }
+      else { p.kg = round(p.kg - x.kg); picked.set(x.pick, { id: '', kg: round(x.kg), from: p.id }); }
+    }
+  }
+  for (const [id, e] of byStock) {
+    for (const x of e.xfers || []) {
+      if (!x.pickTo || !lists.has(id)) continue;
+      const got = picked.get(x.pickTo);
+      if (!got) continue;
+      lists.get(id).push({ id: got.id || alloc.take(1)[0], kg: got.kg, ...(got.from ? { from: got.from } : {}) });
+    }
+  }
   for (const [id, e] of byStock) {
     for (const x of e.xfers || []) {
       if (!x.take || !lists.has(id)) continue;
