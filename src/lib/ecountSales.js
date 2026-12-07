@@ -1,4 +1,4 @@
-import { collection, doc, query, updateDoc, where } from 'firebase/firestore';
+import { collection, doc, getDocs, limit, query, updateDoc, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { createOrder, summarizeLines } from './orders';
 import { ecountWarehouse, matchItem, matchParty } from './docScan';
@@ -71,6 +71,24 @@ function matchCarrier(rec, carriers) {
   return act.find((c) => up(c.code) === code) || matchParty({ name: rec.carrierName || rec.carrier }, act).rec || null;
 }
 
+// Danh sách bán hàng Ecount chỉ có tên hàng (chưa bật cột Mã mặt hàng): "Hạt nhựa nguyên sinh LLDPE 7420 D1-P [LLDPE FILM -CÓ PG]"
+// → bỏ "Hạt nhựa nguyên sinh / tái sinh", phần [..], khoảng trắng → "LLDPE7420D1-P"; mã hàng dài nhất là phần đầu của chuỗi đó (LLDPE7420D) thắng.
+// Không ra thì khớp theo tên (matchItem).
+const compact = (s) => up(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/Đ/g, 'D')
+  .replace(/^HAT NHUA (NGUYEN SINH|TAI SINH)\s*/, '').replace(/\[.*?\]/g, '').replace(/[^A-Z0-9-]/g, '');
+export function itemFromName(name, items) {
+  const act = items.filter((x) => x.active !== false);
+  const c = compact(name);
+  if (c) {
+    const exact = act.find((x) => compact(x.code) === c);
+    if (exact) return { rec: exact, how: 'name' };
+    const pre = act.filter((x) => { const k = compact(x.code); return k.length >= 5 && c.startsWith(k); }).sort((a, b) => compact(b.code).length - compact(a.code).length);
+    if (pre.length) return { rec: pre[0], how: 'name' };
+  }
+  const m = matchItem({ code: '', name: norm(name) }, act);
+  return m.rec ? { rec: m.rec, how: 'name' } : m;
+}
+
 // Bản ghi Ecount → dữ liệu SO + danh sách vấn đề (problems: chặn tạo SO, warnings: vẫn tạo)
 // cat: { companies, soldto, items, warehouses, carriers }
 export function buildEcountSO(rec, cat) {
@@ -88,10 +106,10 @@ export function buildEcountSO(rec, cat) {
   const itemMap = new Map((cat.items || []).map((i) => [i.code, i]));
   const lines = [];
   (rec.lines || []).forEach((l, i) => {
-    const m = matchItem({ code: norm(l.item), name: norm(l.itemName) }, cat.items || []);
+    const m = l.item ? matchItem({ code: norm(l.item), name: norm(l.itemName) }, cat.items || []) : itemFromName(l.itemName, cat.items || []);
     const kg = toKg(num(l.qty), l.unit);
     if (!m.rec) { problems.push(`Dòng ${i + 1}: chưa có mã hàng ${l.item || l.itemName} trong danh mục Mã hàng`); return; }
-    if (m.how !== 'exact') warnings.push(`Dòng ${i + 1}: mã Ecount ${l.item} → ${m.rec.code} (khớp gần đúng)`);
+    if (m.how !== 'exact') warnings.push(`Dòng ${i + 1}: ${l.item ? `mã Ecount ${l.item}` : `tên "${l.itemName}"`} → ${m.rec.code} (khớp gần đúng, kiểm tra lại)`);
     if (!(kg > 0)) { problems.push(`Dòng ${i + 1}: số lượng ${l.qty || '(trống)'} không hợp lệ`); return; }
     const lot = norm(l.lot);
     // Lot Ecount dạng "KTC-LLDPE7420D": phần đầu là tình trạng hàng (KTC / DGC)
@@ -136,6 +154,14 @@ export async function convertEcountSale(rec, cat, user) {
   if (!data) {
     await updateDoc(ref, { status: 'error', problems, warnings, checkedAt: at, checkedBy: user.email });
     return null;
+  }
+  // Phiếu giao hàng (PXK…) đã có SO lập tay / từ ảnh Ecount → không tạo thêm
+  if (rec.slipNo) {
+    const dup = await getDocs(query(collection(db, 'orders'), where('ecount.slipNo', '==', rec.slipNo), limit(1)));
+    if (!dup.empty) {
+      await updateDoc(ref, { status: 'skipped', soId: dup.docs[0].id, problems: [], warnings: [`Phiếu ${rec.slipNo} đã có ${dup.docs[0].id} (lập trước đó) — không tạo thêm`], checkedAt: at, checkedBy: user.email });
+      return null;
+    }
   }
   let id = null;
   try {
