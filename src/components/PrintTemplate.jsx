@@ -16,9 +16,14 @@ export function TemplateSheets({ tpl, data, preview = false, max = 0 }) {
       const lbs = max ? (data.labels || []).slice(0, max) : data.labels || [];
       // Nhãn in lại: mẫu chưa đặt trường "Dấu in lại" thì tự ghi nhỏ ở góc nhãn
       const hasMark = /d[aấ]u\s*in\s*l[aạ]i/i.test(String(tpl.body || ''));
+      // Mã pallet hàng hóa: mẫu chưa đặt {{Mã pallet hàng hóa}} / {{QR mã pallet}} thì tự in QR + mã ở góc dưới bên phải
+      const hasPid = /m[aã]\s*pallet\s*h[aà]ng|qr\s*m[aã]\s*pallet|m[aã]\s*v[aạ]ch\s*pallet|palletId|palletQr|palletBar/i.test(String(tpl.body || ''));
+      const clean = (x) => String(x || '').replace(/[<>&"]/g, '');
       return lbs.map((line) => {
-        const html = renderBody(tpl, { ...data, docType: tpl.docType, now, line }, fieldsOf, { preview });
-        return line.reprintMark && !hasMark ? `${html}<div class="tpl-reprint">${String(line.reprintMark).replace(/[<>&]/g, '')}</div>` : html;
+        let html = renderBody(tpl, { ...data, docType: tpl.docType, now, line }, fieldsOf, { preview });
+        if (line.reprintMark && !hasMark) html += `<div class="tpl-reprint">${clean(line.reprintMark)}</div>`;
+        if (line.palletId && !hasPid) html += `<div class="tpl-pid-auto">${line.palletQr ? `<img src="${clean(line.palletQr)}" alt="QR">` : ''}<b>${clean(line.palletId)}</b></div>`;
+        return html;
       });
     }
     return [renderBody(tpl, { ...data, docType: tpl.docType, now }, fieldsOf, { preview })];

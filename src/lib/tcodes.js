@@ -56,6 +56,7 @@ export const TCODES = {
   '/kho/adjust': 'DC',
   '/kho/kiem-ke': 'KK',
   '/kho/pallet': 'PL',
+  '/kho/ma-pallet': 'MAP',
   '/kho/kho-chung': 'KC',
   '/kho/ton-dau-ky': 'TDK',
   // Thế chấp

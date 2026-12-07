@@ -23,6 +23,8 @@ import CountDetail, { CountMobile, PrintCount } from './pages/stock/CountDetail'
 import PrintMovement from './pages/stock/PrintMovement';
 import Receive from './pages/stock/Receive';
 import PrintLabels from './pages/stock/PrintLabels';
+import PrintPalletTags from './pages/stock/PrintPalletTags';
+import PalletIds from './pages/stock/PalletIds';
 import Release, { PrintRelease } from './pages/stock/Release';
 import PrintJob from './pages/transport/PrintJob';
 import Dashboard from './pages/Dashboard';
@@ -78,6 +80,7 @@ export default function App() {
       <Route path="kho/phieu/:id/in" element={<PrintMovement />} />
       <Route path="kho/phieu/:id/soan" element={<PrintMovement pick />} />
       <Route path="kho/phieu/:id/nhan" element={<PrintLabels />} />
+      <Route path="kho/ma-pallet/in" element={<PrintPalletTags />} />
       <Route path="kho/kiem-ke/:id/in" element={<PrintCount />} />
       <Route path="kho/giai-chap/:id/in" element={<PrintRelease />} />
       <Route path="van-tai/job/:id/giao" element={<PrintJob />} />
@@ -102,6 +105,7 @@ export default function App() {
         <Route path="bao-cao" element={<Navigate to="/bao-cao/ton-theo-kho" />} />
         <Route path="bao-cao/:report" element={<Reports />} />
         <Route path="kho/ton" element={<Stock />} />
+        <Route path="kho/ma-pallet" element={<PalletIds />} />
         <Route path="kho/phieu" element={<Movements />} />
         <Route path="kho/giai-chap" element={<Release />} />
         {hasRole('thu_kho') && <Route path="kho/ton-dau-ky" element={<OpeningImport />} />}

@@ -272,6 +272,12 @@ a.btn { text-decoration: none; display: inline-block; }
 .tag-loc-label { background: #c77e00; color: #fff; text-align: center; font-weight: 700; font-size: 11px; letter-spacing: .06em; padding: 5px; border-radius: 4px 4px 0 0; text-transform: uppercase; }
 .tag-loc-value { flex: 1; border: 3px solid #c77e00; border-top: none; border-radius: 0 0 6px 6px; display: flex; align-items: center; justify-content: center; text-align: center;
   font-weight: 800; font-size: 48px; color: #c77e00; line-height: 1.05; padding: 6px; word-break: break-word; }
+.tag-pid { display: flex; gap: 8px; align-items: center; border: 1.6px solid #16222e; border-radius: 5px; padding: 5px 6px; }
+.tag-pid-qr { width: 23mm; height: 23mm; flex: none; image-rendering: pixelated; }
+.tag-pid-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+.tag-pid-main .lbl { align-self: flex-start; }
+.tag-pid-text { font-weight: 800; font-size: 26px; letter-spacing: .04em; line-height: 1.05; }
+.tag-pid-bar { width: 100%; height: 11mm; object-fit: fill; margin-top: 3px; }
 .tag-foot { font-size: 8px; color: #9aa4ad; text-align: center; letter-spacing: .03em; }
 .tag-reprint { position: absolute; top: 6px; right: 8px; font-size: 8.5px; font-weight: 700; color: #111; border: 1px solid #111; border-radius: 3px; padding: 1px 4px; background: #fff; }
 .label-pick-line { margin: 4px 0; }

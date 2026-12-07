@@ -259,10 +259,16 @@ service cloud.firestore {
     }
 
     // Số thứ tự theo ngày (vd. đề nghị giải chấp HSGC + yymmdd + NN): chỉ tăng dần
+    // counters/PALLET = bộ đếm Mã pallet hàng hóa (PL0000001…): quản trị bật (next = 1); mỗi phiếu cấp nhiều mã 1 lần (chỉ tăng)
     match /counters/{id} {
       allow read: if isStaff();
-      allow create: if (isAdmin() || hasRole('ke_toan') || hasRole('thu_kho')) && request.resource.data.next == 2;
-      allow update: if (isAdmin() || hasRole('ke_toan') || hasRole('thu_kho')) && request.resource.data.next == resource.data.next + 1;
+      allow create: if (id != 'PALLET' && (isAdmin() || hasRole('ke_toan') || hasRole('thu_kho')) && request.resource.data.next == 2)
+        || (id == 'PALLET' && isAdmin() && request.resource.data.next == 1);
+      allow update: if (id != 'PALLET' && (isAdmin() || hasRole('ke_toan') || hasRole('thu_kho')) && request.resource.data.next == resource.data.next + 1)
+        || (id == 'PALLET' && (isAdmin() || opStaff())
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['next'])
+          && request.resource.data.next > resource.data.next
+          && request.resource.data.next <= resource.data.next + 5000);
     }
 
     // ==== Đề nghị giải chấp (kế toán lập, hoặc tự lập khi thủ kho xuất bán hàng HTC; lưu là đổi HTC → DGC) ====

@@ -14,7 +14,7 @@ import { InLine, OverCapConfirm, newLine, splitLineAt } from './MovementForm';
 import { OVER_CAP_CONFIRM, OVER_CAP_MSG, capacityCheck, hasCapacity, withStockOccupancy } from '../../lib/capacity';
 import PalletChoice from '../../components/PalletChoice';
 import { ExtraView } from '../../components/ExtraFields';
-import { PRINTED_KEY, clearLabelState, labelSig, readLabelsPrinted, saveLabelDraft } from '../../lib/labelDraft';
+import { PRINTED_KEY, clearLabelState, draftPids, labelSig, readLabelDraft, readLabelsPrinted, saveLabelDraft } from '../../lib/labelDraft';
 import { fmtTime } from '../../lib/trips';
 import { cleanPallets, packingMode, palletError, palletLater, palletManaged } from '../../lib/pallets';
 import LotListImport from '../../components/LotListImport';
@@ -204,7 +204,9 @@ function ReceiveForm({ id }) {
     e.preventDefault(); setErr('');
     const r = collect();
     if (r.error) return setErr(r.error);
-    const { out } = r;
+    // Mã pallet hàng hóa đã in trên nhãn (giữ trước khi in) → ghi đúng các mã đó vào tồn
+    const held = needLabels ? draftPids(readLabelDraft(id), labelSig(r.out)) : null;
+    const out = held ? r.out.map((l, i) => (held[i]?.length ? { ...l, palletIds: held[i] } : l)) : r.out;
     if (!labelsOk) return setErr(printed ? 'Số liệu hàng thực nhận đã thay đổi sau khi in nhãn. Bấm "🏷️ In lại nhãn pallet" trước khi xác nhận.' : 'Chưa in nhãn pallet. Bấm "🏷️ In nhãn pallet", dán nhãn lên pallet rồi mới xác nhận nhận hàng.');
     const managed = palletManaged(warehouses.find((w) => w.code === mv.warehouse));
     // Hàng Kiện chưa biết loại pallet: cho xác nhận trước, chọn loại pallet sau (phiếu ghi palletPending, Phiếu kho nhắc)

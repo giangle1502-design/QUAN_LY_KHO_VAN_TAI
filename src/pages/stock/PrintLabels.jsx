@@ -7,7 +7,9 @@ import { fmtDate, fmtNum } from '../../lib/utils';
 import { fmtTime } from '../../lib/trips';
 import { fullPalletKg, labelLines, loadMovementData, splitPallets } from '../../lib/printData';
 import { TemplatePage, useTemplateChoice } from '../../components/PrintTemplate';
-import { labelSig, markLabelsPrinted, readLabelDraft } from '../../lib/labelDraft';
+import { draftPids, labelSig, markLabelsPrinted, readLabelDraft, saveDraftPids } from '../../lib/labelDraft';
+import { reservePalletIds, usesPalletIds } from '../../lib/palletIds';
+import { PalletTag, usePalletImgs } from '../../components/PalletTag';
 import { formatLabelNos, loadLabelPrints, logLabelPrint, parseLabelNos, printCounts } from '../../lib/labelPrints';
 
 const num = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? 0 : Number(v));
@@ -48,20 +50,40 @@ export default function PrintLabels() {
     loadLabelPrints(id).then(setLogs).catch(() => setLogs([]));
   }, [id, sp]);
 
+  // Mã pallet hàng hóa: nhãn in trước khi xác nhận dùng mã đã giữ trước (lưu cùng số liệu nháp); phiếu đã ghi tồn dùng mã trên dòng phiếu
+  const held = draft ? draftPids(draft, draft.sig) : null;
   const labels = useMemo(() => {
     if (!m || !items) return [];
     const out = [];
     m.lines.forEach((l, li) => {
       const it = items.get(l.item);
       const parts = splitPallets(l, it);
+      const pids = held ? held[li] : l.palletIds;
       parts.forEach((p, pi) => out.push({
-        ...p, line: li, no: pi + 1, of: parts.length, key: `${li}-${pi}`,
+        ...p, line: li, no: pi + 1, of: parts.length, key: `${li}-${pi}`, palletId: pids?.[pi]?.id || '',
         mv: l._mv || m.id, item: l.item, itemName: l.itemName || it?.name || '', lot: l.lot, location: l.location,
         goodsStatus: l.goodsStatus, pledgee: l.pledgee, layers: num(it?.layersPerPallet) || '',
       }));
     });
     return out.map((x, i) => ({ ...x, seq: i + 1 }));
-  }, [m, items]);
+  }, [m, items, held]);
+  // Nhãn in trước khi xác nhận ở kho dùng mã pallet: giữ trước mỗi nhãn 1 mã (chưa bật tính năng → không có mã)
+  const [pidErr, setPidErr] = useState('');
+  const [pidsOff, setPidsOff] = useState(false); // chưa bật mã pallet hàng hóa
+  const needPids = !pidsOff && !!draft && !held && !!m && usesPalletIds(m.warehouse) && labels.length > 0;
+  useEffect(() => {
+    if (!needPids) return undefined;
+    let live = true;
+    reservePalletIds(labels.length).then((ids) => {
+      if (!live) return;
+      if (!ids) { setPidsOff(true); return; }
+      const lines = m.lines.map((_, li) => labels.filter((x) => x.line === li).map((x) => ({ id: ids[labels.indexOf(x)], kg: x.kg })));
+      const d = saveDraftPids(id, draft.sig, lines);
+      if (d) setDraft(d);
+    }).catch((e) => live && setPidErr('Chưa cấp được mã pallet: ' + e.message));
+    return () => { live = false; };
+  }, [needPids]); // eslint-disable-line react-hooks/exhaustive-deps
+  const imgs = usePalletImgs(labels.map((x) => x.palletId));
   // Bộ số liệu nhãn hiện tại: đổi số liệu (phải in lại cả bộ) thì đếm lại lần in từ đầu
   const sig = draft ? draft.sig : m ? labelSig(m.lines) : '';
   const { cnt, base } = useMemo(() => printCounts(logs, sig, !draft && !!m?.labelsPrintedAt), [logs, sig, draft, m]);
@@ -110,7 +132,9 @@ export default function PrintLabels() {
         <Link className="btn" to="/kho/phieu">← Phiếu kho</Link>
         <b>Nhãn nhập kho phiếu {m.id}: in {chosen.length}/{labels.length} nhãn (10,2 × 15 cm)</b>
         <label className="small">Công ty trên nhãn <input value={company} placeholder={owner || settings.companyName} onChange={(e) => setCompany(e.target.value)} /></label>
-        <button className="btn primary" disabled={!chosen.length} onClick={doPrint}>🖨️ {allChosen ? 'In nhãn' : `In lại ${chosen.length} nhãn đã chọn`}</button>
+        <button className="btn primary" disabled={!chosen.length || (needPids && !pidErr)} onClick={doPrint}>🖨️ {allChosen ? 'In nhãn' : `In lại ${chosen.length} nhãn đã chọn`}</button>
+        {pidErr && <div className="error-box" style={{ width: '100%', margin: 0 }}>{pidErr}</div>}
+        {needPids && !pidErr && <div className="hint" style={{ width: '100%', margin: 0 }}>Đang cấp mã pallet hàng hóa cho {labels.length} nhãn…</div>}
         {draft && <div className={printed ? 'ok-box' : 'hint'} style={{ width: '100%', margin: 0 }}>
           {printed ? <>✅ Đã in nhãn lúc {fmtTime(printed)}. Quay lại tab <b>Nhận hàng</b> để thủ kho bấm <b>Xác nhận đã nhận hàng</b>.</>
             : !allChosen && !readyBefore ? <>⚠ Đang chọn một vài nhãn: lần đầu phải in <b>đủ cả bộ</b> nhãn thì mới xác nhận nhận hàng được.</>
@@ -142,7 +166,7 @@ export default function PrintLabels() {
                   {mine.map((x) => {
                     const t = timesOf(x.key);
                     return (
-                      <label key={x.key} className={'label-chip' + (isOn(x.key) ? ' on' : '')} title={`Nhãn số ${x.seq}: Pallet ${x.no}/${x.of}${!x.full ? ' (lẻ)' : ''}${t ? ` · đã in ${t} lần` : ''}`}>
+                      <label key={x.key} className={'label-chip' + (isOn(x.key) ? ' on' : '')} title={`Nhãn số ${x.seq}${x.palletId ? ` (${x.palletId})` : ""}: Pallet ${x.no}/${x.of}${!x.full ? ' (lẻ)' : ''}${t ? ` · đã in ${t} lần` : ''}`}>
                         <input type="checkbox" checked={isOn(x.key)} onChange={() => toggle([x.key], isOn(x.key))} />
                         <b>#{x.seq}</b> <span>P{x.no}/{x.of}</span>{t > 1 ? <span className="label-chip-n">×{t}</span> : null}
                       </label>
@@ -168,10 +192,11 @@ export default function PrintLabels() {
     </>
   );
   if (choice.tpl) {
+    const pidOf = new Map(labels.map((x) => [x.key, x.palletId]));
     const map = (d) => ({ ...d, labelCompany: co, labels: labelLines(m, d.items)
-      .map((x) => ({ ...x, _key: `${x._line}-${x.palletNo - 1}` }))
+      .map((x) => { const k = `${x._line}-${x.palletNo - 1}`; const pid = pidOf.get(k) || x.palletId || ''; return { ...x, _key: k, palletId: pid, palletQr: imgs.get(pid)?.qr || '', palletBar: imgs.get(pid)?.bar || '' }; })
       .filter((x) => isOn(x._key)).map((x) => ({ ...x, reprintMark: markOf(x._key) })) });
-    return <TemplatePage key={choice.tpl.id} tpl={choice.tpl} toolbar={toolbar} load={() => loadMovementData(m)} map={map} deps={[m.id]} />;
+    return <TemplatePage key={choice.tpl.id} tpl={choice.tpl} toolbar={toolbar} load={() => loadMovementData(m)} map={map} deps={[m.id, imgs.size]} />;
   }
 
   return (
@@ -180,32 +205,8 @@ export default function PrintLabels() {
       <div className="no-print toolbar label-toolbar">{toolbar}</div>
       <div className="label-list">
         {chosen.map((x) => (
-          <div key={x.key} className="ptag">
-            <div className="tag-hole" />
-            {markOf(x.key) && <div className="tag-reprint">{markOf(x.key)}</div>}
-            <div className="tag-header">NHÃN NHẬP KHO</div>
-            <div className="tag-row">
-              <div><span className="lbl">Ngày nhập</span><span className="val">{fmtDate(m.date)}</span></div>
-              <div style={{ textAlign: 'right' }}><span className="lbl">Công ty</span><span className="val">{co}</span></div>
-            </div>
-            <div className="tag-field"><span className="lbl">Mã hàng</span><span className="val val-lg">{x.item}</span></div>
-            <div className="tag-field"><span className="lbl">Tên hàng</span><span className="val val-lg">{x.itemName}</span></div>
-            <div className="tag-line" />
-            <div className="tag-row">
-              <div><span className="lbl">Số lot</span><span className="val">{x.lot || '—'}</span></div>
-              <div style={{ textAlign: 'right' }}><span className="lbl">TTHH</span><span className="val">{x.goodsStatus}{x.pledgee ? ` · ${x.pledgee}` : ''}</span></div>
-            </div>
-            <div className="tag-boxes">
-              <div className="tag-box"><div className="lbl">SL/pallet(kg)</div><div className="val">{fmtNum(x.kg)}</div></div>
-              <div className="tag-box"><div className="lbl">Số bao</div><div className="val">{x.bags === '' ? '—' : fmtNum(x.bags)}</div></div>
-              <div className="tag-box"><div className="lbl">Lớp/pallet</div><div className="val">{x.layers || '—'}</div></div>
-            </div>
-            <div className="tag-loc">
-              <div className="tag-loc-label">Vị trí nhập</div>
-              <div className="tag-loc-value">{String(x.location || '—').toUpperCase()}</div>
-            </div>
-            <div className="tag-foot">{x.mv} · Nhãn {x.seq}/{labels.length} · Pallet {x.no}/{x.of}{!x.full ? ' (lẻ)' : ''} · In lúc {printedAt}{markOf(x.key) ? ` · ${markOf(x.key)}` : ''}</div>
-          </div>
+          <PalletTag key={x.key} x={x} date={m.date} company={co} mark={markOf(x.key)}
+            foot={<>{x.mv} · Nhãn {x.seq}/{labels.length} · Pallet {x.no}/{x.of}{!x.full ? ' (lẻ)' : ''} · In lúc {printedAt}{markOf(x.key) ? ` · ${markOf(x.key)}` : ''}</>} />
         ))}
       </div>
     </div>
