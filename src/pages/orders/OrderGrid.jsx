@@ -15,6 +15,7 @@ import { fmtNum, today } from '../../lib/utils';
 import { whOfCo } from '../../lib/whGroups';
 import FieldInput, { ChoiceAdd, displayValue } from '../../components/FieldInput';
 import { ColumnPicker, WithAdd } from '../../components/FormTools';
+import { SortButton, useTableTools } from '../../components/TableTools';
 import Select from '../../components/Select';
 import { Modal, RowOpen } from '../../components/ui';
 
@@ -45,7 +46,8 @@ const HIDE_DEFAULT = ['h:orderKind', 'h:sales', 'h:tolerancePct', 'h:note', 'l:n
 const keyOf = (oid, no, k) => `${oid}|${no ?? 'h'}|${k}`;
 const same = (a, b) => String(a ?? '') === String(b ?? '');
 
-export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, lineSeen, fxLists, canManage, onOpen, onEdit }) {
+// lineMatch(o, l): ô tìm / tìm kiếm nâng cao theo dòng hàng (vd. Số cont, Mã hàng) → chỉ hiện các dòng khớp
+export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, lineSeen, fxLists, canManage, onOpen, onEdit, lineMatch }) {
   const { email, name, salesOnly, role, isAdmin, canDesign, isSale } = useApp();
   const user = useMemo(() => ({ email, name }), [email, name]);
   const [defaultCo] = useOpCompany();
@@ -119,16 +121,16 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
     const pos = seq.current.pos;
     return view.slice().sort((a, b) => (pos.get(a.id) ?? 1e9) - (pos.get(b.id) ?? 1e9));
   }, [view]);
-  const rows = useMemo(() => {
+  const allRows = useMemo(() => {
     const out = [];
-    for (const o of stableView) if (!pinned.has(o.id)) for (const l of o.lines || []) out.push({ rk: `${o.id}#${l.no}`, o, l });
+    for (const o of stableView) if (!pinned.has(o.id)) for (const l of o.lines || []) if (!lineMatch || lineMatch(o, l)) out.push({ rk: `${o.id}#${l.no}`, o, l });
     for (const d of drafts) {
       const o = d.createdId && orderById.get(d.createdId);
       if (o) for (const l of o.lines || []) out.push({ rk: `${o.id}#${l.no}`, o, l, pin: true });
       else out.push({ rk: `d${d.did}`, d });
     }
     return out;
-  }, [stableView, drafts, pinned, orderById]);
+  }, [stableView, drafts, pinned, orderById, lineMatch]);
 
   // Đơn đã hoàn tất / đã đóng vẫn nhập được (ghi lịch sử từng thay đổi); chỉ đơn đã hủy là khóa
   const canEditOrder = useCallback((o) => canManage && EDITABLE_STATUSES.includes(o.status) && (!salesOnly || o.sales === email), [canManage, salesOnly, email]);
@@ -202,6 +204,23 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
     if (col.level === 'calc') return String(v ?? '');
     return String(displayValue(col.f, v, false, unitOf(row, col)) ?? '');
   };
+
+  // ---- Lọc kiểu Excel (▾ trên tiêu đề) + sắp xếp theo cột, riêng từng người (dòng nháp luôn ở cuối, không lọc) ----
+  const toolCols = useMemo(() => shown.map((col) => {
+    const t = col.f?.type;
+    const date = t === 'date' || t === 'datetime';
+    return { key: col.key, label: col.label, num: col.num, date, noFilter: t === 'image', noSort: t === 'image',
+      sortVal: (row) => {
+        const v = rawOf(row, col);
+        if (col.num) { const x = typeof v === 'number' ? v : Number(String(v ?? '').replace(/,/g, '')); return v === '' || v == null || v === '–' || Number.isNaN(x) ? '' : x; }
+        if (date) return String(v || '').slice(0, 10);
+        return textOf(row, col);
+      } };
+  }), [shown, over, fxLists, allRows]); // eslint-disable-line react-hooks/exhaustive-deps
+  const realRows = useMemo(() => allRows.filter((r) => !r.d && !r.pin), [allRows]);
+  const tools = useTableTools(`orders:${type}-grid`, toolCols, realRows);
+  const rows = useMemo(() => [...tools.rows, ...allRows.filter((r) => r.d || r.pin)], [tools.rows, allRows]);
+  const filteredN = realRows.length - tools.rows.length;
 
   // ---- Ghi 1 ô ----
   const commit = useCallback((row, col, value) => {
@@ -381,17 +400,20 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
           {errs.length > 0 && <> · <b className="req">{errs.length} ô lưu lỗi</b> (ô đỏ, rê chuột xem lý do) <button type="button" className="btn sm ghost" onClick={clearErrs}>Bỏ các thay đổi lỗi</button></>}
         </span>
         <div className="actions" style={{ marginLeft: 'auto' }}>
+          <SortButton cols={toolCols} sorts={tools.sorts} setSorts={tools.setSorts} />
+          {tools.filtered && <button type="button" className="btn sm ghost" onClick={() => tools.setColFilters({})}>✕ Bỏ lọc cột ({filteredN} dòng đang ẩn)</button>}
           <ColumnPicker cols={ordered.map((c) => ({ key: c.key, label: c.level === 'calc' ? `${c.label} (tự tính)` : c.label, locked: c.locked }))} hidden={hiddenKeys} setHidden={setHidden} order={colOrder} setOrder={setColOrder} />
           <button type="button" className="btn" onClick={exportExcel}>⬇ Excel (bảng)</button>
           {canManage && <button type="button" className="btn primary" onClick={() => { setDrafts((ds) => [...ds, blankDraft()]); setAct({ r: rows.length, c: 1 }); setTimeout(focusGrid, 0); }}>＋ Dòng PO mới</button>}
         </div>
       </div>
+      {tools.popup}
       <div className="table-wrap og-wrap" ref={gridRef} tabIndex={0} onKeyDown={onKey} onCopy={onCopy} onPaste={onPaste}>
         <table className="og-table">
           <thead><tr>
             <th className="row-act og-sticky0"></th>
-            {shown.map((c) => <th key={c.key} className={(c.num ? 'num ' : '') + 'col-drag' + (c.key === 'x:id' ? ' og-sticky1' : '') + (c.ro ? ' og-ro' : '')} {...dragHeadProps(c.key, colKeys, setColOrder)}
-              title={c.ro ? 'Tự tính / chỉ xem' : c.level === 'head' ? 'Thông tin chung của PO: sửa ở dòng nào cũng áp cho mọi dòng của PO' : 'Thông tin của dòng hàng'}>{c.label}{c.level === 'head' && !c.ro ? <span className="og-tag">PO</span> : null}</th>)}
+            {shown.map((c) => <th key={c.key} className={(c.num ? 'num ' : '') + 'col-drag' + (c.key === 'x:id' ? ' og-sticky1' : '') + (c.ro ? ' og-ro' : '')} {...dragHeadProps(c.key, colKeys, setColOrder)} {...tools.headProps(toolCols.find((x) => x.key === c.key) || c)}
+              title={`${c.ro ? 'Tự tính / chỉ xem' : c.level === 'head' ? 'Thông tin chung của PO: sửa ở dòng nào cũng áp cho mọi dòng của PO' : 'Thông tin của dòng hàng'}. Kéo thả tiêu đề để đổi chỗ cột; bấm để sắp xếp; ▾ để lọc.`}>{c.label}{c.level === 'head' && !c.ro ? <span className="og-tag">PO</span> : null}{tools.headMark(toolCols.find((x) => x.key === c.key) || c)}</th>)}
           </tr></thead>
           <tbody>
             {rows.map((row, r) => (
@@ -408,7 +430,8 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
                 onDropDraft={() => setDrafts((ds) => ds.filter((d) => d.did !== row.d.did))}
                 onRetry={() => createDraft(row.d.did)} />
             ))}
-            {!rows.length && <tr><td colSpan={shown.length + 1} className="small" style={{ padding: 16 }}>Chưa có dòng nào. Bấm <b>＋ Dòng PO mới</b> hoặc chọn ô đầu bảng rồi dán (Ctrl+V) các dòng từ sheet MUA.</td></tr>}
+            {!rows.length && filteredN > 0 && <tr><td colSpan={shown.length + 1} className="small" style={{ padding: 16 }}>Không có dòng nào khớp điều kiện lọc của cột.</td></tr>}
+            {!rows.length && !filteredN && <tr><td colSpan={shown.length + 1} className="small" style={{ padding: 16 }}>Chưa có dòng nào. Bấm <b>＋ Dòng PO mới</b> hoặc chọn ô đầu bảng rồi dán (Ctrl+V) các dòng từ sheet MUA.</td></tr>}
           </tbody>
         </table>
       </div>

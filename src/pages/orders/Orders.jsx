@@ -211,6 +211,8 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
     const keep = (f) => (f.key && !seen.has(f.key) && !f.hidden ? (seen.add(f.key), true) : false);
     const head = [
       { key: 'id', label: 'Số đơn', type: 'text' },
+      { key: 'conts', label: 'Số cont', type: 'text' },
+      { key: 'plate', label: 'Số xe', type: 'text' },
       type === 'PO' ? { key: 'poStage', label: 'Trạng thái', type: 'select', options: Object.keys(PO_STAGE), labels: Object.fromEntries(Object.entries(PO_STAGE).map(([k, v]) => [k, v.label])) }
       : { key: 'status', label: 'Trạng thái', type: 'select', options: Object.keys(ORDER_STATUS), labels: Object.fromEntries(Object.entries(ORDER_STATUS).map(([k, v]) => [k, v.label])) },
       { key: 'company', label: 'Công ty', type: 'text' },
@@ -236,9 +238,12 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
     return [...head, ...line];
   }, [headSeen, lineSeen, sto, so, pl, meta]);
   const advN = activeConds(adv);
+  // Chữ để ô tìm nhanh so: thông tin chung của đơn + từng dòng hàng (mã hàng, số cont…)
+  const headText = (o) => [o.id, o.refNo, o.partyCode, o.partyName, o.fromWarehouse, o.toWarehouse, o.shipCode, o.transport?.contNo, o.transport?.plate, o.contNo];
+  const lineText = (l) => [l.item, l.itemName, l.warehouse, l.fromWarehouse, l.toWarehouse, l.shipCode, l.contNo, l.container];
   // Đơn + giá trị từng dòng hàng (mảng) để so điều kiện
   const withLines = (o) => {
-    const x = { ...o, orderKind: kindOf(o) };
+    const x = { ...o, orderKind: kindOf(o), conts: orderConts(o), plate: o.transport?.plate || '' };
     advFields.forEach((f) => {
       if (!f.key.startsWith('l_')) return;
       const k = f.key.slice(2);
@@ -255,7 +260,7 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
       .filter((o) => scope.inCo(o.company))
       .filter((o) => !scope.whs.length || (o.lines || []).some((l) => [lineWh(o, l, 'out'), lineWh(o, l, 'in')].some((w) => w && scope.inWh(w))))
       .filter((o) => !statuses.length || statuses.some((status) => (status === 'opening' ? (o.poStage && !o.poNoAlloc ? !['full', 'cancelled'].includes(o.poStage) : OPEN_STATUSES.includes(o.status)) : (status.startsWith('st:') ? o.poStage === status.slice(3) : o.status === status))))
-      .filter((o) => !f || norm([o.id, o.refNo, o.partyCode, o.partyName, o.fromWarehouse, o.toWarehouse, o.shipCode, ...(o.lines || []).flatMap((l) => [l.item, l.itemName, l.warehouse, l.fromWarehouse, l.toWarehouse, l.shipCode])].join(' ')).includes(f))
+      .filter((o) => !f || norm([...headText(o), ...(o.lines || []).flatMap(lineText)].join(' ')).includes(f))
       .sort((a, b) => String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999')) || String(b.createdAt).localeCompare(String(a.createdAt)));
     if (!advN) return base;
     const ok = new Set(applyFilter(base.map(withLines), advFields, adv).map((o) => o.id));
@@ -337,6 +342,21 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
   // PO: xem dạng danh sách (mỗi đơn 1 dòng) hoặc Dạng bảng nhập kiểu sheet MUA (mỗi dòng hàng 1 dòng, sửa thẳng từng ô)
   const [viewMode, setViewMode] = usePref(`orderView:${type}`, 'list');
   const grid = type === 'PO' && viewMode === 'grid';
+  // Dạng bảng nhập (mỗi dòng hàng 1 dòng): ô tìm / tìm kiếm nâng cao theo dòng hàng chỉ giữ các dòng khớp
+  // (VD tìm 1 số cont → chỉ hiện dòng của cont đó, không hiện cả PO). Khớp ở thông tin chung của đơn thì hiện mọi dòng.
+  const lineAdv = advN > 0 && [...Object.entries(adv.form || {}).filter(([, v]) => v !== '' && v != null && !(Array.isArray(v) && !v.length)).map(([k]) => k), ...(adv.conds || []).map((c) => c.field)]
+    .some((k) => k && (k.startsWith('l_') || k === 'conts'));
+  const lineMatch = useMemo(() => {
+    const f = norm(q);
+    if (!grid || (!f && !lineAdv)) return null;
+    return (o, l) => {
+      if (f && !norm(headText(o).join(' ')).includes(f) && !norm(lineText(l).join(' ')).includes(f)) return false;
+      if (!lineAdv) return true;
+      const own = l.contNo || l.container;
+      const x = { ...withLines({ ...o, lines: [l] }), ...(own ? { conts: [own] } : {}) };
+      return applyFilter([x], advFields, adv).length > 0;
+    };
+  }, [grid, q, lineAdv, adv, advFields]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Đơn cũ chưa có Sale phụ trách: gán = người lập đơn nếu người đó là kinh doanh
   const users = useCollection(isAdmin && !sto ? 'users' : '').rows;
@@ -381,7 +401,7 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
           opts={[{ value: 'opening', label: 'Đang mở (chưa xong)', short: 'Đang mở' },
             ...(type === 'PO' ? Object.entries(PO_STAGE).map(([k, s]) => ({ value: `st:${k}`, label: s.label }))
               : Object.entries(ORDER_STATUS).map(([k, s]) => ({ value: k, label: s.label })))]} />
-        <input type="search" placeholder={`Tìm số đơn, ${meta.partyLabel.toLowerCase()}, mã hàng…`} value={q} onChange={(e) => setQ(e.target.value)} />
+        <input type="search" placeholder={`Tìm số đơn, ${meta.partyLabel.toLowerCase()}, mã hàng, số cont…`} value={q} onChange={(e) => setQ(e.target.value)} />
         <AdvButton open={advOpen} n={advN} onClick={() => setAdvOpen(!advOpen)} />
         {type === 'PO' && (
           <div className="seg" title="Dạng bảng nhập: sửa trực tiếp từng ô như sheet MUA, lưu ngay">
@@ -418,7 +438,7 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
       )}
       {grid ? (
         <OrderGrid type={type} view={view} allOrders={rows} headSeen={headSeen} lineSeen={lineSeen} fxLists={fxLists} canManage={canManage}
-          onOpen={setOpen} onEdit={(o) => setEdit(o)} />
+          onOpen={setOpen} onEdit={(o) => setEdit(o)} lineMatch={lineMatch} />
       ) : <div className="table-wrap">
         {!list.length ? <Empty /> : (
           <table>
