@@ -166,3 +166,61 @@ export function pickOption(v, options = []) {
   const k = norm(v);
   return options.find((o) => norm(o) === k) || v;
 }
+
+// ---------------------------------------------------------------------------
+// Bổ sung số cont cho PO đã có (LE 07/12/2026). rows = dòng cont đã đọc từ file (bct, item / itemRead, qtyKg, contNo, contType, dueDate).
+// Mỗi dòng PO chưa có số cont:
+//  1. ghi chú dòng có "Cont XXXX1234567" (PO nhập từ file trước đây) → lấy số đó
+//  2. cont cùng BCT (Số Ecount của PO) + cùng mã hàng chưa nằm ở PO nào: ưu tiên cùng kg + cùng ngày giao, rồi cùng kg,
+//     rồi BCT chỉ còn đúng 1 cont của mã đó. Không chắc thì không đề xuất (ghi lý do).
+// PO đã có cont ở dòng nhưng ô Số cont phần Vận tải trống → đề xuất ghi vào ô đó.
+// ---------------------------------------------------------------------------
+const CONT_RE = /\b([A-Z]{4}\s?\d{6,7})\b/i;
+const itemKey = (v) => String(v || '').toUpperCase().replace(/[\s\-_.]/g, '');
+export function planContFill(rows, orders) {
+  const pos = orders.filter((o) => o.type === 'PO' && o.status !== 'cancelled').sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const used = new Set();
+  for (const o of pos) {
+    for (const l of o.lines || []) if (l.contNo) used.add(String(l.contNo).trim().toUpperCase());
+    for (const c of String(o.transport?.contNo || '').split(/[,;\n]+/)) if (c.trim()) used.add(c.trim().toUpperCase());
+  }
+  const byBct = new Map();
+  for (const r of rows) {
+    if (!r.contNo) continue;
+    if (!byBct.has(r.bct)) byBct.set(r.bct, []);
+    byBct.get(r.bct).push(r);
+  }
+  const out = [];
+  for (const o of pos) {
+    const bcts = String(o.refNo || '').split(/[,;]+/).map((x) => bctKey(x.trim())).filter(Boolean);
+    const cands = bcts.flatMap((b) => byBct.get(b) || []);
+    const inFile = cands.length > 0;
+    let lineHas = false;
+    for (const l of o.lines || []) {
+      if (String(l.contNo || '').trim()) { lineHas = true; continue; }
+      const base = { key: `${o.id}#${l.no}`, poId: o.id, status: o.status, company: o.company || '', refNo: o.refNo || '', lineNo: l.no, item: l.item, qtyKg: Number(l.qtyKg) || 0, due: l.dueDate || o.dueDate || '' };
+      const m = String(l.note || '').match(CONT_RE);
+      if (m) {
+        const c = m[1].replace(/\s/g, '').toUpperCase();
+        used.add(c);
+        out.push({ ...base, cont: c, how: 'Ghi chú dòng' });
+        continue;
+      }
+      if (!inFile) continue; // PO không có BCT trong file: bỏ qua
+      const free = cands.filter((r) => !used.has(r.contNo) && itemKey(r.item || r.itemRead) === itemKey(l.item));
+      const kgEq = (r) => Math.abs((Number(r.qtyKg) || 0) - base.qtyKg) < 0.5;
+      const sameDay = free.filter((r) => kgEq(r) && r.dueDate && r.dueDate === base.due);
+      let pick = sameDay[0]; let how = sameDay.length > 1 ? `Cùng BCT, mã, kg, ngày giao (1 trong ${sameDay.length} cont giống nhau)` : 'Cùng BCT, mã, kg, ngày giao';
+      if (!pick && free.filter(kgEq).length) { pick = free.find(kgEq); how = free.filter(kgEq).length === 1 ? 'Cùng BCT, mã, kg' : 'Cùng BCT, mã, kg (nhiều cont cùng kg: kiểm tra lại)'; }
+      if (!pick && free.length === 1) { pick = free[0]; how = 'BCT chỉ còn 1 cont mã này (kg khác)'; }
+      if (pick) { used.add(pick.contNo); out.push({ ...base, cont: pick.contNo, contType: pick.contType, how, warn: how.includes('kiểm tra') || how.includes('kg khác') }); }
+      else out.push({ ...base, cont: '', how: free.length ? `Có ${free.length} cont, không chắc cont nào` : 'Không còn cont trống của mã này trong file' });
+    }
+    if (lineHas && !String(o.transport?.contNo || '').trim() && !out.some((x) => x.poId === o.id)) {
+      const cs = [...new Set((o.lines || []).map((l) => String(l.contNo || '').trim().toUpperCase()).filter(Boolean))];
+      out.push({ key: `${o.id}#head`, poId: o.id, status: o.status, company: o.company || '', refNo: o.refNo || '', lineNo: null, item: [...new Set((o.lines || []).map((l) => l.item))].join(', '),
+        qtyKg: (o.lines || []).reduce((a, l) => a + (Number(l.qtyKg) || 0), 0), due: o.dueDate || '', cont: cs.join(', '), how: 'Dòng đã có cont, ghi thêm vào ô Số cont phần Vận tải', head: true });
+    }
+  }
+  return out;
+}

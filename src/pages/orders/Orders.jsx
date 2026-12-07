@@ -8,7 +8,7 @@ import { db } from '../../firebase';
 import { useApp } from '../../context/AppContext';
 import { useOrders } from '../../lib/hooks';
 import { useOrderSecrets, viewOrder } from '../../lib/orderSecrets';
-import { ORDER_STATUS, ORDER_TYPES, OPEN_STATUSES, createOrder, leftKg, lineDue, lineFrom, lineShip, lineTo, lineWh, orderTotals, returnableKg, setOrderState, stoRoute, summarizeLines, transitKg } from '../../lib/orders';
+import { ORDER_STATUS, ORDER_TYPES, OPEN_STATUSES, createOrder, leftKg, lineDue, lineFrom, lineShip, lineTo, lineWh, orderConts, orderTotals, returnableKg, setOrderState, stoRoute, summarizeLines, transitKg } from '../../lib/orders';
 import { MOVE_TYPES } from '../../lib/stock';
 import { kindOf } from '../../catalogs';
 import { STATUS_META, fmtTime, vnDate } from '../../lib/trips';
@@ -299,6 +299,8 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
     // Trường tự thêm ở dòng hàng (kể cả công thức như Thành tiền, trường riêng tư mình được xem): mỗi dòng một giá trị
     ...customLine.map((f) => ({ key: `l_${f.key}`, extra: true, label: f.label, cls: 'nowrap', num: NUMERIC.includes(f.type) || (f.type === 'formula' && f.resultType !== 'text'),
       sortVal: (o) => (o.lines || []).map((l) => l[f.key]).filter((v) => v !== '' && v != null), render: (o) => lineValues(o, f, moneyUnit(f, o, fxLists)) })),
+    { key: 'conts', extra: true, label: 'Số cont', cls: 'mono small', sortVal: (o) => orderConts(o).join(', '), render: (o) => orderConts(o).join(', ') },
+    { key: 'plate', extra: true, label: 'Số xe', cls: 'nowrap', sortVal: (o) => o.transport?.plate || '', render: (o) => (o.transport?.plate ? <span className="plate">{o.transport.plate}</span> : '') },
     { key: 'goodsStatus', extra: true, label: 'TTHH', sortVal: (o) => uniqText(o, (_, l) => l.goodsStatus), render: (o) => uniqText(o, (_, l) => l.goodsStatus) },
     { key: 'lineNote', extra: true, label: 'Ghi chú dòng', cls: 'small', sortVal: (o) => uniqText(o, (_, l) => l.note), render: (o) => uniqText(o, (_, l) => l.note) },
     { key: 'note', extra: true, label: 'Ghi chú đơn', cls: 'small', render: (o) => o.note || '' },

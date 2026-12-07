@@ -1,13 +1,13 @@
 import { useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useCollection } from '../../lib/hooks';
-import { createOrder, summarizeLines } from '../../lib/orders';
+import { createOrder, fillOrderConts, summarizeLines } from '../../lib/orders';
 import { splitSecrets } from '../../lib/orderSecrets';
 import { defaultsOf } from '../../lib/fields';
 import { guessMoneyFields, isMoneyField } from '../../lib/orderMoney';
 import { matchParty, matchWarehouse } from '../../lib/docScan';
-import { MUA_DEST, MUA_DESTS, MUA_HEAD_KEYS, MUA_WH, pickOption, readMuaFile } from '../../lib/muaImport';
-import { fmtNum, today } from '../../lib/utils';
+import { MUA_DEST, MUA_DESTS, MUA_HEAD_KEYS, MUA_WH, pickOption, planContFill, readMuaFile } from '../../lib/muaImport';
+import { fmtDate, fmtNum, today } from '../../lib/utils';
 import { whOfCo, whsForCo } from '../../lib/whGroups';
 import { WithAdd } from '../../components/FormTools';
 import Select from '../../components/Select';
@@ -169,6 +169,8 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
           refNo: [...new Set(g.map((r) => r.bct))].join(', '), tolerancePct: Number(defs.tolerancePct) || 0,
           note: `Nhập từ file MUA (COST CONT, điểm giao ${info.dest})${g.length > 1 && new Set(g.map((r) => r.bct)).size > 1 ? `, gộp BCT ${[...new Set(g.map((r) => r.bct))].join(', ')}` : ''}`,
           lines: sp.lines, ...summarizeLines(sp.lines),
+          // Số cont (sheet COST CONT) ghi cả vào ô Số cont phần Vận tải của đơn để form / danh sách / điều phối đều thấy
+          transport: { contNo: [...new Set(g.map((r) => r.contNo).filter(Boolean))].join(', ') },
         };
         const id = await createOrder(data, { email, name }, sp.secrets);
         made.push(id);
@@ -217,6 +219,7 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
       </div>
       <ErrorBox error={err} />
       {okMsg && <div className="ok-box">✅ {okMsg}</div>}
+      {rows && <ContFill rows={rows} existing={existing} />}
       {rows && (
         <>
           <p className="small">Đọc {info.total} dòng COST CONT, có <b>{rows.length}</b> cont giao {info.dest}.{!rows.length && ' Không có dòng nào để lập PO.'} Tích ô ở cột <b>Chọn</b> (đầu mỗi dòng) để chọn cont, rồi bấm <b>✔ Lập PO</b>.</p>
@@ -326,5 +329,68 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
         </>
       )}
     </Modal>
+  );
+}
+
+// 🔄 Bổ sung số cont cho PO đã có (LE 07/12/2026): PO nhập trước đây chưa có số cont / ô Số cont phần Vận tải còn trống.
+// Đề xuất theo ghi chú dòng hoặc cont cùng BCT + mã + kg trong file vừa chọn; người dùng xem, bỏ tích dòng không đúng rồi bấm Ghi.
+function ContFill({ rows, existing }) {
+  const { email, name } = useApp();
+  const plan = useMemo(() => planContFill(rows, existing), [rows, existing]);
+  const ok = plan.filter((x) => x.cont);
+  const [open, setOpen] = useState(false);
+  const [off, setOff] = useState(() => new Set());
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  if (!plan.length && !msg) return null;
+  // Dòng khớp chưa chắc (⚠) mặc định không tích; bấm ô để đổi
+  const isOn = (x) => !!x.cont && (x.warn ? off.has(x.key) : !off.has(x.key));
+  const flip = (k) => setOff((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const chosen = ok.filter(isOn);
+  const apply = async () => {
+    setBusy(true); setErr('');
+    const byPo = new Map();
+    for (const x of chosen) {
+      if (!byPo.has(x.poId)) byPo.set(x.poId, {});
+      if (!x.head) byPo.get(x.poId)[x.lineNo] = x.cont;
+    }
+    const done = []; const errs = [];
+    for (const [id, lc] of byPo) {
+      try { if (await fillOrderConts(id, lc, { email, name })) done.push(id); } catch (e) { errs.push(`${id}: ${e.message}`); }
+    }
+    setBusy(false);
+    setMsg(`Đã bổ sung số cont cho ${done.length} PO${done.length ? `: ${done.join(', ')}` : ''}.`);
+    if (errs.length) setErr(errs.join(' '));
+    setOff(new Set());
+  };
+  return (
+    <div className="warn-box" style={{ background: '#f4f8fd', borderColor: '#9fb6d3' }}>
+      <div className="filters" style={{ alignItems: 'center', margin: 0 }}>
+        <b className="grow">🔄 Bổ sung số cont cho PO đã có: {ok.length} dòng tìm được số cont{plan.length > ok.length ? `, ${plan.length - ok.length} dòng chưa chắc` : ''}</b>
+        <button type="button" className="btn" onClick={() => setOpen(!open)}>{open ? '▴ Ẩn' : '▾ Xem'}</button>
+        {open && <button type="button" className="btn primary" disabled={busy || !chosen.length} onClick={apply}>{busy ? 'Đang ghi…' : `✔ Ghi số cont (${chosen.length})`}</button>}
+      </div>
+      {msg && <div className="ok-box">✅ {msg}</div>}
+      <ErrorBox error={err} />
+      {open && plan.length > 0 && (
+        <div className="table-wrap" style={{ maxHeight: 320, marginTop: 6 }}>
+          <table>
+            <thead><tr><th>Ghi</th><th>Số PO</th><th>Số Ecount (BCT)</th><th>Dòng</th><th>Mã hàng</th><th className="num">Số lượng (kg)</th><th>Ngày giao</th><th>Số cont</th><th>Cách khớp</th></tr></thead>
+            <tbody>
+              {plan.map((x) => (
+                <tr key={x.key} className={isOn(x) ? '' : 'muted'}>
+                  <td>{x.cont ? <input type="checkbox" checked={isOn(x)} onChange={() => flip(x.key)} /> : ''}</td>
+                  <td className="mono">{x.poId}</td><td className="mono">{x.refNo}</td><td>{x.head ? 'Vận tải' : x.lineNo}</td><td className="mono">{x.item}</td>
+                  <td className="num">{fmtNum(x.qtyKg)}</td><td>{fmtDate(x.due)}</td>
+                  <td className="mono"><b>{x.cont || '–'}</b>{x.contType ? <span className="small"> ({x.contType})</span> : null}</td>
+                  <td className={x.warn ? 'req small' : 'small'}>{x.how}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }

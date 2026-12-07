@@ -302,3 +302,40 @@ export async function setOrderState(id, action, reason, user) {
     });
   });
 }
+
+// Ô số cont có thể ghi nhiều cont: "A, B" / "A; B" / xuống dòng → danh sách không trùng, chữ hoa
+export const splitConts = (a) => [...new Set(a.flatMap((x) => String(x || '').split(/[,;\n]+/)).map((x) => x.trim().toUpperCase()).filter(Boolean))];
+// Số cont của đơn: theo dòng hàng (PO nhập từ file MUA) + ô Số cont phần Vận tải + số cont đơn lập từ phân bổ
+export const orderConts = (o) => splitConts([...(o.lines || []).map((l) => l.contNo || l.container), o.transport?.contNo, o.contNo, o.container]);
+
+// Bổ sung số cont cho đơn đã có (LE 07/12/2026, PO nhập từ file MUA trước khi có ô Số cont):
+// lineConts { [line.no]: 'TGCU2383607' } chỉ ghi vào dòng còn trống; ô Số cont phần Vận tải trống thì ghi các cont của đơn.
+// Không đổi số lượng / trạng thái; ghi lịch sử đơn. Đơn hủy thì bỏ qua.
+export async function fillOrderConts(id, lineConts, user, source = 'file MUA') {
+  const ref = doc(db, 'orders', id);
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error(`Không tìm thấy đơn ${id}.`);
+    const cur = snap.data();
+    if (cur.status === 'cancelled') throw new Error(`Đơn ${id} đã hủy.`);
+    const changes = [];
+    const lines = (cur.lines || []).map((l) => {
+      const c = String(lineConts?.[l.no] || '').trim().toUpperCase();
+      if (!c || String(l.contNo || '').trim()) return l;
+      changes.push(`Dòng ${l.no} (${l.item}) Số cont: (trống) → ${c}`);
+      return { ...l, contNo: c };
+    });
+    const patch = {};
+    if (changes.length) patch.lines = lines;
+    const all = orderConts({ ...cur, lines, transport: {} }).join(', ');
+    if (!String(cur.transport?.contNo || '').trim() && all) {
+      patch.transport = { ...(cur.transport || {}), contNo: all };
+      changes.push(`Vận tải · Số cont: (trống) → ${all}`);
+    }
+    if (!changes.length) return 0;
+    const at = new Date().toISOString();
+    tx.update(ref, { ...patch, updatedAt: at, updatedBy: user.email,
+      history: [...(cur.history || []), { at, by: user.email, byName: user.name, action: `Bổ sung số cont từ ${source}`, changes }] });
+    return changes.length;
+  });
+}

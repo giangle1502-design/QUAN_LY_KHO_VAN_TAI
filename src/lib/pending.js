@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext';
 import { useCollection, useOrders, usePendingIn, useTrips, useWaitingOut } from './hooks';
 import { OPEN_PLAN, planLeft, usePlans } from './shipPlans';
 import { useMovesRange } from './slips';
-import { leftKg, lineDue, lineFrom, lineShip, lineTo, lineWh, OPEN_STATUSES, stoRoute, transitKg } from './orders';
+import { splitConts, leftKg, lineDue, lineFrom, lineShip, lineTo, lineWh, OPEN_STATUSES, stoRoute, transitKg } from './orders';
 import { ACTIVE, ST, vnDate } from './trips';
 
 // ============================================================================
@@ -90,7 +90,7 @@ export function usePendingData() {
       const trip = ts.find((t) => t.status !== ST.PLANNED) || ts[0] || null;
       const due = minDate(lines.map((l) => l.due)) || o.dueDate || '';
       const whs = uniq(lines.map((l) => l.wh));
-      return {
+      const r = {
         key: `${kind}:${o.id}`, id: o.id, kind, type: o.type, o, company: o.company || '', refNo: o.refNo || '',
         party: o.type === 'STO' ? stoRoute(o) : o.partyName || o.partyCode || '', partyCode: o.partyCode || '',
         sales: o.salesName || o.sales || '', whs, wh: whs.join(', '), due, lines,
@@ -99,6 +99,12 @@ export function usePendingData() {
         inSlip: lines.reduce((a, l) => a + l.inSlip, 0), left: lines.reduce((a, l) => a + l.left, 0),
         trips: ts, trip, plate: trip?.plate || '', late: !!due && due < today, ...extra,
       };
+      // Số xe: xe của chuyến đang chạy trước, sau đó số xe ghi trên đơn (Vận tải trên SO/PO) và các chuyến khác
+      r.plates = uniq([trip?.plate, ...ts.map((t) => t.plate), o.transport?.plate, o.plate].map((x) => String(x || '').trim().toUpperCase()));
+      r.plate = r.plates.join(', ');
+      // Số cont: theo dòng hàng (PO nhập từ file MUA) + số cont ghi trên đơn / phân bổ
+      r.conts = splitConts([...(o.lines || []).filter((l) => lines.some((x) => x.no === l.no)).map((l) => l.contNo || l.container), o.transport?.contNo, o.contNo, o.container]);
+      return r;
     };
 
     // ----- CHỜ XUẤT: SO, STO (kho đi) -----
@@ -151,7 +157,6 @@ export function usePendingData() {
         r.notShipped = lines.reduce((a, l) => a + l.notShipped, 0);
         if (o.lastShipDate && !lines.some((l) => l.due)) r.due = o.lastShipDate;
       }
-      r.conts = uniq([...lines.map((l) => l.ship), o.contNo, o.container]);
       r.stage = r.slipIds.length ? 'pending'
         : r.trip && r.trip.status !== ST.PLANNED ? 'truck'
           : o.type === 'STO' ? (r.transit > EPS ? 'transit' : 'notShipped')
