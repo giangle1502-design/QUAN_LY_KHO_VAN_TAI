@@ -1536,6 +1536,8 @@ function Form({ type }) {
       {/* Gọn trong 1 màn hình: chú thích thành ⓘ (rê chuột xem), ô mã + tên cùng hàng, vận tải + Kiện/Xá cạnh nhau */}
       {type === 'out' ? outHead : <div className="card mv-head" style={{ marginBottom: 10 }}>
         <div className="form-grid">
+          {/* Phiếu nhập: Kho, Công ty, Ngày xếp chồng bên trái (rộng, thấy đủ tên) cạnh khung Nguồn nhập cao */}
+          <div className={type === 'in' ? 'mv-stack' : 'mv-flat'}>
           <Field label="Kho" required>
             <WithAdd cat="warehouses" preset={head.company ? { company: head.company } : undefined} onAdded={(id) => changeWh(id)}>
               <Select value={whCode} onChange={(e) => changeWh(e.target.value)}>
@@ -1551,6 +1553,7 @@ function Form({ type }) {
               onChange={(v) => { setOpCo(v); setCrossCo(false); setHead((h) => ({ ...h, company: v })); if (type !== 'in') setLines([stockLine()]); }} />
           </Field>
           <Field label="Ngày chứng từ" required><input type="date" value={head.date} onChange={(e) => setH('date', e.target.value)} /></Field>
+          </div>
           {(type === 'in' || type === 'out') && (
             <>
               {type === 'in' && (
