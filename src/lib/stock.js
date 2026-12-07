@@ -48,8 +48,11 @@ export function effectsOf(m, sign = 1) {
     if (m.type === 'out') out.push({ ...base(l), ...q(l, -sign), ship: sign > 0, ...(pids && sign < 0 ? { pids } : {}) });
     if (m.type === 'adjust') out.push({ ...base(l), ...q(l, sign) });
     if (m.type === 'move') {
-      out.push({ ...base(l), ...q(l, -sign) });
-      out.push({ ...base(l, { location: l.toLocation }), ...q(l, sign), receive: sign > 0 });
+      // Chuyển số lượng giữa 2 mã pallet (pidFrom → pidTo): bên trừ lấy đúng pallet nguồn, bên cộng dồn vào đúng pallet đích (hủy phiếu: đảo lại)
+      const xf = l.pidFrom && l.pidTo ? (out0, in0) => [{ xTake: out0 }, { xInto: in0 }] : null;
+      const [xa, xb] = xf ? (sign > 0 ? xf(l.pidFrom, l.pidTo) : [{ xInto: l.pidFrom, xRe: true }, { xTake: l.pidTo }]) : [{}, {}];
+      out.push({ ...base(l), ...q(l, -sign), ...xa });
+      out.push({ ...base(l, { location: l.toLocation }), ...q(l, sign), receive: sign > 0 && !xf, ...xb });
     }
     if (m.type === 'status') {
       out.push({ ...base(l), ...q(l, -sign) });
@@ -342,6 +345,7 @@ async function applyEffects(tx, mv, effects, user, alloc = null) {
     const cur = byStock.get(id) || { ...e, dBags: 0, dPallets: 0, dKg: 0, pids: [] };
     cur.dBags += e.dBags; cur.dPallets += e.dPallets; cur.dKg += e.dKg;
     if (e.pids) cur.pids = [...cur.pids, ...e.pids];
+    if (e.xTake || e.xInto) { cur.xKg = (cur.xKg || 0) + e.dKg; cur.xfers = [...(cur.xfers || []), { take: e.xTake || '', into: e.xInto || '', re: !!e.xRe, kg: Math.abs(e.dKg) }]; }
     cur.receive = cur.receive || e.receive; cur.ship = cur.ship || e.ship;
     byStock.set(id, cur);
   }
@@ -463,12 +467,39 @@ function palletPlan(byStock, alloc) {
   const keyOf = (e) => `${e.item}|${e.lot || ''}`;
   const taken = new Map();
   const lists = new Map();
-  // 1. Trừ: lấy pallet ra khỏi dòng tồn (pallet nhỏ trước; xuất lẻ thì pallet giữ mã, trừ kg)
   for (const [id, e] of byStock) {
     if (!usesPalletIds(e.warehouse)) continue;
-    let list = Array.isArray(e.prev?.pids) ? e.prev.pids.map((p) => ({ id: p.id, kg: n(p.kg) })) : [];
-    if (e.dKg < -EPS && list.length) {
-      const r = takeFromPids(list, -e.dKg);
+    lists.set(id, Array.isArray(e.prev?.pids) ? e.prev.pids.map((p) => ({ id: p.id, kg: n(p.kg), ...(p.from ? { from: p.from } : {}) })) : []);
+  }
+  // 0. Chuyển số lượng giữa 2 mã pallet: trừ đúng pallet nguồn (hết kg thì bỏ mã), cộng vào đúng pallet đích
+  for (const [id, e] of byStock) {
+    for (const x of e.xfers || []) {
+      if (!x.take || !lists.has(id)) continue;
+      const list = lists.get(id);
+      const p = list.find((y) => y.id === x.take);
+      if (!p) throw new Error(`Pallet ${x.take} không còn ở ${e.item} lot ${e.lot || '-'} vị trí ${e.location}.`);
+      if (p.kg < x.kg - 0.001) throw new Error(`Pallet ${x.take} chỉ còn ${fmtNum(p.kg, 2)} kg, không chuyển được ${fmtNum(x.kg, 2)} kg.`);
+      p.kg = round(p.kg - x.kg);
+      lists.set(id, list.filter((y) => y.kg > 0.001));
+    }
+  }
+  for (const [id, e] of byStock) {
+    for (const x of e.xfers || []) {
+      if (!x.into || !lists.has(id)) continue;
+      const list = lists.get(id);
+      const p = list.find((y) => y.id === x.into);
+      if (p) p.kg = round(p.kg + x.kg);
+      else if (!x.re || [...lists.values()].some((l) => l.some((y) => y.id === x.into))) throw new Error(`Pallet ${x.into} không còn ở ${e.item} lot ${e.lot || '-'} vị trí ${e.location}: tải lại trang rồi chọn lại.`);
+      else list.push({ id: x.into, kg: round(x.kg) }); // pallet đích vừa hết kg (hủy phiếu): ghi lại mã
+    }
+  }
+  // 1. Trừ: lấy pallet ra khỏi dòng tồn (pallet nhỏ trước; xuất lẻ thì pallet giữ mã, trừ kg)
+  for (const [id, e] of byStock) {
+    if (!lists.has(id)) continue;
+    let list = lists.get(id);
+    const g = e.dKg - (e.xKg || 0);
+    if (g < -EPS && list.length) {
+      const r = takeFromPids(list, -g);
       list = r.left;
       const k = keyOf(e);
       pool.set(k, [...(pool.get(k) || []), ...r.taken, ...r.cut.map((c) => ({ id: '', kg: c.kg, from: c.from }))]);
@@ -480,8 +511,9 @@ function palletPlan(byStock, alloc) {
   for (const [id, e] of byStock) {
     if (!lists.has(id)) continue;
     let list = lists.get(id);
-    if (e.dKg > EPS) {
-      let need = e.dKg;
+    const g = e.dKg - (e.xKg || 0);
+    if (g > EPS) {
+      let need = g;
       const have = new Set(list.map((p) => p.id));
       // (phần cắt lẻ của 1 pallet còn nằm ở dòng khác: trả lại thì cấp mã mới, không ghi trùng mã)
       for (const p of e.pids || []) {
@@ -502,7 +534,7 @@ function palletPlan(byStock, alloc) {
       pool.set(k, rest);
       if (need > 0.001) {
         // Số pallet theo tỉ lệ pallet / kg của biến động (không có: 1 pallet)
-        const per = e.dPallets > EPS ? e.dKg / e.dPallets : 0;
+        const per = e.dPallets > EPS ? g / e.dPallets : 0;
         const parts = splitKg(need, per, 1);
         const ids = alloc.take(parts.length);
         list = [...list, ...parts.map((kg, i) => ({ id: ids[i], kg }))];
