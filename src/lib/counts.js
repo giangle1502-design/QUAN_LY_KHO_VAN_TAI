@@ -61,6 +61,9 @@ export const countWhs = (c) => (c?.warehouses?.length ? c.warehouses : [c?.wareh
 export const lineWh = (l, c) => l.warehouse || c?.warehouse || '';
 const listOf = (v) => (Array.isArray(v) ? v.map((x) => String(x).toUpperCase()) : splitList(v));
 
+// Dãy (chỉ chữ, VD A / N): đúng phần chữ đầu mã vị trí (dãy A không lấy dãy AB); khu vực có số (B1): theo đầu mã
+const inArea = (loc, a) => { const L = String(loc || '').trim().toUpperCase(); return /^[A-Z]+$/.test(a) ? (L.match(/^[A-Z]+/) || [''])[0] === a : L.startsWith(a); };
+
 // Chọn dòng tồn theo phạm vi: vị trí (từ - đến, khu vực = đầu mã vị trí) và mã hàng (danh sách chọn / có giao dịch)
 export function pickStock(rows, scope, movedItems) {
   const areas = splitList(scope.areas);
@@ -70,7 +73,7 @@ export function pickStock(rows, scope, movedItems) {
     && (!whs || whs.has(r.warehouse))
     && (!scope.company || r.company === scope.company)
     && inLocRange(r.location, scope.locFrom, scope.locTo)
-    && (!areas.length || areas.some((a) => String(r.location).toUpperCase().startsWith(a)))
+    && (!areas.length || areas.some((a) => inArea(r.location, a)))
     && (!items.length || items.includes(String(r.item).toUpperCase()))
     && (!movedItems || movedItems.has(r.item)))
     .sort((a, b) => locCmp(a.location, b.location) || String(a.item).localeCompare(String(b.item)) || String(a.lot).localeCompare(String(b.lot)));
@@ -97,7 +100,7 @@ export function scopeText(c) {
   const parts = [];
   if (s.recountOf) parts.push(`đếm lại dòng lệch của ${[].concat(s.recountOf).join(', ')}`);
   if (s.locFrom || s.locTo) parts.push(`vị trí ${s.locFrom || '…'} → ${s.locTo || '…'}`);
-  if (s.areas) parts.push(`khu vực ${s.areas}`);
+  if (s.areas) parts.push(`dãy ${s.areas}`);
   if (Array.isArray(s.items) ? s.items.length : s.items) {
     const it = [].concat(s.items);
     parts.push(Array.isArray(s.items) ? `${it.length} mã chọn: ${it.slice(0, 6).join(', ')}${it.length > 6 ? '…' : ''}` : `mã ${s.items}`);
