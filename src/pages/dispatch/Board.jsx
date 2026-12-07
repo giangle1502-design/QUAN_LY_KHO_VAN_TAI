@@ -224,10 +224,16 @@ function Card({ r, today, a, onOpen }) {
         <TypeTag type={r.type} /><span className="mono">{r.id}</span>
         <span className="tm">{r.late ? <span className="badge red">trễ {Math.round((new Date(today) - new Date(r.due)) / 86400000)} ngày</span> : r.due === today ? 'hôm nay' : r.due ? fmtDate(r.due).slice(0, 5) : ''}</span>
       </div>
-      <div className="p" title={r.party}>{r.party}{r.ships.length ? ` · ${r.ships.join(', ')}` : ''}</div>
+      <div className="p" title={r.party}>{r.party}{r.kind === 'out' && r.ships.length ? ` · ${r.ships.join(', ')}` : ''}</div>
       <div className="m">
         <span className="mono">{r.items[0]}{r.items.length > 1 ? ` +${r.items.length - 1}` : ''}</span><b>{kg(r.left)} kg</b><span className="small">{r.wh}</span>
       </div>
+      {(r.plates.length > 0 || r.conts.length > 0) && (
+        <div className="m dp-ids">
+          {r.plates.map((x) => <span key={x} className="plate" title="Số xe">{x}</span>)}
+          {r.conts.length > 0 && <span className="mono small" title={`Số cont: ${r.conts.join(', ')}`}>📦 {r.conts[0]}{r.conts.length > 1 ? ` +${r.conts.length - 1}` : ''}</span>}
+        </div>
+      )}
       {(['goods', 'release', 'truck', 'pending', 'transit', 'notShipped'].includes(r.stage) || r.plate) && <div className="m"><StageBadge r={r} /></div>}
       {a && <div className="go" onClick={(e) => e.stopPropagation()}><ActionBtn a={a} /></div>}
     </div>

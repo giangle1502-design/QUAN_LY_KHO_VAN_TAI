@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import CompanyBadge from '../../components/CompanyBadge';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
@@ -62,6 +62,8 @@ export default function PendingList({ kind }) {
     { key: 'due', label: isOut ? 'Ngày giao' : 'Ngày về / ETA', cls: 'nowrap', date: true, sortVal: (r) => r.due, render: (r) => <DueCell r={r} today={today} /> },
     { key: 'party', label: isOut ? 'Khách hàng / tuyến' : 'NCC / khách trả / tuyến', sortVal: (r) => r.party, render: (r) => <span className="dp-ell" title={r.party}>{r.party}</span> },
     { key: 'wh', label: isOut ? 'Kho xuất' : 'Kho nhập', cls: 'nowrap', sortVal: (r) => r.wh, render: (r) => whFullName(r.wh) || <span className="small">chưa chọn</span> },
+    { key: 'plate', label: 'Số xe', cls: 'nowrap', sortVal: (r) => r.plate, excel: (r) => r.plate, render: (r) => (r.plates.length ? <Multi list={r.plates} plate /> : <span className="small">–</span>) },
+    { key: 'conts', label: 'Số cont', cls: 'nowrap small mono', sortVal: (r) => r.conts.join(', '), excel: (r) => r.conts.join(', '), render: (r) => <Multi list={r.conts} /> },
     { key: 'company', label: 'Công ty', hideDefault: true, cls: 'nowrap', sortVal: (r) => r.company, render: (r) => <CompanyBadge code={r.company} /> },
     { key: 'items', label: 'Mặt hàng', cls: 'nowrap', sortVal: (r) => r.items.join(', '), excel: (r) => r.items.join(', '), render: (r) => <Items r={r} /> },
     { key: 'itemNames', label: 'Tên hàng', hideDefault: true, sortVal: (r) => r.itemNames.join(', '), render: (r) => <span className="dp-ell small">{r.itemNames.join(', ')}</span> },
@@ -75,10 +77,9 @@ export default function PendingList({ kind }) {
       { key: 'ships', label: 'Mã giao', cls: 'nowrap small', hideDefault: true, sortVal: (r) => r.ships.join(', '), render: (r) => r.ships.join(', ') },
       { key: 'plans', label: 'Dự kiến xuất', cls: 'nowrap small mono', hideDefault: true, sortVal: (r) => (r.plans || []).map((p) => p.id).join(', '), render: (r) => (r.plans || []).map((p) => p.id).join(', ') },
     ] : [
-      { key: 'conts', label: 'Cont / tuyến', cls: 'nowrap small mono', sortVal: (r) => (r.conts || []).join(', '), render: (r) => (r.type === 'STO' ? r.lines.map((l) => l.from).filter((x, i, a) => x && a.indexOf(x) === i).join(', ') + ' →' : (r.conts || []).join(', ')) },
+      { key: 'route', label: 'Tuyến (STO)', cls: 'nowrap small', hideDefault: true, sortVal: (r) => (r.type === 'STO' ? r.party : ''), render: (r) => (r.type === 'STO' ? r.lines.map((l) => l.from).filter((x, i, a) => x && a.indexOf(x) === i).join(', ') + ' →' : '') },
     ]),
     { key: 'slips', label: isOut ? 'Phiếu chờ giải chấp' : 'Phiếu chờ nhận', cls: 'nowrap small mono', hideDefault: true, sortVal: (r) => r.slipIds.join(', '), render: (r) => r.slipIds.join(', ') },
-    { key: 'plate', label: 'Số xe', hideDefault: true, cls: 'nowrap', sortVal: (r) => r.plate, render: (r) => (r.plate ? <span className="plate">{r.plate}</span> : <span className="small">–</span>) },
     { key: 'carrier', label: 'Đơn vị vận tải', hideDefault: true, cls: 'small', sortVal: (r) => r.trip?.carrierName || r.trip?.carrier || '', render: (r) => r.trip?.carrierName || r.trip?.carrier || '' },
     { key: 'sales', label: 'Sale phụ trách', hideDefault: true, cls: 'small', sortVal: (r) => r.sales, render: (r) => r.sales },
     { key: 'orderDate', label: 'Ngày lập đơn', hideDefault: true, cls: 'nowrap', date: true, sortVal: (r) => r.o.date || '', render: (r) => fmtDate(r.o.date) },
@@ -86,6 +87,13 @@ export default function PendingList({ kind }) {
   ];
   const [hidden, setHidden] = usePref(`dp:${kind}:hidden`, cols.filter((c) => c.hideDefault).map((c) => c.key));
   const [colOrder, setColOrder] = usePref(`dp:${kind}:cols`, []);
+  // Cột Số xe / Số cont (LE 07/12/2026): hiện lại 1 lần cho người đã ẩn từ trước; cột Cont / tuyến cũ tách thành Số cont + Tuyến (STO)
+  const [idsOn, setIdsOn] = usePref(`dp:${kind}:idsOn`, false);
+  useEffect(() => {
+    if (idsOn) return;
+    if (hidden.some((k) => k === 'plate' || k === 'conts')) setHidden(hidden.filter((k) => k !== 'plate' && k !== 'conts'));
+    setIdsOn(true);
+  }, [idsOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const ordered = orderCols(cols, colOrder);
   const colKeys = ordered.map((c) => c.key);
   const shown = ordered.filter((c) => c.locked || !hidden.includes(c.key));
@@ -144,7 +152,7 @@ export default function PendingList({ kind }) {
       'Loại đơn': r.type, 'Số đơn': r.id, 'Số Ecount': r.refNo, 'Tình trạng': stageMeta(kind, r.stage).label + (r.late ? ' (trễ)' : ''),
       [isOut ? 'Ngày giao' : 'Ngày về / ETA']: l.due || r.due, [isOut ? 'Khách / tuyến' : 'NCC / tuyến']: r.party, Kho: l.wh, 'Công ty': r.company,
       'Mã hàng': l.item, 'Tên hàng': l.itemName, 'Đặt (kg)': l.qty, [isOut ? 'Đã xuất (kg)' : 'Đã nhập (kg)']: l.done, 'Trong phiếu (kg)': l.inSlip,
-      [isOut ? 'Còn phải xuất (kg)' : 'Còn phải nhập (kg)']: l.left, ...(isOut ? { 'Mã giao': l.ship } : { 'Cont': l.ship || '' }),
+      [isOut ? 'Còn phải xuất (kg)' : 'Còn phải nhập (kg)']: l.left, ...(isOut ? { 'Mã giao': l.ship } : {}), 'Số cont': (isOut ? '' : l.ship) || r.conts.join(', '),
       'Số xe': r.plate, 'Sale': r.sales,
     })));
     exportSheets(`${isOut ? 'Don_cho_xuat' : 'Don_cho_nhap'}_${today}`, { [isOut ? 'Đơn chờ xuất' : 'Đơn chờ nhập']: out.length ? out : [{ 'Số đơn': '' }] });
@@ -334,4 +342,11 @@ function Detail({ r, kind }) {
       </div>
     </div>
   );
+}
+
+// Nhiều số xe / số cont trong 1 ô: hiện cái đầu, +n (rê chuột xem hết)
+function Multi({ list, plate }) {
+  if (!list.length) return null;
+  const first = plate ? <span className="plate">{list[0]}</span> : list[0];
+  return <span title={list.join(', ')}>{first}{list.length > 1 && <span className="small"> +{list.length - 1}</span>}</span>;
 }

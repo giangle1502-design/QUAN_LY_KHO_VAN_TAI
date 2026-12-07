@@ -14,7 +14,7 @@ export function StageBadge({ r }) {
   let text = s.label;
   if (r.kind === 'out' && r.stage === 'release') text += r.slipIds.length ? ` · ${r.slipIds.join(', ')}` : '';
   if (r.kind === 'out' && r.stage === 'goods') text += r.goodsPo?.length ? ` · ${r.goodsPo.join(', ')}` : '';
-  if (r.stage === 'truck' && r.trip) text = `${s.ico} ${r.plate || 'Xe'} · ${tripText(r.trip)}`;
+  if (r.stage === 'truck' && r.trip) text = `${s.ico} ${r.trip.plate || r.plate || 'Xe'} · ${tripText(r.trip)}`;
   else text = `${s.ico} ${text}`;
   const tone = r.late && ['make', 'goods'].includes(r.stage) ? 'red' : s.tone;
   return <span className={'badge dp-stage-b ' + tone} title={text}>{r.late && ['make', 'goods'].includes(r.stage) ? `⏰ Trễ · ${s.short.toLowerCase()}` : text}</span>;
