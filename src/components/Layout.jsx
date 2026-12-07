@@ -1,3 +1,4 @@
+import { EcountAutoSO } from '../pages/orders/EcountSales';
 import { useEffect, useRef, useState } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -137,6 +138,7 @@ export default function Layout() {
     { key: 'ban', title: '🧾 Bán hàng (SO → xuất)', items: [
       { to: '/don-hang?tab=SO&new=1', cls: noActive, ico: '➕', label: 'Lập SO mới', show: canSO },
       { to: '/don-hang?tab=SO&scan=1', cls: noActive, ico: '📷', label: 'Lập SO từ ảnh Biên bản giao hàng (Ecount)', show: canSO },
+      { to: '/don-hang/ecount', ico: '🤖', label: 'Đơn bán từ Ecount (robot)', show: isAdmin },
       { to: '/du-kien-xuat?new=1', cls: noActive, ico: '➕', label: 'Tạo dự kiến xuất', show: canSO },
       { to: '/don-hang?tab=SO', cls: orderTab('SO'), ico: '🧾', label: 'Danh sách SO đã tạo' },
       { to: '/du-kien-xuat', ico: '📅', label: 'Dự kiến xuất kho (Sale)' },
@@ -527,6 +529,7 @@ export default function Layout() {
         )}
         </div>
         <Outlet key={fmtKey} />
+        <EcountAutoSO />
       </main>
     </div>
   );

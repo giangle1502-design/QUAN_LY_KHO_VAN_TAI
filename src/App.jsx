@@ -1,3 +1,4 @@
+import EcountSales from './pages/orders/EcountSales';
 import { useState } from 'react';
 import WarehouseGroups from './pages/stock/WarehouseGroups';
 import { Navigate, Route, Routes } from 'react-router-dom';
@@ -97,6 +98,7 @@ export default function App() {
         <Route path="dieu-phoi/cho-xuat" element={<PendingList key="out" kind="out" />} />
         <Route path="dieu-phoi/cho-nhap" element={<PendingList key="in" kind="in" />} />
         <Route path="don-hang" element={<Orders />} />
+        {isAdmin && <Route path="don-hang/ecount" element={<EcountSales />} />}
         <Route path="phan-bo" element={<Allocation />} />
         <Route path="du-kien-xuat" element={<ShipPlans />} />
         <Route path="bao-cao" element={<Navigate to="/bao-cao/ton-theo-kho" />} />

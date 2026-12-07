@@ -21,6 +21,7 @@ export const TCODES = {
   // Bán hàng
   '/don-hang?tab=SO&new=1': 'SON',
   '/don-hang?tab=SO&scan=1': 'SOA',
+  '/don-hang/ecount': 'SOE',
   '/du-kien-xuat?new=1': 'DKN',
   '/don-hang?tab=SO': 'SO',
   '/du-kien-xuat': 'DK',
