@@ -160,7 +160,7 @@ export default function LinkDriver() {
             </>}
             {['arrive', 'loaded', 'atDest'].includes(st) && <p style={{ margin: 0 }}>Xác nhận <b>{STEPS[st].toLowerCase()}</b> lúc này?</p>}
             {st === 'delivered' && <div>
-              <p style={{ margin: '0 0 6px' }}>Chụp phiếu giao hàng có chữ ký khách (tối đa 4 ảnh).</p>
+              <p style={{ margin: '0 0 6px' }}>{t.selfPickup ? 'Khách tự lấy: không cần chụp ảnh, bấm Hoàn thành là xong.' : 'Chụp phiếu giao hàng có chữ ký khách (tối đa 4 ảnh).'}</p>
               <label className="btn" style={{ display: 'inline-block', padding: 12 }}>📷 Chụp / chọn ảnh
                 <input type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => addPhotos([...e.target.files])} /></label>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>

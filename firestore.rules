@@ -123,7 +123,7 @@ service cloud.firestore {
     function driverKeys() {
       return ['plate', 'vehicleType', 'idCard', 'driverName', 'driverPhone', 'status', 'arrivalTime', 'arrivalDate', 'gateConfirmTime',
         'driverRegAt', 'driverArrivedAt', 'driverLoadedAt', 'driverAtDestAt', 'driverDeliveredAt', 'deliveryCompleteTime', 'lines', 'photoCount',
-        'history', 'updatedAt', 'updatedBy'];
+        'noPhotoReason', 'history', 'updatedAt', 'updatedBy'];
     }
     function costKeys() { return ['costs', 'costStatus', 'costBy', 'costAt']; }
     // Không tự chốt chi phí; kế toán chốt rồi thì không sửa nữa

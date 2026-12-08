@@ -3,7 +3,7 @@ import { collection, deleteDoc, doc, getDoc, onSnapshot, setDoc, updateDoc } fro
 import { db } from '../firebase';
 import { useApp } from '../context/AppContext';
 import { useCollection } from '../lib/hooks';
-import { STEPS, compressImage, doStep } from '../lib/transport';
+import { STEPS, compressImage, doStep, photoOptional } from '../lib/transport';
 import { ErrorBox, Modal } from './ui';
 import { WithAdd } from './FormTools';
 import { driverLink, isAdminDone, isGHA, isSelfPickup, newLinkToken } from '../lib/dispatch';
@@ -17,6 +17,8 @@ export function StepModal({ t, step, onClose, plate = '', threepl: cur3pl = '' }
   const car = carriers.find((c) => c.code === t.carrier) || { code: t.carrier, kind: t.carrierKind };
   // GHA chỉ định ngay khi đăng ký xe: xe nhà GHA hoặc giao cho 3PL (3PL tự đăng ký xe, hoặc GHA đăng ký hộ)
   const pick3 = step === 'reg' && can3PL && isGHA(car);
+  const selfPick = t.selfPickup || isSelfPickup(car);
+  const noPhotoOk = photoOptional(t, car.kind);
   const tpls = useCollection(pick3 ? 'threepl' : '').rows;
   const [tp, setTp] = useState(cur3pl);
   // Họ tên, CCCD và danh mục xe chỉ cho xe nội bộ nhóm (Sơn, Hậu, Quân…) và xe nhà GHA; xe dịch vụ, 3PL, khách tự lấy chỉ nhập số xe
@@ -39,7 +41,7 @@ export function StepModal({ t, step, onClose, plate = '', threepl: cur3pl = '' }
       // Giao cho 3PL, chưa có số xe: để 3PL tự đăng ký xe
       if (pick3 && tp && !f.plate.trim()) { onClose(true); setBusy(false); return; }
       // Tài xế chỉ xác nhận giao nhận; cước do điều phối / kế toán nhập sau (kể cả xe nội bộ)
-      await doStep(t, step, role === 'tpl' ? { email, name, as: t.carrierName || t.carrier || 'GHA' } : { email, name }, { ...f, photos });
+      await doStep(t, step, role === 'tpl' ? { email, name, as: t.carrierName || t.carrier || 'GHA' } : { email, name }, { ...f, photos, carrierKind: car.kind || '' });
       onClose(true);
     } catch (e) { setErr(e.code === 'permission-denied' ? 'Bạn không có quyền thực hiện bước này cho chuyến này.' : e.message); }
     setBusy(false);
@@ -59,7 +61,7 @@ export function StepModal({ t, step, onClose, plate = '', threepl: cur3pl = '' }
       )}
       {step === 'delivered' && (
         <div>
-          <p>{isAdminDone(t) || isAdminDone(car) ? 'Ảnh phiếu giao hàng (không bắt buộc với xe Admin tự hoàn thành: Grab, Lalamove…), tối đa 4 ảnh.' : 'Chụp phiếu giao hàng có chữ ký khách (tối đa 4 ảnh), hoặc nhập lý do không có ảnh bên dưới.'}</p>
+          <p>{selfPick ? 'Khách tự lấy: khách nhận hàng là đã bàn giao xong, không cần chụp ảnh (có ảnh thì thêm, tối đa 4 ảnh).' : noPhotoOk ? 'Ảnh phiếu giao hàng (không bắt buộc với xe Admin tự hoàn thành: Grab, Lalamove…), tối đa 4 ảnh.' : 'Chụp phiếu giao hàng có chữ ký khách (tối đa 4 ảnh), hoặc nhập lý do không có ảnh bên dưới.'}</p>
           <label className="btn primary" style={{ display: 'inline-block' }}>📷 Chụp / chọn ảnh
             <input type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => addPhotos([...e.target.files])} /></label>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
@@ -68,7 +70,7 @@ export function StepModal({ t, step, onClose, plate = '', threepl: cur3pl = '' }
           </div>
         </div>
       )}
-      {step === 'delivered' && !photos.length && !(isAdminDone(t) || isAdminDone(car)) && (
+      {step === 'delivered' && !photos.length && !noPhotoOk && (
         <label className="field"><span>Lý do không có ảnh (nhập lý do thì bỏ qua bước chụp ảnh)</span>
           <input value={f.noPhotoReason} placeholder="VD: tài xế quên chụp, khách ký điện tử, sẽ bổ sung ảnh sau…" onChange={(e) => set('noPhotoReason', e.target.value)} /></label>
       )}
