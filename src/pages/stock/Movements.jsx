@@ -16,6 +16,7 @@ import { revertMovementFromOrderPlans, revertMovementFromPlan } from '../../lib/
 import { MVT, MVT_GROUPS, moveCodes, signedTotal, stepOf, wasPosted } from '../../lib/moveCodes';
 import { fmtTime } from '../../lib/trips';
 import { exportSheets } from '../../lib/excel';
+import { shownColsSheet } from '../../components/TableTools';
 import { fmtDate, fmtInt, fmtNum } from '../../lib/utils';
 import { Empty, ErrorBox, Modal, RowOpen } from '../../components/ui';
 import { ColumnPicker, WithAdd } from '../../components/FormTools';
@@ -178,6 +179,14 @@ export default function Movements() {
   const [editId, setEditId] = useState(null);
   const editRow = editId && rows.find((m) => m.id === editId);
 
+  // ⬇ Excel: đúng các cột đang hiện, đúng thứ tự cột và bộ lọc trên màn hình (mỗi phiếu 1 dòng)
+  const exportShown = () => {
+    const out = shownColsSheet(shown, view, (c, { m, rev }) => (c.key === 'kg' || c.key === 'bags' ? signedTotal(m, c.key, !!rev) || ((m.lines || []).reduce((a, l) => a + Math.abs(Number(l[c.key]) || 0), 0))
+      : c.key === 'date' ? (rev ? String(m.cancelledAt || '').slice(0, 10) : m.date)
+      : rev ? (c.rev ? c.rev(m) : '') : c.sortVal ? c.sortVal(m) : c.render(m)));
+    exportSheets(`Phieu_kho_${range.from}_${range.to}`, { 'Phiếu kho': out.length ? out : [{ 'Số phiếu': '' }] });
+  };
+  // ⬇ Xuất đầy đủ: mỗi dòng hàng của phiếu 1 dòng, đủ mọi thông tin
   const exportExcel = () => {
     const out = [];
     view.forEach(({ m, rev }) => m.lines.forEach((l) => out.push({
@@ -190,12 +199,12 @@ export default function Movements() {
       'Tình trạng': rev ? 'Dòng hủy (đảo tồn)' : stepOf(m).title,
       'Người lập': m.createdByName || m.createdBy,
     })));
-    exportSheets(`Phieu_kho_${range.from}_${range.to}`, { 'Phiếu kho': out.length ? out : [{ 'Số phiếu': '' }] });
+    exportSheets(`Phieu_kho_day_du_${range.from}_${range.to}`, { 'Phiếu kho': out.length ? out : [{ 'Số phiếu': '' }] });
   };
 
   return (
     <div>
-      <div className="page-head"><h1>🧾 Phiếu kho</h1><div className="actions"><button className="btn" onClick={() => setShowMvt(true)}>ⓘ Bảng mã movetype</button><button className="btn" onClick={exportExcel}>⬇ Excel</button></div></div>
+      <div className="page-head"><h1>🧾 Phiếu kho</h1><div className="actions"><button className="btn" onClick={() => setShowMvt(true)}>ⓘ Bảng mã movetype</button><button className="btn" onClick={exportShown} title="Xuất đúng các cột đang hiện, đúng thứ tự cột và bộ lọc trên màn hình">⬇ Xuất Excel</button><button className="btn" onClick={exportExcel} title="Mỗi dòng hàng 1 dòng: mã hàng, lot, vị trí, số lượng, xe, tài xế… đầy đủ">⬇ Xuất đầy đủ</button></div></div>
       <div className="filters">
         <input type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />
         <span>→</span>
