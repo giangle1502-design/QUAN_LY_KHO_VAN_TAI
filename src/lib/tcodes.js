@@ -95,6 +95,7 @@ export const TCODES = {
   '/quan-tri/xoa': 'XOA',
   '/quan-tri/du-lieu': 'XDL',
   '/quan-tri/tin-nhan': 'CHTN',
+  '/quan-tri/anh-phieu-giao': 'LTA',
   // Danh mục
   '/dm/companies': 'CTY',
   '/dm/partners': 'BP',
