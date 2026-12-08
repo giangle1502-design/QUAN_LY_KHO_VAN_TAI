@@ -1,3 +1,4 @@
+import WhBadge from '../../components/WhBadge';
 import DatePresets from '../../components/DatePresets';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useScope } from '../../components/ScopeFilter';
@@ -197,7 +198,7 @@ export default function IOPlan({ wh, co, q }) {
                     {gs.map((g, i) => (
                       <tr key={g.wh || '-'}>
                         {!i && <td rowSpan={gs.length + (gs.length > 1 ? 1 : 0)} style={{ fontWeight: 600, color: d === LATE ? 'var(--red)' : undefined }}>{dayLabel(d)}</td>}
-                        <td>{g.wh ? <><b>{whFullName(g.wh)}</b><div className="small">{g.wh}</div></> : <span className="small">Chưa chọn kho</span>}</td>
+                        <td><WhBadge code={g.wh} empty={<span className="small">Chưa chọn kho</span>} /></td>
                         <td className="num">{kg(g.out.xa)}</td><td className="num">{kg(g.out.kien)}</td><td className="num small">{g.palOut || ''}</td>
                         <td className="num" style={{ color: 'var(--amber)' }}>{kg(g.out.none)}</td><td className="num"><b>{kg(sum3(g.out))}</b></td>
                         <td className="num">{kg(g.in.xa)}</td><td className="num">{kg(g.in.kien)}</td><td className="num small">{g.palIn || ''}</td>

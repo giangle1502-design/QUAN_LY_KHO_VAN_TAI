@@ -1,3 +1,4 @@
+import WhBadge from '../../components/WhBadge';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
@@ -69,7 +70,7 @@ function PalletIdsTab() {
 
   const cols = tab === 'list' ? [
     { key: 'id', label: 'Mã pallet', cls: 'mono nowrap', render: (r) => <b>{r.id}</b> },
-    { key: 'warehouse', label: 'Kho', cls: 'nowrap', render: (r) => r.warehouse },
+    { key: 'warehouse', label: 'Kho', cls: 'nowrap', sortVal: (r) => r.warehouse, excel: (r) => r.warehouse, render: (r) => <WhBadge code={r.warehouse} name={false} /> },
     { key: 'company', label: 'Pháp nhân', render: (r) => <CompanyBadge code={r.company} />, excel: (r) => r.company },
     { key: 'location', label: 'Vị trí', cls: 'mono nowrap', render: (r) => r.location },
     { key: 'item', label: 'Mã hàng', cls: 'mono nowrap', render: (r) => r.item },
@@ -80,7 +81,7 @@ function PalletIdsTab() {
     { key: 'inDate', label: 'Ngày nhập', date: true, sortVal: (r) => r.inDate, render: (r) => fmtDate(r.inDate) },
     { key: 'from', label: 'Tách từ pallet', hideDefault: true, cls: 'mono', render: (r) => r.from },
   ] : [
-    { key: 'warehouse', label: 'Kho', cls: 'nowrap', render: (r) => r.warehouse },
+    { key: 'warehouse', label: 'Kho', cls: 'nowrap', sortVal: (r) => r.warehouse, excel: (r) => r.warehouse, render: (r) => <WhBadge code={r.warehouse} name={false} /> },
     { key: 'company', label: 'Pháp nhân', render: (r) => <CompanyBadge code={r.company} />, excel: (r) => r.company },
     { key: 'location', label: 'Vị trí', cls: 'mono nowrap', render: (r) => r.location },
     { key: 'item', label: 'Mã hàng', cls: 'mono nowrap', render: (r) => r.item },

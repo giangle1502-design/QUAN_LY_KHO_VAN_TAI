@@ -1,3 +1,4 @@
+import WhBadge from '../../components/WhBadge';
 import { Fragment, useMemo, useState } from 'react';
 import CompanyBadge from '../../components/CompanyBadge';
 import { Link } from 'react-router-dom';
@@ -96,7 +97,7 @@ export default function MoveTable() {
   const changeCo = (v) => { setCo(v); setOpCo(v); setSel({}); };
 
   const cols = [
-    { key: 'warehouse', label: 'Kho', cls: 'nowrap', render: (r) => r.warehouse },
+    { key: 'warehouse', label: 'Kho', cls: 'nowrap', sortVal: (r) => r.warehouse, excel: (r) => r.warehouse, render: (r) => <WhBadge code={r.warehouse} name={false} /> },
     { key: 'company', label: 'Pháp nhân', render: (r) => <CompanyBadge code={r.company} /> },
     { key: 'item', label: 'Mã hàng', cls: 'mono nowrap', render: (r) => r.item },
     { key: 'itemName', label: 'Tên hàng', render: (r) => r.itemName || itemMap.get(r.item)?.name || '' },
