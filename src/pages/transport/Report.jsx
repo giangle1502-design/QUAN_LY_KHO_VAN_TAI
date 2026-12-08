@@ -9,6 +9,7 @@ import { fmtDate, fmtNum } from '../../lib/utils';
 import { Pipeline, StatusBadge } from '../../components/TripBits';
 import { Empty, noSel } from '../../components/ui';
 import Select from '../../components/Select';
+import { carrierCodeOf } from '../../lib/carrierCode';
 
 // ============================================================================
 // Báo cáo theo tình trạng xe (giống tab Tổng quan của app QLVT): đếm chuyến theo từng tình trạng (bấm để lọc),
@@ -55,7 +56,7 @@ export default function TripReport({ trips, priv }) {
   const excel = () => exportSheets(`Bao_cao_tinh_trang_xe_${from || 'all'}_${to || ''}`, {
     'Tình trạng xe': rows.map((t) => ({
       'Mã chuyến': t.id, 'Ngày': dayOf(t), 'Công ty': t.company || '', 'Điểm nhận': t.pickupName || t.warehouseName || t.warehouse || '', 'Số xe': t.plate || '', 'Tài xế': t.driverName || '', 'ĐT tài xế': t.driverPhone || '', CCCD: t.idCard || '',
-      'Đơn vị vận tải': t.carrierName || t.carrier || '', Loại: kindText(carOf(t)), ...(can3PL ? { '3PL': priv[t.id]?.threeplName || '' } : {}),
+      'Đơn vị vận tải': carrierCodeOf(t), Loại: kindText(carOf(t)), ...(can3PL ? { '3PL': priv[t.id]?.threeplName || '' } : {}),
       Kho: t.warehouse, 'Đơn hàng': (t.orderIds || []).join(', '), 'Khách hàng / nơi giao': parties(t), 'Số tấn': +(tripKg(t) / 1000).toFixed(3), Cửa: t.dock || '',
       'Trạng thái': t.selfPickup && t.status === ST.COMPLETED ? 'Khách đã lấy xong' : STATUS_META[t.status]?.label || t.status,
       ...Object.fromEntries(TIMES.map(([k, l]) => [l, t[k] ? fmtTime(t[k]) : ''])),
@@ -97,7 +98,7 @@ export default function TripReport({ trips, priv }) {
                   {t.plate ? <span className="plate">{t.plate}</span> : <span className="small">chưa có xe</span>}
                   <span>{t.driverName}</span>
                   <span className="small">{parties(t)}</span>
-                  {!scopedRole && <span className="small">{t.carrierName || t.carrier}</span>}
+                  {!scopedRole && <span className="small" title={t.carrierName || ''}>{carrierCodeOf(t)}</span>}
                   <span className="rep-pipe"><Pipeline trip={t} /></span>
                   <StatusBadge status={t.status} />
                 </div>
@@ -105,7 +106,7 @@ export default function TripReport({ trips, priv }) {
                   <div className="rep-detail">
                     <div className="rep-info">
                       <div><span className="small">Ngày</span><b>{fmtDate(dayOf(t))}</b></div>
-                      <div><span className="small">Đơn vị vận tải</span><b>{t.carrierName || t.carrier || '—'}</b> <span className="small">{kindText(carOf(t))}</span></div>
+                      <div><span className="small">Đơn vị vận tải</span><b title={t.carrierName || ''}>{carrierCodeOf(t) || '—'}</b> <span className="small">{kindText(carOf(t))}</span></div>
                       {priv[t.id]?.threepl && <div><span className="small">3PL</span><b>{priv[t.id].threeplName || priv[t.id].threepl}</b></div>}
                       <div><span className="small">Tài xế</span><b>{t.driverName || '—'}</b>{t.driverPhone ? <> · <a href={`tel:${t.driverPhone}`}>{t.driverPhone}</a></> : null}</div>
                       <div><span className="small">Kho · cửa</span><b>{t.warehouse}{t.dock ? ` · cửa ${t.dock}` : ''}</b></div>

@@ -302,7 +302,7 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
     { key: 'due', label: so ? 'Ngày giao (sớm nhất)' : pl ? 'ETA (sớm nhất)' : 'Ngày chuyển (sớm nhất)', cls: 'nowrap', date: true, sortVal: (o) => o.dueDate || '', style: (o, c) => (c.isLate ? { color: 'var(--red)', fontWeight: 600 } : undefined), render: (o, c) => <>{fmtDate(o.dueDate)}{c.isLate ? ' ⚠' : ''}</> },
     { key: 'status', label: 'Trạng thái', locked: true, sortVal: (o) => (o.poStage ? Object.keys(PO_STAGE).indexOf(o.poStage) : ORDER_STATUS[o.status]?.label || o.status), render: (o) => (o.poStage ? <PoStageBadge stage={o.poStage} /> : <OrderStatus status={o.status} />) },
     // Cột thêm: mặc định ẩn, người dùng tự bật trong ⚙ Cột hiển thị
-    ...(type === 'PO' ? [] : [{ key: 'carrier', extra: true, label: 'Đơn vị vận tải', sortVal: (o) => uniqText(o, (_, l) => (l.carrier ? carrierName.get(l.carrier) || l.carrier : '')), render: (o) => uniqText(o, (_, l) => (l.carrier ? carrierName.get(l.carrier) || l.carrier : '')) || <span className="small">–</span> }]),
+    ...(type === 'PO' ? [] : [{ key: 'carrier', extra: true, label: 'Đơn vị vận tải', sortVal: (o) => uniqText(o, (_, l) => l.carrier || ''), render: (o) => (uniqText(o, (_, l) => l.carrier || '') ? <span className="mono" title={uniqText(o, (_, l) => (l.carrier ? carrierName.get(l.carrier) || '' : ''))}>{uniqText(o, (_, l) => l.carrier || '')}</span> : <span className="small">–</span>) }]),
     // Trường tự thêm ở dòng hàng (kể cả công thức như Thành tiền, trường riêng tư mình được xem): mỗi dòng một giá trị
     ...customLine.map((f) => ({ key: `l_${f.key}`, extra: true, label: f.label, cls: 'nowrap', num: NUMERIC.includes(f.type) || (f.type === 'formula' && f.resultType !== 'text'),
       sortVal: (o) => (o.lines || []).map((l) => l[f.key]).filter((v) => v !== '' && v != null), render: (o) => lineValues(o, f, moneyUnit(f, o, fxLists)) })),
@@ -381,7 +381,7 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
       ...Object.fromEntries(customLine.map((f) => [f.label, displayValue(f, l[f.key], true)])),
       'Mã hàng': l.item, 'Tên hàng': l.itemName, 'Đặt (kg)': l.qtyKg, [`${meta.done} (kg)`]: l.doneKg || 0,
       ...(sto ? { 'Đang đi đường (kg)': transitKg(l), 'Đã nhận (kg)': l.receivedKg || 0 } : {}),
-      [`${meta.left} (kg)`]: OPEN_STATUSES.includes(o.status) ? leftKg(l) : 0, ...(type === 'PO' ? {} : { 'Đơn vị vận tải': l.carrier ? carrierName.get(l.carrier) || l.carrier : '' }), 'Trạng thái': o.poStage ? PO_STAGE[o.poStage]?.label : ORDER_STATUS[o.status]?.label, 'Ghi chú': o.note,
+      [`${meta.left} (kg)`]: OPEN_STATUSES.includes(o.status) ? leftKg(l) : 0, ...(type === 'PO' ? {} : { 'Đơn vị vận tải': l.carrier || '' }), 'Trạng thái': o.poStage ? PO_STAGE[o.poStage]?.label : ORDER_STATUS[o.status]?.label, 'Ghi chú': o.note,
     })));
     exportSheets(`${type}_${today}`, { [meta.label]: out.length ? out : [{ 'Số đơn': '' }] });
   };

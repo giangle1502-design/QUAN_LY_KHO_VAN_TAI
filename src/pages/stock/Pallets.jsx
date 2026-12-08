@@ -58,7 +58,7 @@ export default function Pallets() {
             <thead><tr><th>Đơn vị vận tải</th><th>Mã pallet</th><th>Tên</th><th>Loại</th><th className="num">Đang mượn (cái)</th><th>Phiếu gần nhất</th><th>Cập nhật</th><th></th></tr></thead>
             <tbody>{lentRows.map((r) => (
               <tr key={r._id}>
-                <td><b>{r.carrierName || r.carrier}</b> <span className="small">{r.carrier}</span></td><td>{r.code}</td><td>{r.name}</td><td>{r.material}</td>
+                <td title={r.carrierName || ''}><b>{r.carrier || r.carrierName}</b></td><td>{r.code}</td><td>{r.name}</td><td>{r.material}</td>
                 <td className="num"><b>{fmtInt(r.qty)}</b></td><td className="mono small">{String(r.lastRef || "").startsWith("PX") ? r.lastRef : ""}</td><td className="small">{r.updatedAt ? fmtDateTime(r.updatedAt) : ''}</td>
                 <td>{canManage && <button className="btn sm primary" onClick={() => setForm({ kind: 'return', carrier: r.carrier, carrierName: r.carrierName, code: r.code, qty: r.qty })}>Nhận trả</button>}</td>
               </tr>

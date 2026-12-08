@@ -14,6 +14,7 @@ import { Empty, ErrorBox, Field, Modal, RowOpen } from '../../components/ui';
 import { useTripAction } from './Ops';
 import { QuickAdd } from '../../components/FormTools';
 import Select from '../../components/Select';
+import { carrierCodeOf } from '../../lib/carrierCode';
 
 const addDays = (ymd, n) => { const d = new Date(ymd + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const PRESETS = [
@@ -53,7 +54,7 @@ export default function Overview() {
     const out = [];
     list.forEach((t) => (t.lines || []).forEach((l) => out.push({
       'Mã chuyến': t.id, 'Mã lô': l.id, Kho: t.warehouse, 'Mục đích': purposeLabel(t.purpose),
-      'Biển số': t.plate, 'Đơn vị vận tải': t.carrierName, 'Tài xế': t.driverName, CCCD: t.idCard,
+      'Biển số': t.plate, 'Đơn vị vận tải': carrierCodeOf(t), 'Tài xế': t.driverName, CCCD: t.idCard,
       'Mã KH/NCC': l.partyCode, 'Tên KH/NCC': l.partyName, 'Mã giao hàng': l.shipCode, 'Địa chỉ giao': l.address,
       'Khối lượng (tấn)': l.payload, Cửa: t.dock, 'Trạng thái': STATUS_META[t.status]?.label,
       'Đến kho': fmtTime(t.arrivalTime), 'Vào cổng': fmtTime(t.gateConfirmTime), 'Vào cửa': fmtTime(t.dockAssignTime),
