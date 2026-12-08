@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Robot kho: đơn bán Ecount → SO (kho Đức Hòa)
 // @namespace    quan-ly-kho-van-tai
-// @version      1.0
+// @version      1.1
 // @description  Đọc Danh sách bán hàng Ecount mỗi vài phút, gửi phiếu Kho xuất PLA / VAP - KHO ĐỨC HÒA 1 về hệ thống kho để tự tạo SO
 // @match        https://*.ecount.com/ec5*/view/erp*
 // @noframes
@@ -36,10 +36,22 @@
   const key = (s) => unaccent(clean(s)).toUpperCase();
 
   // ---------- HTTP ----------
+  // Ecount nạp Prototype.js: Array.prototype.toJSON khiến JSON.stringify biến mảng thành chuỗi "[...]"
+  // → Firestore báo 400 "Invalid value at ...array_value.values". Tạm gỡ toJSON khi stringify.
+  function toJson(o) {
+    const saved = [];
+    for (const P of [Array.prototype, String.prototype, Number.prototype, Boolean.prototype, Object.prototype]) {
+      if (Object.prototype.hasOwnProperty.call(P, 'toJSON')) { saved.push([P, P.toJSON]); delete P.toJSON; }
+    }
+    try { return JSON.stringify(o); } finally { for (const [P, f] of saved) P.toJSON = f; }
+  }
+  // "1,050" / "71,175.5" → số (Ecount VN dùng dấu phẩy ngăn nghìn)
+  const toNum = (v) => { const n = Number(clean(v).replace(/[\s,]/g, '')); return Number.isFinite(n) && clean(v) !== '' ? n : clean(v); };
+
   function http(method, url, body, headers = {}) {
     return new Promise((resolve, reject) => {
       GM_xmlhttpRequest({
-        method, url, data: body == null ? undefined : JSON.stringify(body), headers: { 'Content-Type': 'application/json', ...headers }, timeout: 30000,
+        method, url, data: body == null ? undefined : toJson(body), headers: { 'Content-Type': 'application/json', ...headers }, timeout: 30000,
         onload: (r) => { let j = null; try { j = JSON.parse(r.responseText || 'null'); } catch (e) { /* bỏ qua */ } resolve({ status: r.status, json: j }); },
         onerror: () => reject(new Error('Lỗi mạng')), ontimeout: () => reject(new Error('Hết thời gian chờ')),
       });
@@ -125,7 +137,7 @@
       id, status: 'new', source: 'ecount-robot', ioDate: dn.ioDate, ioNo: dn.ioNo, soNo: r.soNo, slipNo: r.slip,
       companyCode: whK.slice(0, 3), companyName: r.company, whCode: '', whName: r.wh, custCode: r.custCode, custName: r.custName,
       carrier: r.carrier, carrierName: '', plate: r.plate, driver: r.driver, ecountStatus: r.status,
-      lines: [{ item: r.itemCode, itemName: r.itemName, qty: r.qty, unit: r.unit || 'KG', lot: r.lot }],
+      lines: [{ item: r.itemCode, itemName: r.itemName, qty: toNum(r.qty), unit: r.unit || 'KG', lot: r.lot }],
       at: new Date().toISOString(), robot: uid,
     };
   }
