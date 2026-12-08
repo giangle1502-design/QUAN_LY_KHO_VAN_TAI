@@ -63,6 +63,11 @@ export function stepBlocked(t, step) {
 const hist = (t, user, action, status) => [...(t.history || []), { at: nowISO(), by: user.email, byName: user.name || user.email, action, ...(status ? { status } : {}) }];
 
 // Thực hiện 1 bước của tài xế (điều phối vận tải làm thay được)
+// Không cần ảnh phiếu giao: Admin tự hoàn thành (Grab, Lalamove…) và Khách tự lấy (khách nhận hàng là đã bàn giao).
+// Xét cả loại đơn vị vận tải hiện tại trong danh mục (chuyến tạo trước khi đổi loại đơn vị không có cờ adminDone / selfPickup)
+export const photoOptional = (t, carrierKind = '') => !!(t.adminDone || t.selfPickup || ['Admin tự hoàn thành', 'Khách tự lấy'].includes(t.carrierKind)
+  || ['Admin tự hoàn thành', 'Khách tự lấy'].includes(carrierKind));
+
 export async function doStep(t, step, user, data = {}, database = db) {
   const at = nowISO();
   let upd = {};
@@ -88,7 +93,8 @@ export async function doStep(t, step, user, data = {}, database = db) {
     // Admin tự hoàn thành (Grab, Lalamove…): ảnh phiếu giao không bắt buộc
     // Điều phối / quản trị làm thay: không có ảnh thì nhập lý do (lưu noPhotoReason) là bỏ qua bước chụp ảnh
     const noPhoto = String(data.noPhotoReason || '').trim();
-    if (!data.photos?.length && !noPhoto && !(t.adminDone || t.carrierKind === 'Admin tự hoàn thành')) throw new Error('Chụp ít nhất 1 ảnh phiếu giao hàng, hoặc nhập lý do không có ảnh.');
+    data = { ...data, photos: data.photos || [] };
+    if (!data.photos.length && !noPhoto && !photoOptional(t, data.carrierKind)) throw new Error('Chụp ít nhất 1 ảnh phiếu giao hàng, hoặc nhập lý do không có ảnh.');
     for (const [i, img] of data.photos.entries()) {
       await setDoc(doc(database, 'tripPhotos', `${t.id}_${(t.photoCount || 0) + i + 1}`), { tripId: t.id, carrier: t.carrier || '', data: img, by: user.email, at });
     }
