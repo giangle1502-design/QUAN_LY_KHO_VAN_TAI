@@ -163,6 +163,15 @@ export async function convertEcountSale(rec, cat, user) {
       return null;
     }
   }
+  // SO lập tay (không có ecount.slipNo): trùng Số SO Ecount ở Số tham chiếu → Bỏ qua;
+  // cùng khách + ngày + tổng kg → Bỏ qua kèm cảnh báo "có thể trùng". Quản trị bấm ↻ Thử lại để vẫn tạo (force).
+  if (!rec.force) {
+    const dupNote = await findManualDuplicate(rec, data);
+    if (dupNote) {
+      await updateDoc(ref, { status: 'skipped', soId: dupNote.id, problems: [], warnings: [dupNote.msg], checkedAt: at, checkedBy: user.email });
+      return null;
+    }
+  }
   let id = null;
   try {
     id = await createOrder(data, user, {}, {
@@ -181,5 +190,24 @@ export async function convertEcountSale(rec, cat, user) {
   return id;
 }
 
-export const retryEcountSale = (id, user) => updateDoc(doc(db, ECOUNT_COLL, id), { status: 'new', retryAt: new Date().toISOString(), retryBy: user.email });
+const liveSO = (d) => d.type === 'SO' && d.status !== 'cancelled';
+const totalKg = (lines) => Math.round((lines || []).reduce((s, l) => s + (Number(l.qtyKg) || 0), 0) * 1000) / 1000;
+
+// Tìm SO đã lập tay cho cùng phiếu Ecount: { id, msg } hoặc null
+export async function findManualDuplicate(rec, data) {
+  const soNo = norm(rec.soNo);
+  if (soNo) {
+    const byRef = await getDocs(query(collection(db, 'orders'), where('refNo', '==', soNo), limit(5)));
+    const hit = byRef.docs.find((d) => liveSO(d.data()));
+    if (hit) return { id: hit.id, msg: `Số SO Ecount ${soNo} đã có ${hit.id} (lập tay) — không tạo thêm` };
+  }
+  const same = await getDocs(query(collection(db, 'orders'), where('partyCode', '==', data.partyCode), where('date', '==', data.date), limit(50)));
+  const kg = totalKg(data.lines);
+  const hit = same.docs.find((d) => liveSO(d.data()) && !d.data().ecount?.robot && totalKg(d.data().lines) === kg);
+  if (hit) return { id: hit.id, msg: `Có thể trùng ${hit.id} (cùng khách ${data.partyCode}, ngày ${data.date}, ${kg} kg) — nếu không trùng bấm ↻ Thử lại để vẫn tạo SO` };
+  return null;
+}
+
+// force: bỏ qua kiểm tra trùng SO lập tay (dùng khi quản trị bấm ↻ Thử lại trên phiếu Bỏ qua)
+export const retryEcountSale = (id, user, force = false) => updateDoc(doc(db, ECOUNT_COLL, id), { status: 'new', force, retryAt: new Date().toISOString(), retryBy: user.email });
 export const skipEcountSale = (id, user) => updateDoc(doc(db, ECOUNT_COLL, id), { status: 'skipped', skippedAt: new Date().toISOString(), skippedBy: user.email });
