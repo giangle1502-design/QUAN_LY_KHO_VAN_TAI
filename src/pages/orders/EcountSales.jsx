@@ -174,7 +174,7 @@ export default function EcountSales() {
                   {isAdmin && (
                     <td className="nowrap">
                       {r.status === 'error' && <MissingAdds r={r} cat={cat} />}
-                      {['error', 'skipped'].includes(r.status) && <button type="button" className="btn sm" onClick={() => act(() => retryEcountSale(r.id, { email, name }), `Đã đưa ${r.id} về Chờ tạo SO.`)}>↻ Thử lại</button>}
+                      {['error', 'skipped'].includes(r.status) && <button type="button" className="btn sm" onClick={() => act(() => retryEcountSale(r.id, { email, name }, r.status === 'skipped'), `Đã đưa ${r.id} về Chờ tạo SO.`)}>↻ Thử lại</button>}
                       {['error', 'new'].includes(r.status) && <button type="button" className="btn sm ghost" title="Không tạo SO cho phiếu này" onClick={() => act(() => skipEcountSale(r.id, { email, name }))}>Bỏ qua</button>}
                     </td>
                   )}
