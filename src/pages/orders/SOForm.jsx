@@ -169,6 +169,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
   const cust = isSO ? recOf.partyCode(h.partyCode) : null;
   const partyOpts = isSO && salesOnly ? parties.filter((p) => saleSeesCustomer(p, email)) : parties;
   const itemOpts = isSO && salesOnly ? items.filter((x) => itemAllowed(x, cust, email)) : items;
+  const activeItems = useMemo(() => itemOpts.filter((x) => x.active !== false), [itemOpts]);
   const soTypes = isSO ? typesOf(lines.map((l) => l.item), itemMap) : [];
   // Sale phụ trách SO mới luôn theo thiết lập của khách hàng + loại hạt nhựa (không theo người lập: admin lập hộ vẫn về đúng sale).
   // Đơn đã lập giữ nguyên sale cũ khi khách chuyển sang sale khác (doanh số đã tính cho sale trước)
@@ -400,7 +401,12 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
       }
       case 'item': return (
         <div className="cell-add">
-          <input list="dl-so-item" value={l.item} disabled={done} title={done ? 'Dòng đã giao, không đổi mã hàng được' : ''} onChange={(e) => set(e.target.value)} />
+          {/* Ô chọn có tìm (thay datalist: trên Edge/Chrome bấm chọn mã khác trong gợi ý datalist không đổi được mã, LE 08/12/2026) */}
+          <Select searchable value={l.item} disabled={done} title={done ? 'Dòng đã giao, không đổi mã hàng được' : ''} onChange={(e) => set(e.target.value)}>
+            <option value="">-- Chọn mã hàng --</option>
+            {l.item && !activeItems.some((x) => x.code === l.item) && <option value={l.item}>{l.item}{itemMap.get(l.item)?.name ? ` – ${itemMap.get(l.item).name}` : ''}</option>}
+            {activeItems.map((x) => <option key={x.code} value={x.code}>{x.code} – {x.name}{x.plasticType ? ` · ${x.plasticType}` : ''}</option>)}
+          </Select>
           {!done && <QuickAdd catKey="items" value={l.item} onAdded={(id, rec) => set(id, rec)} />}
           {canStock && itemMap.has(l.item) && !done && <ItemCode code={l.item} label="📦" onStock={() => setStockAt(i)} />}
           {showName && (itemMap.get(l.item)?.name || l.itemName) && <small className="item-sub">{itemMap.get(l.item)?.name || l.itemName}</small>}
@@ -540,7 +546,6 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
               onClose={() => setStockAt(null)} onPick={(c) => { setLine(stockAt, whKey, c); setStockAt(null); }} />
           );
         })()}
-        <datalist id="dl-so-item">{itemOpts.filter((x) => x.active !== false).map((x) => <option key={x.code} value={x.code}>{x.name}{x.plasticType ? ` · ${x.plasticType}` : ''}</option>)}</datalist>
       </form>
     </Modal>
   );
