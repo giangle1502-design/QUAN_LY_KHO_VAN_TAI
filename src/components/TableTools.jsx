@@ -26,7 +26,7 @@ function nodeText(x) {
 // Số đã định dạng (theo cài đặt) → số
 const parseShown = (t) => {
   const { dec, group } = getFormat();
-  let x = String(t).trim();
+  let x = String(t).trim().replace(/\u2212/g, '-');
   if (group) x = x.split(group).join('');
   x = x.replace(dec, '.').replace(/[^0-9.-]/g, '');
   return x === '' || x === '-' ? '' : Number(x);
@@ -45,6 +45,24 @@ export const colVal = (c, r) => {
   }
   return v;
 };
+// Xuất Excel đúng các cột đang hiện trên màn hình (đúng thứ tự, đúng dòng đang lọc / sắp xếp)
+// cell(c, r) tùy chọn: trả về nội dung ô (mặc định c.excel → chữ của c.render)
+export function shownColsSheet(cols, rows, cell) {
+  return rows.map((r) => {
+    const o = {};
+    cols.forEach((c) => {
+      let v;
+      try {
+        v = cell ? cell(c, r) : c.excel ? c.excel(r) : c.render ? c.render(r, {}) : r?.[c.key];
+      } catch { v = ''; }
+      if (v != null && typeof v === 'object' && !Array.isArray(v)) v = nodeText(v);
+      if (Array.isArray(v)) v = v.map((x) => (typeof x === 'object' ? nodeText(x) : x)).join(', ');
+      if (typeof v === 'string') { v = v.trim(); if (isNumCol(c)) { const x = parseShown(v); v = x === '' ? v : x; } }
+      o[String(c.label || c.key)] = v ?? '';
+    });
+    return o;
+  });
+}
 const empty = (v) => v === '' || v == null || (Array.isArray(v) && !v.length);
 const txt = (v) => (Array.isArray(v) ? v.join(', ') : String(v ?? ''));
 // So 2 giá trị: số theo số, ngày / chữ theo chữ (có số bên trong: A2 < A10), ô trống luôn xuống cuối

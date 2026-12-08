@@ -17,7 +17,7 @@ import { MovementDetail } from '../stock/Movements';
 import EditSlip, { canEditSlip } from '../../components/EditSlip';
 import { ColumnPicker } from '../../components/FormTools';
 import { dragHeadProps, orderCols } from '../../lib/colOrder';
-import { ViewPresets, useTableTools } from '../../components/TableTools';
+import { ViewPresets, useTableTools, shownColsSheet } from '../../components/TableTools';
 import Select from '../../components/Select';
 
 const n = (v) => Number(v) || 0;
@@ -257,6 +257,12 @@ export default function SlipList({ kind, loai = '' }) {
   const tools = useTableTools(`slips:${kind}`, cols, list);
   const view = tools.rows;
 
+  // ⬇ Xuất Excel: đúng các cột đang hiện, đúng thứ tự cột, đúng dòng đang lọc / sắp xếp (mỗi phiếu 1 dòng)
+  const exportShown = () => {
+    const out = shownColsSheet(shown, view, (c, r) => (c.key === 'date' ? r.m.date : c.key === 'left' ? orderLeft(r) ?? '' : c.key === 'kg' ? (r.virtual ? r.left : kgOf(r.m)) : c.render(r)));
+    exportSheets(`${isDO ? 'Phieu_xuat_DO' : 'Don_cho_nhap'}_${range.from}_${range.to}`, { [isDO ? 'DO' : 'Đơn chờ nhập']: out.length ? out : [{ Ngày: '' }] });
+  };
+  // ⬇ Xuất đầy đủ: mỗi dòng hàng 1 dòng, đủ mọi thông tin
   const exportExcel = () => {
     const out = [];
     view.forEach((r) => (r.m.lines || []).forEach((l) => out.push({
@@ -268,7 +274,7 @@ export default function SlipList({ kind, loai = '' }) {
       'Tình trạng': r.virtual === 'order' ? 'Chờ lập DO / phiếu xuất' : r.virtual === 'plan' ? 'Chờ lập phiếu xuất (dự kiến xuất)' : r.virtual === 'alloc' ? (r.notIn ? `Chờ hàng về (${r.alloc.poId})` : 'Chờ lập phiếu xuất (kế hoạch phân bổ)') : r.virtual ? 'Đang đi đường · chưa lập phiếu nhập' : stepOf(r.m).label.replace(/^\S+\s/, ''),
       [isDO ? 'Đơn còn phải xuất (kg)' : 'Đơn còn phải nhập (kg)']: orderLeft(r) ?? '',
     })));
-    exportSheets(`${isDO ? 'DO' : 'Don_cho_nhap'}_${range.from}_${range.to}`, { [isDO ? 'DO' : 'Đơn chờ nhập']: out.length ? out : [{ Ngày: '' }] });
+    exportSheets(`${isDO ? 'Phieu_xuat_DO_day_du' : 'Don_cho_nhap_day_du'}_${range.from}_${range.to}`, { [isDO ? 'DO' : 'Đơn chờ nhập']: out.length ? out : [{ Ngày: '' }] });
   };
 
   return (
@@ -308,7 +314,8 @@ export default function SlipList({ kind, loai = '' }) {
           {tools.toolbar}
           <ColumnPicker cols={cols.map((c) => ({ key: c.key, label: c.label, locked: c.locked }))} hidden={hidden} setHidden={setHidden} order={colOrder} setOrder={setColOrder} />
           <ViewPresets pid={`slips:${kind}`} snapshot={() => ({ ...tools.snapshot(), hidden, colOrder })} restore={(v) => { tools.restore(v); if (v?.hidden) setHidden(v.hidden); setColOrder(v?.colOrder || []); }} />
-          <button className="btn" onClick={exportExcel}>⬇ Excel</button></div>
+          <button className="btn" onClick={exportShown} title="Xuất đúng các cột đang hiện, đúng thứ tự cột và bộ lọc trên màn hình">⬇ Xuất Excel</button>
+          <button className="btn" onClick={exportExcel} title="Mỗi dòng hàng 1 dòng: mã hàng, lot, vị trí, số lượng, xe, tài xế… đầy đủ">⬇ Xuất đầy đủ</button></div>
       </div>
       {tools.advPanel}
       {tools.popup}
