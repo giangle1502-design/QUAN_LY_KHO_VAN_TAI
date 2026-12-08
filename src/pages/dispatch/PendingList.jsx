@@ -15,6 +15,7 @@ import { fmtDate, norm } from '../../lib/utils';
 import { IN_STAGES, OUT_STAGES, addDays, dueBucket, nextAction, scopeRow, stageMeta, usePendingData } from '../../lib/pending';
 import { planLeft } from '../../lib/shipPlans';
 import { ActionBtn, DueCell, Items, Progress, StageBadge, TYPE_LABEL, TypeTag, kg, tan, tripText } from './bits';
+import { carrierCodeOf } from '../../lib/carrierCode';
 
 // ============================================================================
 // Đơn chờ xuất (SO + STO) / Đơn chờ nhập (PO + STO + SO trả hàng DRT): mỗi dòng 1 đơn còn phải làm.
@@ -80,7 +81,7 @@ export default function PendingList({ kind }) {
       { key: 'route', label: 'Tuyến (STO)', cls: 'nowrap small', hideDefault: true, sortVal: (r) => (r.type === 'STO' ? r.party : ''), render: (r) => (r.type === 'STO' ? <span title={r.routeCode}>{r.party}</span> : '') },
     ]),
     { key: 'slips', label: isOut ? 'Phiếu chờ giải chấp' : 'Phiếu chờ nhận', cls: 'nowrap small mono', hideDefault: true, sortVal: (r) => r.slipIds.join(', '), render: (r) => r.slipIds.join(', ') },
-    { key: 'carrier', label: 'Đơn vị vận tải', hideDefault: true, cls: 'small', sortVal: (r) => r.trip?.carrierName || r.trip?.carrier || '', render: (r) => r.trip?.carrierName || r.trip?.carrier || '' },
+    { key: 'carrier', label: 'Đơn vị vận tải', hideDefault: true, cls: 'small', sortVal: (r) => carrierCodeOf(r.trip), render: (r) => <span title={r.trip?.carrierName || ''}>{carrierCodeOf(r.trip)}</span> },
     { key: 'sales', label: 'Sale phụ trách', hideDefault: true, cls: 'small', sortVal: (r) => r.sales, render: (r) => r.sales },
     { key: 'orderDate', label: 'Ngày lập đơn', hideDefault: true, cls: 'nowrap', date: true, sortVal: (r) => r.o.date || '', render: (r) => fmtDate(r.o.date) },
     { key: 'note', label: 'Ghi chú đơn', hideDefault: true, cls: 'small', sortVal: (r) => r.o.note || '', render: (r) => <span className="dp-ell">{r.o.note || ''}</span> },
@@ -335,7 +336,7 @@ function Detail({ r, kind }) {
           <li><span className="small">Đơn:</span> <Link to={`/don-hang?tab=${r.type}&q=${r.id}`}>{r.id}</Link>{r.refNo ? ` · ${r.refNo}` : ''}{r.o.date ? ` · lập ${fmtDate(r.o.date)}` : ''}{r.sales ? ` · sale ${r.sales}` : ''}</li>
           {(r.plans || []).map((p) => <li key={p.id}><span className="small">Dự kiến xuất:</span> <Link to="/du-kien-xuat">{p.id}</Link> · {fmtDate(p.date)} · còn {kg((p.lines || []).reduce((a, l) => a + planLeft(l), 0))} kg</li>)}
           {r.slipIds.map((id) => <li key={id}><span className="small">{isOut ? 'Phiếu xuất chờ giải chấp:' : 'Phiếu nhập chờ nhận:'}</span> <Link to={`/kho/phieu/${id}/in`} target="_blank">{id}</Link></li>)}
-          {t ? <li><span className="small">Xe:</span> <span className="plate">{t.plate || '—'}</span> {t.carrierName || t.carrier || ''} {t.driverName ? `· ${t.driverName}` : ''}{t.driverPhone ? ` ${t.driverPhone}` : ''} · <b>{tripText(t)}</b> <Link to="/xe/tong-quan">(chuyến {t.id})</Link></li>
+          {t ? <li><span className="small">Xe:</span> <span className="plate">{t.plate || '—'}</span> <span title={t.carrierName || ''}>{carrierCodeOf(t)}</span> {t.driverName ? `· ${t.driverName}` : ''}{t.driverPhone ? ` ${t.driverPhone}` : ''} · <b>{tripText(t)}</b> <Link to="/xe/tong-quan">(chuyến {t.id})</Link></li>
             : <li className="small">Chưa có xe gắn với đơn này.</li>}
           {r.o.note && <li><span className="small">Ghi chú:</span> {r.o.note}</li>}
         </ul>

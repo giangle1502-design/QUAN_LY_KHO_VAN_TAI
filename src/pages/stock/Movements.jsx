@@ -26,6 +26,7 @@ import EditSlip, { canEditSlip } from '../../components/EditSlip';
 import { ExtraView } from '../../components/ExtraFields';
 import { MV_FORM } from '../../catalogs';
 import Select from '../../components/Select';
+import { carrierCodeOf } from '../../lib/carrierCode';
 
 // Số lượng có dấu (nhập +, xuất −); chuyển vị trí / đổi tình trạng không đổi tổng tồn → hiện ± số lượng
 const qtyCell = (m, k, cancel) => {
@@ -137,7 +138,7 @@ export default function Movements() {
     { key: 'company', label: 'Công ty', sortVal: (m) => coCodes(m).join(', '), render: (m) => <CompanyBadge codes={coCodes(m)} />, rev: (m) => <span className="small">{m.cancelReason}</span> },
     { key: 'plate', label: 'Số xe / chuyến', cls: 'mono', render: (m) => (m.plate ? <span className="plate">{m.plate}</span> : m.tripId) },
     { key: 'contNo', label: 'Số cont', hideDefault: true, cls: 'mono', render: (m) => m.contNo || '' },
-    { key: 'carrier', label: 'Đơn vị vận tải', render: (m) => m.carrierName || m.carrier || '' },
+    { key: 'carrier', label: 'Đơn vị vận tải', render: (m) => <span className="mono" title={m.carrierName || ''}>{carrierCodeOf(m)}</span> },
     { key: 'driver', label: 'Tài xế', render: (m) => m.driverName || '' },
     { key: 'idCard', label: 'CCCD tài xế', hideDefault: true, cls: 'mono', render: (m) => m.idCard || '' },
     { key: 'order', label: 'Đơn', cls: 'mono', render: (m) => <>{m.orderId}{m.groupId && <div className="small" title={`Phiếu gộp ${m.groupId}: 1 xe ${m.type === 'in' ? 'về' : 'đi'} nhiều đơn, mỗi đơn 1 phiếu con, in chung 1 bộ phiếu`}>{m.type === 'in' ? '📦' : '🚚'} gộp {m.groupId}{(m.groupOrders || []).some((x) => x && x !== m.orderId) ? `: ${(m.groupOrders || []).filter((x) => x && x !== m.orderId).join(', ')}` : ''}</div>}</> },
@@ -191,7 +192,7 @@ export default function Movements() {
     const out = [];
     view.forEach(({ m, rev }) => m.lines.forEach((l) => out.push({
       'Số phiếu': m.id, Movetype: mvtText({ ...m, lines: [l] }, rev), 'Diễn giải movetype': moveCodes({ ...m, lines: [l] }, rev).map((c) => MVT[c]?.label).join(', '),
-      Loại: MOVE_TYPES[m.type]?.label, 'Ngày': rev ? String(m.cancelledAt || '').slice(0, 10) : m.date, Kho: m.warehouse, 'Công ty': m.company || '', 'Chuyến xe': m.tripId, 'Số xe': m.plate || '', 'Đơn vị vận tải': m.carrierName || m.carrier || '', 'Tài xế': m.driverName || '', 'CCCD tài xế': m.idCard || '', 'ĐT tài xế': m.driverPhone || '', 'Đơn SO/PO': m.orderId || '', 'Số Ecount': m.orderRef || '',
+      Loại: MOVE_TYPES[m.type]?.label, 'Ngày': rev ? String(m.cancelledAt || '').slice(0, 10) : m.date, Kho: m.warehouse, 'Công ty': m.company || '', 'Chuyến xe': m.tripId, 'Số xe': m.plate || '', 'Đơn vị vận tải': carrierCodeOf(m), 'Tài xế': m.driverName || '', 'CCCD tài xế': m.idCard || '', 'ĐT tài xế': m.driverPhone || '', 'Đơn SO/PO': m.orderId || '', 'Số Ecount': m.orderRef || '',
       'Mã KH/NCC': m.partyCode, 'Tên KH/NCC': m.partyName, 'Mã hàng': l.item, 'Tên hàng': l.itemName, Lot: l.lot,
       'Vị trí': l.location, 'Đến vị trí': l.toLocation || '', 'Tình trạng': l.goodsStatus, 'Tình trạng mới': l.toStatus || '',
       'Số bao': signedTotal({ ...m, lines: [l] }, 'bags', rev) || Number(l.bags) || 0, Pallet: signedTotal({ ...m, lines: [l] }, 'pallets', rev) || Number(l.pallets) || 0,

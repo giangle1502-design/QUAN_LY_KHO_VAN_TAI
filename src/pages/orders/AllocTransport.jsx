@@ -7,6 +7,7 @@ import { createPlannedTrips } from '../../lib/transport';
 import { STATUS_META } from '../../lib/trips';
 import { fmtDate, fmtNum, today } from '../../lib/utils';
 import { ErrorBox, Modal } from '../../components/ui';
+import { carrierCodeOf } from '../../lib/carrierCode';
 
 // ============================================================================
 // Kế hoạch phân bổ → "Giao đơn vị vận tải" (sheet Cost cont: mỗi cont 1 xe)
@@ -67,7 +68,7 @@ export function TransportCell({ a, tr, canGive, onGive, hideBtn }) {
   return (
     <div className="small">
       {ts.map((t) => (
-        <div key={t.id}>🚚 <Link to="/van-tai?tab=chuyen" className="mono">{t.id}</Link> {t.carrierName || t.carrier}
+        <div key={t.id}>🚚 <Link to="/van-tai?tab=chuyen" className="mono">{t.id}</Link> <span title={t.carrierName || ''}>{carrierCodeOf(t)}</span>
           {t.plate ? ` · ${t.plate}` : ''} <span className={'badge ' + (STATUS_META[t.status]?.tone || '')}>{STATUS_META[t.status]?.label || t.status}</span></div>
       ))}
       {p && hideBtn && <span>Chờ giao (giao cả cont ở dòng cont)</span>}

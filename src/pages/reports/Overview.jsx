@@ -143,12 +143,12 @@ export default function Overview({ wh, co, q }) {
     const rs = x.__rows; const kg = sum(rs, (r) => r.kg); const cost = sum(rs, (r) => r.cost);
     return { ...x, trips: rs.length, kg, freight: sum(rs, (r) => r.freight), extra: sum(rs, (r) => r.extra), cost, perT: kg ? (cost / kg) * 1000 : 0, missing: rs.filter((r) => !r.hasCost).length, approved: rs.filter((r) => r.approved).length };
   }).sort((a, b) => b.kg - a.kg);
-  const carCols = [{ key: 'carrier', label: 'Mã' }, { key: 'name', label: 'Đơn vị vận tải' }, { key: 'trips', label: 'Số chuyến', num: true, int: true, sum: true },
+  const carCols = [{ key: 'carrier', label: 'Đơn vị vận tải' }, { key: 'trips', label: 'Số chuyến', num: true, int: true, sum: true },
     { key: 'kg', label: 'Đã chở (kg)', num: true, sum: true }, { key: 'freight', label: 'Cước (đ)', num: true, sum: true, style: () => ({ fontWeight: 700 }) },
     { key: 'extra', label: 'Chi hộ, bốc xếp, khác (đ)', num: true, sum: true }, { key: 'cost', label: 'Tổng chi phí (đ)', num: true, sum: true },
     { key: 'perT', label: 'Chi phí BQ (đ/tấn)', num: true }, { key: 'missing', label: 'Chuyến chưa nhập cước', num: true, int: true, sum: true, style: (r) => (r.missing ? { color: 'var(--amber)', fontWeight: 600 } : undefined) },
     { key: 'approved', label: 'Kế toán đã chốt', num: true, sum: true }];
-  const tripCols = [{ key: 'date', label: 'Ngày đi', render: (r) => fmtDate(r.date), nowrap: true }, { key: 'id', label: 'Chuyến', nowrap: true }, { key: 'carrierName', label: 'Đơn vị vận tải' },
+  const tripCols = [{ key: 'date', label: 'Ngày đi', render: (r) => fmtDate(r.date), nowrap: true }, { key: 'id', label: 'Chuyến', nowrap: true }, { key: 'carrier', label: 'Đơn vị vận tải' },
     { key: 'plate', label: 'Số xe' }, { key: 'wh', label: 'Kho đi' }, { key: 'dest', label: 'Giao đến' }, { key: 'orders', label: 'Đơn' },
     { key: 'kg', label: 'Kg', num: true, sum: true }, { key: 'freight', label: 'Cước (đ)', num: true, sum: true }, { key: 'cost', label: 'Tổng chi phí (đ)', num: true, sum: true },
     { key: 'hasCost', label: 'Chi phí', render: (r) => (r.approved ? 'Đã chốt' : r.hasCost ? 'Đã nhập' : 'Chưa nhập'), excel: (r) => (r.approved ? 'Đã chốt' : r.hasCost ? 'Đã nhập' : 'Chưa nhập') }];
@@ -156,7 +156,7 @@ export default function Overview({ wh, co, q }) {
   const byRoute = group(STO, (r) => `${whFullName(r.wh) || '?'} → ${whFullName(r.wh2) || '?'}`, (r) => ({ route: `${whFullName(r.wh) || '?'} → ${whFullName(r.wh2) || '?'}` })).map((x) => {
     const rs = x.__rows;
     return { ...x, nSto: new Set(rs.map((r) => r.id)).size, qty: sum(rs, (r) => r.qty), done: sum(rs, (r) => r.done), received: sum(rs, (r) => r.received), transit: sum(rs, (r) => r.transit), left: sum(rs, (r) => r.left),
-      carriers: [...new Set(rs.map((r) => carrierName.get(r.carrier) || r.carrier).filter(Boolean))].join(', ') };
+      carriers: [...new Set(rs.map((r) => r.carrier).filter(Boolean))].join(', ') };
   }).sort((a, b) => b.qty - a.qty);
   const routeCols = [{ key: 'route', label: 'Kho đi → kho đến' }, { key: 'nSto', label: 'Số lệnh', num: true }, { key: 'qty', label: 'Kế hoạch (kg)', num: true, sum: true },
     { key: 'done', label: 'Đã xuất (kg)', num: true, sum: true }, { key: 'received', label: 'Đã nhận (kg)', num: true, sum: true },

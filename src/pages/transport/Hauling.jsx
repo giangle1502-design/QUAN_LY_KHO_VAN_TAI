@@ -26,6 +26,7 @@ import Select from '../../components/Select';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { JobCostModal, JobModal } from './JobBits';
 import { leaveJob } from '../../lib/jobs';
+import { carrierCodeOf } from '../../lib/carrierCode';
 
 // Vận chuyển theo chuyến: đơn cần chia xe → chuyến xe (tài xế xác nhận từng bước) → chi phí & cước
 const n = (v) => (v === '' || v == null ? 0 : Number(v) || 0);
@@ -353,7 +354,7 @@ function TripList({ trips, priv }) {
                   {canJob && <td>{t.status === 'planned' && !t.jobId ? <input type="checkbox" checked={!!pick[t.id]} onChange={() => setPick((m) => ({ ...m, [t.id]: !m[t.id] }))} /> : null}</td>}
                   <td className="mono">{t.id}{t.selfPickup ? <div className="small">khách tự lấy</div> : null}{isAdminDone(t) ? <div className="small">admin tự hoàn thành</div> : null}{jobBadge(t)}</td><td className="nowrap">{fmtDate(t.plannedDate)}</td><td>{t.warehouse}{t.pickup ? <div className="small">⚓ {t.pickupName || t.pickup}</div> : null}</td>
                   <td>{t.plate ? <b>{t.plate}</b> : <span className="small">{isInternal(c) ? 'chờ tài xế nhóm nhận' : 'chưa có xe'}</span>}{t.driverName ? <div className="small">{t.driverName}{t.driverPhone ? ` · ${t.driverPhone}` : ''}</div> : null}</td>
-                  {!isCarrier && !isTpl && <td>{t.carrierName || t.carrier}<div className="small">{kindText(c)}</div></td>}
+                  {!isCarrier && !isTpl && <td title={t.carrierName || ''}>{carrierCodeOf(t)}<div className="small">{kindText(c)}</div></td>}
                   {can3PL && <td>{isGHA(c) ? (p3?.threeplName || p3?.threepl || 'Xe nhà GHA') : ''}</td>}
                   <td className="small">{[...new Set(t.lines.map((l) => { const pl = placeOf(l, warehouses); return pl.sto ? pl.name : pl.short; }))].join(', ')}<div>{t.lines.map((l) => `${l.orderId} ${l.item}`).join('; ')}</div></td>
                   <td className="num">{t3(tripKg(t))}</td>
@@ -646,7 +647,7 @@ function Costs({ trips, priv }) {
     { key: 'trip', label: 'Shipment', get: (t) => t.id },
     { key: 'pickup', label: 'Điểm nhận', get: (t) => pickupOf(t) },
     { key: 'dest', label: 'Điểm giao', cls: 'small', get: (t) => destOf(t, warehouses) },
-    { key: 'carrier', label: 'Đơn vị vận tải', get: (t) => t.carrierName || t.carrier },
+    { key: 'carrier', label: 'Đơn vị vận tải', get: (t) => carrierCodeOf(t) },
     ...(can3PL ? [{ key: '3pl', label: '3PL', get: (t) => priv[t.id]?.threeplName || '' }] : []),
     { key: 'plate', label: 'Số xe', get: (t) => t.plate || '' },
     { key: 'tons', label: 'Số lượng (tấn)', num: true, tons: true, get: (t) => +(tripKg(t) / 1000).toFixed(3) },
@@ -672,7 +673,7 @@ function Costs({ trips, priv }) {
   const cell = (x, t) => { const v = x.get(t); return x.num ? (x.tons ? t3(v * 1000) : v ? (x.pct ? v : vnd(v)) : '') : v; };
   const excel = () => exportSheets(`Chi_phi_van_chuyen_${f.from}_${f.to}`, {
     'Chi tiết chuyến': done.map((t) => Object.fromEntries(shown.map((x) => [x.label, x.get(t)]))),
-    'Tổng theo đơn vị': sum.map((x) => ({ 'Đơn vị vận tải': x.carrier, 'Tên': x.name, 'Số chuyến': x.trips, 'Số tấn': +(x.kg / 1000).toFixed(3), 'Tổng cước vận chuyển': x.freightTotal, 'Phí khác': x.fees, ...(hasChiho ? { 'Chi hộ': x.chiho } : {}), 'Tổng chi phí': x.total, 'Chuyến chưa nhập chi phí': x.missing, 'Chuyến kế toán đã chốt': x.approved })),
+    'Tổng theo đơn vị': sum.map((x) => ({ 'Đơn vị vận tải': x.carrier, 'Số chuyến': x.trips, 'Số tấn': +(x.kg / 1000).toFixed(3), 'Tổng cước vận chuyển': x.freightTotal, 'Phí khác': x.fees, ...(hasChiho ? { 'Chi hộ': x.chiho } : {}), 'Tổng chi phí': x.total, 'Chuyến chưa nhập chi phí': x.missing, 'Chuyến kế toán đã chốt': x.approved })),
   });
   const carriers = [...new Map(trips.map((t) => [t.carrier, t.carrierName])).entries()];
   return (
@@ -693,7 +694,7 @@ function Costs({ trips, priv }) {
           <table>
             <thead><tr>{!isCarrier && <th>Đơn vị vận tải</th>}<th className="num">Chuyến</th><th className="num">Tấn</th><th className="num">Tổng cước vận chuyển</th><th className="num">Phí khác</th>{hasChiho && <th className="num">Chi hộ</th>}<th className="num">Tổng chi phí (đ)</th><th className="num">Chưa nhập</th><th className="num">Đã chốt</th></tr></thead>
             <tbody>{sum.map((x) => (
-              <tr key={x.carrier}>{!isCarrier && <td><b>{x.carrier}</b> {x.name}</td>}<td className="num">{x.trips}</td><td className="num">{t3(x.kg)}</td><td className="num">{vnd(x.freightTotal)}</td><td className="num">{vnd(x.fees)}</td>{hasChiho && <td className="num">{vnd(x.chiho)}</td>}
+              <tr key={x.carrier}>{!isCarrier && <td title={x.name || ''}><b>{x.carrier}</b></td>}<td className="num">{x.trips}</td><td className="num">{t3(x.kg)}</td><td className="num">{vnd(x.freightTotal)}</td><td className="num">{vnd(x.fees)}</td>{hasChiho && <td className="num">{vnd(x.chiho)}</td>}
                 <td className="num"><b>{vnd(x.total)}</b></td><td className="num">{x.missing || ''}</td><td className="num">{x.approved}</td></tr>))}</tbody>
           </table>
         )}

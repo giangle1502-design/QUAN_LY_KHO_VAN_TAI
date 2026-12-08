@@ -19,6 +19,7 @@ import { ColumnPicker } from '../../components/FormTools';
 import { dragHeadProps, orderCols } from '../../lib/colOrder';
 import { ViewPresets, useTableTools, shownColsSheet } from '../../components/TableTools';
 import Select from '../../components/Select';
+import { carrierCodeOf } from '../../lib/carrierCode';
 
 const n = (v) => Number(v) || 0;
 const kgOf = (m) => (m.lines || []).reduce((a, l) => a + n(l.kg), 0);
@@ -236,7 +237,7 @@ export default function SlipList({ kind, loai = '' }) {
     { key: 'pallets', label: 'Pallet', num: true, hideDefault: true, render: (r) => (r.virtual ? '' : fmtNum(ln(r.m).reduce((a, l) => a + n(l.pallets), 0), 2)) },
     { key: 'packing', label: 'Kiện / Xá', hideDefault: true, render: (r) => (r.m.palletMode === 'pallet' ? 'Kiện' : r.m.palletMode === 'xa' ? 'Xá' : '') },
     { key: 'plate', label: 'Số xe', hideDefault: !isDO, cls: 'mono', render: (r) => (r.m.plate ? <span className="plate">{r.m.plate}</span> : <span className="small">–</span>) },
-    { key: 'carrier', label: 'Đơn vị vận tải', hideDefault: !isDO, render: (r) => r.m.carrierName || r.m.carrier || r.alloc?.carrierName || r.alloc?.carrier || '' },
+    { key: 'carrier', label: 'Đơn vị vận tải', hideDefault: !isDO, render: (r) => <span className="mono" title={r.m.carrierName || r.alloc?.carrierName || ''}>{carrierCodeOf(r.m) || carrierCodeOf(r.alloc)}</span> },
     { key: 'driver', label: 'Tài xế', hideDefault: true, render: (r) => r.m.driverName || '' },
     { key: 'driverPhone', label: 'ĐT tài xế', hideDefault: true, cls: 'mono', render: (r) => r.m.driverPhone || '' },
     { key: 'idCard', label: 'CCCD tài xế', hideDefault: true, cls: 'mono', render: (r) => r.m.idCard || '' },
@@ -270,7 +271,7 @@ export default function SlipList({ kind, loai = '' }) {
       ...(isDO ? { Nguồn: r.src?.label.replace(/^\S+\s/, '') || '', 'Số dự kiến / PO phân bổ / chuyến': r.src?.ref || '', 'Mã giao': r.m.shipCode || '' } : {}),
       [isDO ? 'Khách / tuyến' : 'NCC / tuyến']: party(r), Kho: r.m.warehouse, 'Công ty': r.o?.company || r.m.company || '',
       'Mã hàng': l.item, 'Tên hàng': l.itemName || '', Lot: l.lot || '', 'Vị trí': l.location || '', 'Số kg': n(l.kg), 'Pallet': n(l.pallets), 'Số bao': n(l.bags),
-      'Số xe': r.m.plate || '', 'Đơn vị vận tải': r.m.carrierName || r.m.carrier || '', 'Tài xế': r.m.driverName || '',
+      'Số xe': r.m.plate || '', 'Đơn vị vận tải': carrierCodeOf(r.m) || carrierCodeOf(r.alloc), 'Tài xế': r.m.driverName || '',
       'Tình trạng': r.virtual === 'order' ? 'Chờ lập DO / phiếu xuất' : r.virtual === 'plan' ? 'Chờ lập phiếu xuất (dự kiến xuất)' : r.virtual === 'alloc' ? (r.notIn ? `Chờ hàng về (${r.alloc.poId})` : 'Chờ lập phiếu xuất (kế hoạch phân bổ)') : r.virtual ? 'Đang đi đường · chưa lập phiếu nhập' : stepOf(r.m).label.replace(/^\S+\s/, ''),
       [isDO ? 'Đơn còn phải xuất (kg)' : 'Đơn còn phải nhập (kg)']: orderLeft(r) ?? '',
     })));

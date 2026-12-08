@@ -10,6 +10,7 @@ import { fmtDate } from '../../lib/utils';
 import { fmtTime } from '../../lib/trips';
 import { MovementDetail } from '../stock/Movements';
 import { ActionBtn, StageBadge, TypeTag, kg, tan, tripText } from './bits';
+import { carrierCodeOf } from '../../lib/carrierCode';
 
 // ============================================================================
 // Bàn điều phối kho: màn hình mở đầu ngày cho thủ kho / điều phối / quản lý.
@@ -156,7 +157,7 @@ export default function Board() {
                   <td className="nowrap"><b>{tripText(t)}</b></td>
                   <td className="nowrap">{clock(t.arrivalTime)}</td>
                   <td className="mono small">{(t.orderIds || []).join(', ')}</td>
-                  <td className="small">{[t.carrierName || t.carrier, t.driverName, t.driverPhone].filter(Boolean).join(' · ')}</td>
+                  <td className="small">{[carrierCodeOf(t), t.driverName, t.driverPhone].filter(Boolean).join(' · ')}</td>
                 </tr>
               ))}
             </tbody>
