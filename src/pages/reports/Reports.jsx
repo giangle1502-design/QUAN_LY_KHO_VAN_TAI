@@ -1,3 +1,4 @@
+import WhBadge from '../../components/WhBadge';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useLocation, useParams } from 'react-router-dom';
 import { catalogByKey } from '../../catalogs';
@@ -71,7 +72,7 @@ export const shownOf = (cols) => SHOWN.get(cols);
 // Cột mã kho trong báo cáo hiện tên kho đầy đủ (VAP - Việt An Pha Đức Hòa) thay cho mã; lọc / sắp xếp / Excel theo tên
 const WH_KEYS = ['warehouse', 'fromWarehouse', 'toWarehouse', 'whs', 'wh'];
 const withWhNames = (cols) => cols.map((c) => (WH_KEYS.includes(c.key) && !c.render && !c.num && !c.keepCode
-  ? { ...c, render: (r) => whFullNames(r[c.key]), excel: (r) => whFullNames(r[c.key]), sortVal: (r) => whFullNames(r[c.key]) }
+  ? { ...c, render: (r) => <WhBadge codes={r[c.key]} />, excel: (r) => whFullNames(r[c.key]), sortVal: (r) => whFullNames(r[c.key]) }
   : c));
 
 export function ReportTable({ cols: rawCols, rows, empty = 'Không có dữ liệu.', rowStyle, id, links, extra = [], onRowClick, rowTitle, defaultSort, expandKey, renderExpand }) {

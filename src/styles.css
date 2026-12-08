@@ -1251,6 +1251,11 @@ table.out-table select.need, table.out-table .need { border-color: var(--amber);
 }
 /* Nhãn màu pháp nhân (CompanyBadge) */
 .co-badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-weight: 700; font-size: 12px; white-space: nowrap; line-height: 18px; }
+.wh-badges { display: inline-flex; flex-direction: column; gap: 3px; }
+.wh-item { display: inline-flex; align-items: baseline; gap: 6px; }
+.wh-badge { display: inline-block; padding: 1px 7px; border-radius: 4px; border: 1px solid; color: #fff; font-weight: 700; font-size: 12px; white-space: nowrap; line-height: 18px; letter-spacing: .2px; }
+.wh-name { font-size: 12px; color: #455a64; line-height: 16px; }
+@media print { .wh-badge { border: none !important; background: none !important; color: #000 !important; padding: 0; } }
 @media print { .co-badge { border: none !important; background: none !important; color: #000 !important; padding: 0; } }
 
 /* Thủ kho: tab Lấy hàng / Nhập hàng + bảng cửa */

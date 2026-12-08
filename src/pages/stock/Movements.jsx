@@ -1,3 +1,4 @@
+import WhBadge from '../../components/WhBadge';
 import DatePresets, { thisMonth } from '../../components/DatePresets';
 import { vehicleFill } from '../../lib/plates';
 import CompanyBadge from '../../components/CompanyBadge';
@@ -134,7 +135,7 @@ export default function Movements() {
       render: (m) => { const st = stepOf(m); return <span onClick={(e) => e.stopPropagation()}>{m.status === 'pending' ? <Link className={'badge ' + st.tone} to={`/kho/nhan-hang/${m.id}`}>{st.label}</Link>
         : m.status === 'wait_release' ? <Link className={'badge ' + st.tone} to="/kho/giai-chap">{st.label}</Link>
         : <span className={'badge ' + st.tone}>{st.label}</span>}{needsPalletType(m) && <Link className="badge amber" to={`/kho/phieu/${m.id}/in`} target="_blank" title="Hàng Kiện chưa chọn loại pallet (gỗ / nhựa / Kiện) và số pallet: bấm để chọn">⚠ Chọn loại pallet</Link>}</span>; } },
-    { key: 'wh', label: 'Kho', render: (m) => whFullName(m.warehouse), rev: (m) => m.warehouse },
+    { key: 'wh', label: 'Kho', sortVal: (m) => m.warehouse || '', excel: (m) => whFullName(m.warehouse), render: (m) => <WhBadge code={m.warehouse} />, rev: (m) => <WhBadge code={m.warehouse} name={false} /> },
     { key: 'company', label: 'Công ty', sortVal: (m) => coCodes(m).join(', '), render: (m) => <CompanyBadge codes={coCodes(m)} />, rev: (m) => <span className="small">{m.cancelReason}</span> },
     { key: 'plate', label: 'Số xe / chuyến', cls: 'mono', render: (m) => (m.plate ? <span className="plate">{m.plate}</span> : m.tripId) },
     { key: 'contNo', label: 'Số cont', hideDefault: true, cls: 'mono', render: (m) => m.contNo || '' },

@@ -263,6 +263,7 @@ export const CATALOGS = [
     fields: [
       { key: 'code', label: 'Mã kho chung', type: 'text', required: true, help: 'VD: DUCHOA, CANG, MUANOIDIA' },
       { key: 'name', label: 'Tên kho chung', type: 'text', required: true, help: 'VD: Kho Đức Hòa, Kho Cảng, Kho Mua nội địa' },
+      { key: 'color', label: 'Màu nhận diện', type: 'color', help: 'Màu nhãn mã kho trong các danh sách, báo cáo cho mọi kho pháp nhân trong nhóm (kho nào đặt màu riêng thì theo màu riêng). Để trống: tự chọn màu theo mã' },
       { key: 'members', label: 'Gồm các kho (pháp nhân)', type: 'multiref', ref: 'warehouses', required: true,
         help: 'Các kho pháp nhân dùng chung vị trí của kho này. VD Kho Cảng: VAP-Cảng, PLA-Cảng, DAM-Cảng' },
       { key: 'noCapacity', label: 'Không cần sức chứa', type: 'checkbox',
@@ -305,6 +306,7 @@ export const CATALOGS = [
     fields: [
       { key: 'code', label: 'Mã kho', type: 'text', required: true },
       { key: 'name', label: 'Tên kho', type: 'text', required: true },
+      { key: 'color', label: 'Màu nhận diện', type: 'color', help: 'Màu nhãn mã kho trong các danh sách, báo cáo (Phiếu kho, DO, Đơn hàng, Tồn kho…). Để trống: theo màu Kho chung chứa kho này, chưa có thì tự chọn màu theo mã' },
       { key: 'company', label: 'Pháp nhân', type: 'ref', ref: 'companies',
         help: 'Công ty sở hữu hàng trong kho này (VD kho VAP-Cảng → VAP): lập phiếu ở kho này tự điền công ty chủ hàng. Để trống: chọn công ty trên phiếu' },
       { key: 'alsoCompanies', label: 'Pháp nhân khác dùng chung kho', type: 'multiref', ref: 'companies',

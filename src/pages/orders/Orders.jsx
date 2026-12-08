@@ -1,3 +1,4 @@
+import WhBadge from '../../components/WhBadge';
 import { printsLabels, whFullNames } from '../../lib/whGroups';
 import CompanyBadge from '../../components/CompanyBadge';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -289,8 +290,8 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
     { key: 'conts', ...(type === 'PO' ? {} : { extra: true }), label: 'Số cont', cls: 'mono small', sortVal: (o) => orderConts(o).join(', '), render: (o) => orderConts(o).join(', ') },
     ...(sto ? [] : [{ key: 'party', label: meta.partyLabel, cls: 'nowrap', sortVal: (o) => partyText(o), render: (o) => partyText(o) }, { key: 'sales', label: 'Sale phụ trách', cls: 'small', render: (o) => o.sales || '' }]),
     ...customHead.map((f) => ({ key: f.key, label: f.label, num: NUMERIC.includes(f.type), date: f.type === 'date', sortVal: (o) => (f.key === 'orderKind' ? kindOf(o) : o[f.key]), render: (o) => displayValue(f, f.key === 'orderKind' ? kindOf(o) : o[f.key], false, moneyUnit(f, o, fxLists)) })),
-    ...(sto ? [{ key: 'from', label: 'Kho xuất', sortVal: (o) => whFullNames(uniqText(o, lineFrom)), render: (o) => whFullNames(uniqText(o, lineFrom)) }, { key: 'to', label: 'Kho nhập', sortVal: (o) => whFullNames(uniqText(o, lineTo)), render: (o) => whFullNames(uniqText(o, lineTo)) }]
-      : [{ key: 'warehouse', label: so ? 'Kho xuất' : 'Kho nhập', sortVal: (o) => whFullNames(uniqText(o, lineWh)), render: (o) => whFullNames(uniqText(o, lineWh)) }]),
+    ...(sto ? [{ key: 'from', label: 'Kho xuất', sortVal: (o) => whFullNames(uniqText(o, lineFrom)), excel: (o) => whFullNames(uniqText(o, lineFrom)), render: (o) => <WhBadge codes={uniqText(o, lineFrom)} /> }, { key: 'to', label: 'Kho nhập', sortVal: (o) => whFullNames(uniqText(o, lineTo)), excel: (o) => whFullNames(uniqText(o, lineTo)), render: (o) => <WhBadge codes={uniqText(o, lineTo)} /> }]
+      : [{ key: 'warehouse', label: so ? 'Kho xuất' : 'Kho nhập', sortVal: (o) => whFullNames(uniqText(o, lineWh)), excel: (o) => whFullNames(uniqText(o, lineWh)), render: (o) => <WhBadge codes={uniqText(o, lineWh)} /> }]),
     ...(so ? [{ key: 'ship', label: 'Mã giao', sortVal: (o) => uniqText(o, lineShip), render: (o) => uniqText(o, lineShip) }] : []),
     { key: 'items', label: 'Mã hàng', sortVal: (o) => [...new Set(o.lines.map((l) => l.item))], render: (o) => [...new Set(o.lines.map((l) => l.item))].join(', ') },
     { key: 'itemNames', label: 'Tên hàng', sortVal: (o) => [...new Set(o.lines.map((l) => l.itemName).filter(Boolean))].join(', '), render: (o) => [...new Set(o.lines.map((l) => l.itemName).filter(Boolean))].join(', ') },
@@ -565,7 +566,7 @@ function OrderDetail({ o, onClose, onEdit }) {
           <thead><tr><th>#</th><th>{meta.due}</th>{sto ? <><th>Kho xuất</th><th>Kho nhập</th></> : <th>{so ? 'Kho xuất' : 'Kho nhập'}</th>}<th>Mã hàng</th><th>Tên hàng</th>{so && <th>Mã giao</th>}<th>TTHH</th>{lineCustom.map((f) => <th key={f.key}>{f.label}</th>)}<th className="num">Đặt (kg)</th><th className="num">{meta.done}</th>{hasRet && <th className="num">{o.type === 'PO' ? 'Đã trả NCC' : 'Khách trả về'}</th>}
             {sto && <><th className="num">{meta.transit}</th><th className="num">{meta.received}</th></>}<th className="num">{meta.left}</th>{o.type !== 'PO' && <th>Vận tải</th>}<th>Ghi chú</th></tr></thead>
           <tbody>{o.lines.map((l) => (
-            <tr key={l.no}><td>{l.no}</td><td className="nowrap">{fmtDate(lineDue(o, l))}</td>{sto ? <><td>{lineFrom(o, l)}</td><td>{lineTo(o, l)}</td></> : <td>{lineWh(o, l) || 'Kho nào cũng được'}</td>}<td>{l.item}</td><td>{l.itemName}</td>
+            <tr key={l.no}><td>{l.no}</td><td className="nowrap">{fmtDate(lineDue(o, l))}</td>{sto ? <><td><WhBadge code={lineFrom(o, l)} /></td><td><WhBadge code={lineTo(o, l)} /></td></> : <td><WhBadge code={lineWh(o, l)} empty="Kho nào cũng được" /></td>}<td>{l.item}</td><td>{l.itemName}</td>
               {so && <td>{lineShip(o, l)}</td>}<td>{l.goodsStatus || (so ? 'KTC/DGC' : '')}</td>{lineCustom.map((f) => <td key={f.key}>{displayValue(f, l[f.key], false, unitOf(f))}</td>)}<td className="num">{t(l.qtyKg)}</td><td className="num">{t(l.doneKg)}</td>{hasRet && <td className="num">{t(l.returnedKg)}</td>}
               {sto && <><td className="num">{t(transitKg(l))}</td><td className="num">{t(l.receivedKg)}</td></>}
               <td className="num"><b>{isOpen ? t(leftKg(l)) : '–'}</b>{pendIn.get(o.id)?.byLine?.[l.no] ? <div className="small" style={{ color: 'var(--amber)' }}>đã lập phiếu chờ nhận {t(pendIn.get(o.id).byLine[l.no])}</div> : null}
@@ -794,7 +795,7 @@ function AssignCarrier({ o: view, onClose }) {
       <div className="table-wrap"><table>
         <thead><tr><th>#</th><th>Kho xuất</th><th>Mã hàng</th><th>Giao đến</th><th className="num">Còn lại (kg)</th><th>Đơn vị vận tải</th></tr></thead>
         <tbody>{o.lines.map((l) => (
-          <tr key={l.no}><td>{l.no}</td><td>{lineWh(o, l, 'out')}</td><td>{l.item} {l.itemName}</td><td>{o.type === 'STO' ? `Kho ${lineTo(o, l)}` : lineShip(o, l) || o.partyName}</td>
+          <tr key={l.no}><td>{l.no}</td><td><WhBadge code={lineWh(o, l, 'out')} /></td><td>{l.item} {l.itemName}</td><td>{o.type === 'STO' ? `Kho ${lineTo(o, l)}` : lineShip(o, l) || o.partyName}</td>
             <td className="num">{t(leftKg(l))}</td>
             <td><WithAdd cat="carriers" onAdded={(id) => setMap((m) => ({ ...m, [l.no]: id }))}><Select value={map[l.no]} onChange={(e) => setMap((m) => ({ ...m, [l.no]: e.target.value }))}><option value="">-- Chưa giao --</option>{opts}</Select></WithAdd></td></tr>
         ))}</tbody>

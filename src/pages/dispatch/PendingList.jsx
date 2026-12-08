@@ -1,3 +1,4 @@
+import WhBadge from '../../components/WhBadge';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import CompanyBadge from '../../components/CompanyBadge';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -62,7 +63,7 @@ export default function PendingList({ kind }) {
     { key: 'stage', label: 'Tình trạng', cls: 'nowrap', sortVal: (r) => STAGES.findIndex((s) => s.key === r.stage), excel: (r) => stageMeta(kind, r.stage).label, render: (r) => <StageBadge r={r} /> },
     { key: 'due', label: isOut ? 'Ngày giao' : 'Ngày về / ETA', cls: 'nowrap', date: true, sortVal: (r) => r.due, render: (r) => <DueCell r={r} today={today} /> },
     { key: 'party', label: isOut ? 'Khách hàng / tuyến' : 'NCC / khách trả / tuyến', sortVal: (r) => r.party, render: (r) => <span className="dp-ell" title={r.routeCode ? `${r.party} (${r.routeCode})` : r.party}>{r.party}</span> },
-    { key: 'wh', label: isOut ? 'Kho xuất' : 'Kho nhập', cls: 'nowrap', sortVal: (r) => r.wh, render: (r) => whFullName(r.wh) || <span className="small">chưa chọn</span> },
+    { key: 'wh', label: isOut ? 'Kho xuất' : 'Kho nhập', cls: 'nowrap', sortVal: (r) => r.wh, excel: (r) => whFullName(r.wh), render: (r) => <WhBadge code={r.wh} empty={<span className="small">chưa chọn</span>} /> },
     { key: 'plate', label: 'Số xe', cls: 'nowrap', sortVal: (r) => r.plate, excel: (r) => r.plate, render: (r) => (r.plates.length ? <Multi list={r.plates} plate /> : <span className="small">–</span>) },
     { key: 'conts', label: 'Số cont', cls: 'nowrap mono cont-no', sortVal: (r) => r.conts.join(', '), excel: (r) => r.conts.join(', '), render: (r) => <Multi list={r.conts} /> },
     { key: 'company', label: 'Công ty', hideDefault: true, cls: 'nowrap', sortVal: (r) => r.company, render: (r) => <CompanyBadge code={r.company} /> },

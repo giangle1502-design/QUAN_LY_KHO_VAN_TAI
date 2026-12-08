@@ -145,3 +145,22 @@ export const whsForCo = (rows, co, keep) => {
   const k = new Set((Array.isArray(keep) ? keep : [keep]).filter(Boolean));
   return (rows || []).filter((w) => { const c = w.code || w._id; return k.has(c) || whOfCo(c, co); });
 };
+
+// Màu nhận diện kho (LE 08/12/2026): ô "Màu nhận diện" ở Danh sách kho; trống → màu của Kho chung chứa kho
+// (các kho pháp nhân cùng 1 kho vật lý cùng màu, VD VAPD / PLAD ở Đức Hòa); Kho chung chưa đặt → màu tự chọn theo mã.
+// Bảng màu khác màu công ty (VAP xanh dương, PLA xanh lá, DAM cam) để nhãn kho không lẫn với nhãn công ty.
+const WH_PALETTE = ['#6a1b9a', '#00838f', '#ad1457', '#5d4037', '#283593', '#827717', '#c62828', '#00695c', '#4e342e', '#4527a0', '#0277bd', '#9e9d24'];
+const isHex = (c) => /^#[0-9a-f]{6}$/i.test(String(c || ''));
+const hashColor = (code) => {
+  let h = 0;
+  for (const ch of String(code || '').toUpperCase()) h = (h * 31 + ch.charCodeAt(0)) % 9973;
+  return WH_PALETTE[h % WH_PALETTE.length];
+};
+export const whColor = (code) => {
+  if (!code) return '#757575';
+  const w = whRows.get(code);
+  if (isHex(w?.color)) return w.color;
+  const g = groups.get(code) || byWh.get(code);
+  if (g) return isHex(g.color) ? g.color : hashColor(g.code);
+  return hashColor(code);
+};
