@@ -213,7 +213,8 @@ service cloud.firestore {
         && request.resource.data.status in ['arrived', 'waiting_gate']
         && request.resource.data.createdBy == me();
       // Chia xe: chuyến chờ xe đến kho
-      allow create: if (isAdmin() || (hasRole('van_tai') && myCarrier() != '' && request.resource.data.carrier == myCarrier()))
+      // Gửi vận tải (DO / STO chờ vận tải): quản trị, kế toán (09/12/2026), điều phối của đơn vị
+      allow create: if (isAdmin() || hasRole('ke_toan') || (hasRole('van_tai') && myCarrier() != '' && request.resource.data.carrier == myCarrier()))
         && request.resource.data.status == 'planned' && request.resource.data.source == 'plan'
         && request.resource.data.createdBy == me();
       allow update: if isAdmin()
@@ -444,8 +445,8 @@ service cloud.firestore {
         // In phiếu soạn hàng: ghi lại ai in, lúc nào (Ecount sửa phiếu sau khi in soạn → cảnh báo, 09/12/2026)
         || (isStaff() && resource.data.type == 'out' && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['pickPrintedAt', 'pickPrintedBy', 'pickPrintedByName', 'pickPrintCount']))
-        // Thủ kho bổ sung / sửa thông tin vận tải của phiếu xuất sau khi lập
-        || (hasRole('thu_kho') && resource.data.type == 'out' && resource.data.status != 'cancelled' && inMyWarehouse(resource.data.warehouse)
+        // Thủ kho bổ sung / sửa thông tin vận tải của phiếu xuất sau khi lập; kế toán chọn vận tải ở DO / STO chờ vận tải
+        || (((hasRole('thu_kho') && inMyWarehouse(resource.data.warehouse)) || hasRole('ke_toan')) && resource.data.type == 'out' && resource.data.status != 'cancelled'
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['plate', 'carrier', 'carrierName', 'idCard', 'driverName', 'driverPhone', 'palletMode', 'pallets', 'history', 'updatedAt', 'updatedBy']))
         // Phiếu nhập hàng Kiện lưu trước chưa chọn loại pallet: thủ kho chọn loại pallet sau (05/12/2026)

@@ -40,7 +40,9 @@ export default function Hauling() {
   const { role, isAdmin, hasRole, myCarrier, myThreepl, can3PL, isSuper } = useApp();
   const isCarrier = role === 'van_tai';
   const isTpl = role === 'tpl';
-  const tabs = [...(isAdmin ? [['cho-giao', '📦 DO chờ vận tải']] : []), ['chuyen', isTpl ? 'Shipment 3PL của tôi' : '🚛 Shipment (chuyến xe)'], ...(isTpl ? [] : [['chi-phi', 'Chi phí & cước']]),
+  // Giao vận tải (DO / STO chờ vận tải): quản trị và kế toán (LE 09/12/2026)
+  const canDispatch = hasRole('ke_toan');
+  const tabs = [...(canDispatch ? [['cho-giao', '📦 DO / STO chờ vận tải']] : []), ['chuyen', isTpl ? 'Shipment 3PL của tôi' : '🚛 Shipment (chuyến xe)'], ...(isTpl ? [] : [['chi-phi', 'Chi phí & cước']]),
     ['tinh-trang', 'Tình trạng xe'], ['bang-ke', 'Bảng kê'], ...(isAdmin || isCarrier ? [['tai-xe', isAdmin || can3PL ? 'Link tài xế & tài khoản' : 'Link tài xế']] : [])];
   const [sp, setSp] = useSearchParams();
   const tab = tabs.some(([k]) => k === sp.get('tab')) ? sp.get('tab') : tabs[0][0];
@@ -50,8 +52,8 @@ export default function Hauling() {
   const [error, setError] = useState('');
   const [split, setSplit] = useState(null);
   // Đơn đang mở: chỉ quản trị cần (Chờ giao vận tải). Đơn vị vận tải chỉ thấy chuyến đã được giao
-  useEffect(() => (isAdmin ? onSnapshot(query(collection(db, 'orders'), where('status', 'in', OPEN_STATUSES)),
-    (s) => { setOrders(s.docs.map((d) => d.data())); }, (e) => setError(e.message)) : undefined), [isAdmin]);
+  useEffect(() => (canDispatch ? onSnapshot(query(collection(db, 'orders'), where('status', 'in', OPEN_STATUSES)),
+    (s) => { setOrders(s.docs.map((d) => d.data())); }, (e) => setError(e.message)) : undefined), [canDispatch]);
   useEffect(() => onSnapshot(isCarrier || isTpl ? query(collection(db, 'trips'), where('carrier', '==', myCarrier || '-')) : query(collection(db, 'trips'), where('source', '==', 'plan')),
     (s) => { setTrips(s.docs.map((d) => ({ ...d.data(), id: d.id })).filter((x) => x.source === 'plan').sort((a, b) => String(b.plannedDate + b.id).localeCompare(String(a.plannedDate + a.id)))); },
     (e) => setError(e.message)), [isCarrier, isTpl, myCarrier]);
