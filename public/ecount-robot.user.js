@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Robot kho: đơn bán Ecount → SO (kho Đức Hòa)
 // @namespace    quan-ly-kho-van-tai
-// @version      1.2
+// @version      1.3
 // @description  Đọc Danh sách bán hàng Ecount mỗi vài phút, gửi phiếu Kho xuất PLA / VAP - KHO ĐỨC HÒA 1 về hệ thống kho để tự tạo SO
 // @match        https://*.ecount.com/ec5*/view/erp*
 // @noframes
@@ -111,7 +111,9 @@
   }
 
   // ---------- Đọc lưới Danh sách bán hàng ----------
-  const onList = () => location.hash.includes(`prgId=${LIST_PRG}`);
+  // Mở từ menu Kiểm kê I thì prgId=E040206; mở từ lối tắt / menu khác Ecount có thể ghi prgId khác (vd. C000030) → nhận theo tiêu đề trang
+  const onList = () => location.hash.includes(`prgId=${LIST_PRG}`)
+    || [...document.querySelectorAll('.wrapper-title')].some((e) => e.offsetParent !== null && /^Danh s[aá]ch b[aá]n h[aà]ng$/i.test(clean(e.innerText)));
   function readGrid() {
     const table = [...document.querySelectorAll('table.table-list')].find((t) => t.querySelector('tbody tr') && t.offsetParent !== null);
     if (!table) return null;
