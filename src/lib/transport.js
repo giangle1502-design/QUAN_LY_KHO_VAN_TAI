@@ -7,6 +7,7 @@ import { calcFreight, matchRate } from './freight';
 import { fmtNum } from './utils';
 import { savePlateHistory } from './plates';
 import { shareVehicle } from './jobs';
+import { gateSync } from './gate';
 
 // ============================================================================
 // Vận tải theo chuyến: admin giao đơn vị vận tải trên đơn → điều phối chia xe thành chuyến (status 'planned')
@@ -110,6 +111,8 @@ export async function doStep(t, step, user, data = {}, database = db) {
   // Lịch sử số xe → tài xế: lần sau gõ số xe là tự hiện tài xế, CCCD
   // Job: xe / tài xế nhập 1 lần dùng cho mọi Shipment của Job
   if (step === 'reg' && t.jobTrips?.length > 1) await shareVehicle(t, { ...upd, by: shown.email }, database);
+  // Danh bạ số xe cho QR chung ở cổng: có số xe thì tài xế mới lấy được mã QR; xong / hủy thì xóa
+  await gateSync({ ...t, ...upd }, t.plate, database);
   if (step === 'reg') await savePlateHistory({ carrier: t.carrier, plate: upd.plate, vehicleType: upd.vehicleType, driverName: upd.driverName, idCard: upd.idCard, driverPhone: upd.driverPhone }, database);
 }
 
@@ -176,6 +179,7 @@ export async function createPlannedTrips({ wh, carrier, trips }, user, action = 
       history: [{ at, by: user.email, byName: user.name || user.email, action: `${action}: ${fmtT(t.lines.reduce((s, l) => s + l.kg, 0))} tấn`, status: ST.PLANNED }],
     };
     await setDoc(doc(db, 'trips', id), trip);
+    if (trip.plate) await gateSync({ ...trip, id });
     if (trip.plate) await savePlateHistory({ carrier: carrier.code, plate: trip.plate, vehicleType: trip.vehicleType, payload: t.cap || '', driverName: trip.driverName, idCard: trip.idCard, driverPhone: trip.driverPhone });
     // 3PL chỉ GHA thấy: lưu riêng
     if (t.threepl) await setDoc(doc(db, 'tripPrivate', id), { tripId: id, carrier: carrier.code, threepl: t.threepl, threeplName: t.threeplName || '', by: user.email, at });

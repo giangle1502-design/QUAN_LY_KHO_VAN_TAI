@@ -14,6 +14,7 @@ import { Empty, ErrorBox } from '../../components/ui';
 import Select from '../../components/Select';
 import { QuickAdd, WithAdd } from '../../components/FormTools';
 import { locWh } from '../../lib/whGroups';
+import { gateBackfill, gateSync } from '../../lib/gate';
 
 // Cập nhật chuyến xe + ghi lịch sử thao tác
 export function useTripAction() {
@@ -28,6 +29,7 @@ export function useTripAction() {
         updatedAt: at, updatedBy: email,
         history: arrayUnion({ at, by: email, byName: name, action, status: patch.status || trip.status }),
       });
+      if (patch.status || patch.plate) await gateSync({ ...trip, ...patch }, trip.plate);
     } catch (e) {
       setErr(e.code === 'permission-denied' ? 'Bạn không có quyền thực hiện bước này.' : e.message);
     }
@@ -247,6 +249,7 @@ export function Guard() {
   const [act, err] = useTripAction();
   // Chỉ chuyến chưa hoàn thành cần bảo vệ kho này: xe đến lấy hàng, xe giao hàng vào kho; chuyến kế hoạch phải có số xe
   const all = rows.filter(inYard);
+  useEffect(() => { gateBackfill(rows); }, [rows]);
   const k = plateKey(q);
   const hit = (t) => !q || (k && plateKey(t.plate).includes(k)) || matchesTrip(t, q);
   const toIn = groupByPlate(all.filter((t) => waitingIn(t) && (picked ? picked.includes(t.id) : hit(t))))

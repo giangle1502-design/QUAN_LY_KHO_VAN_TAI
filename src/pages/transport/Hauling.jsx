@@ -14,6 +14,7 @@ import Statements from './Statements';
 import TripReport from './Report';
 import { STATUS_META, destPhase, fmtTime, inYard, nowISO, waitingIn, yardWh } from '../../lib/trips';
 import { guardArrive, guardExit, useTripAction } from './Ops';
+import { gateBackfill, gateSync } from '../../lib/gate';
 import { STEPS, costTotal, createPlannedTrips, nextStep, plateKey, splitLoads, stepBlocked, suggestFreight, tripKg } from '../../lib/transport';
 import { exportSheets } from '../../lib/excel';
 import { fmtDate, fmtNum, today } from '../../lib/utils';
@@ -64,6 +65,11 @@ export default function Hauling() {
     return onSnapshot(q, (s) => setPriv(Object.fromEntries(s.docs.map((d) => [d.id, d.data()]))), () => setPriv({}));
   }, [can3PL, isTpl, isSuper, myCarrier, myThreepl]);
   const trips = isTpl ? allTrips.filter((t) => priv[t.id]?.threepl === myThreepl) : allTrips;
+  // Danh bạ số xe cho QR chung ở cổng: chuyến đang chạy có số xe + xóa chuyến vừa xong / hủy (2 ngày gần đây)
+  useEffect(() => {
+    const since = new Date(Date.now() - 2 * 864e5).toISOString();
+    gateBackfill(allTrips.filter((t) => !['completed', 'cancelled'].includes(t.status) || String(t.updatedAt || '') >= since));
+  }, [allTrips]);
 
   return (
     <div>
@@ -238,7 +244,7 @@ function TripList({ trips, priv }) {
   const cancel = async (t) => {
     const reason = window.prompt(`Hủy chuyến ${t.id}? Lý do:`, ''); if (!reason) return;
     try { await updateDoc(doc(db, 'trips', t.id), { status: 'cancelled', cancelReason: reason, cancelTime: nowISO(), updatedAt: nowISO(), updatedBy: email,
-      history: [...(t.history || []), { at: nowISO(), by: email, byName: name, action: `Hủy chuyến: ${reason}`, status: 'cancelled' }] }); } catch (e) { setErr(e.message); }
+      history: [...(t.history || []), { at: nowISO(), by: email, byName: name, action: `Hủy chuyến: ${reason}`, status: 'cancelled' }] }); await gateSync({ ...t, status: 'cancelled' }); } catch (e) { setErr(e.message); }
   };
 
   const statusText = (t) => (t.selfPickup && t.status === 'completed' ? 'Khách đã lấy xong' : STATUS_META[t.status]?.label);

@@ -1,6 +1,7 @@
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { savePlateHistory } from './plates';
+import { gateSync } from './gate';
 import { calcFreight, matchRate } from './freight';
 import { fmtNum } from './utils';
 
@@ -66,6 +67,7 @@ export async function createJob({ trips, carrier, vehicle = {}, cap = '', note =
   for (const [i, t] of trips.entries()) {
     await updateDoc(doc(db, 'trips', t.id), { jobId: id, jobSeq: i + 1, jobTrips: ids, ...(v.plate ? v : {}), updatedAt: at, updatedBy: user.email,
       history: [...(t.history || []), { at, by: user.email, byName: user.name || user.email, action: `Ghép Job ${id} (điểm ${i + 1}/${ids.length})` }] });
+    if (v.plate) await gateSync({ ...t, ...v }, t.plate);
   }
   if (v.plate) await savePlateHistory({ carrier: carrier.code, plate: v.plate, vehicleType: v.vehicleType, payload: cap, driverName: v.driverName, idCard: v.idCard, driverPhone: v.driverPhone });
   return id;
@@ -89,6 +91,7 @@ export async function shareVehicle(t, v, database = db) {
       if (!s.exists() || s.data().plate) continue;
       await updateDoc(doc(database, 'trips', id), { plate: v.plate, vehicleType: v.vehicleType || '', idCard: v.idCard || '', driverName: v.driverName || '', driverPhone: v.driverPhone || '',
         driverRegAt: nowISO(), updatedAt: nowISO(), updatedBy: v.by || '' });
+      await gateSync({ ...s.data(), id, plate: v.plate }, '', database);
     } catch { /* Shipment khác của Job: điều phối nhập lại */ }
   }
 }

@@ -26,6 +26,7 @@ import { dragHeadProps, orderCols } from '../lib/colOrder';
 import { RenameUserButton } from './admin/RenameUser';
 import { RenameCodeButton } from './admin/RenameCode';
 import { mergeIntoGroup } from '../lib/mergeGroup';
+import { applyGuardToTrips } from '../lib/gate';
 import { downloadDriverListTemplate, exportDriverList, importDriverList } from '../lib/driverList';
 import { AddRoleButton, PartnerFixedFilters, PartnerForm, PartnerNotices, usePartnerRows } from './Partners';
 
@@ -405,6 +406,14 @@ export function EditForm({ cat, fields, row, existing = [], onClose, onSaved }) 
           const r = await mergeIntoGroup({ ...final, code: id }, { email, canDelete: isSuper });
           if (r.locs || r.docks) extra = ` Đã gộp ${r.locs} vị trí${r.docks ? ` và ${r.docks} cửa xuất/nhập` : ''} của ${(final.members || []).join(', ')} vào ${id}: các kho thành viên dùng chung.`;
         } catch (e3) { extra = ` Chưa gộp được vị trí (${e3.code || e3.message}): vào Tồn kho & vận hành → Kho chung & vị trí dùng chung → Gộp.`; }
+        // Bảo vệ / thủ kho: áp cho cả chuyến đang chạy chưa tới bước đó (không chỉ chuyến tạo sau)
+        // (bấm Lưu lại Kho chung là áp lại cho chuyến đang chạy)
+        if (final.hasGuard || row?.hasGuard) {
+          try {
+            const k = await applyGuardToTrips({ ...final, code: id }, { email, name });
+            if (k) extra += ` Đã áp cài đặt bảo vệ cho ${k} chuyến đang chạy.`;
+          } catch (e4) { extra += ` Chưa áp được cài đặt bảo vệ cho chuyến đang chạy (${e4.code || e4.message}).`; }
+        }
       }
       onSaved((isNew ? 'Đã thêm.' : 'Đã lưu.') + extra, id, final);
     } catch (e2) {
