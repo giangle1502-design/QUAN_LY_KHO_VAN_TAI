@@ -198,7 +198,8 @@ export async function findManualDuplicate(rec, data) {
   const soNo = norm(rec.soNo);
   if (soNo) {
     const byRef = await getDocs(query(collection(db, 'orders'), where('refNo', '==', soNo), limit(5)));
-    const hit = byRef.docs.find((d) => liveSO(d.data()));
+    // Bỏ qua SO do robot tạo: 1 SO Ecount có thể tách nhiều phiếu giao (VAP + PLA) — mỗi phiếu 1 SO, đã chống trùng theo Ngày-Số
+    const hit = byRef.docs.find((d) => liveSO(d.data()) && !d.data().ecount?.robot);
     if (hit) return { id: hit.id, msg: `Số SO Ecount ${soNo} đã có ${hit.id} (lập tay) — không tạo thêm` };
   }
   const same = await getDocs(query(collection(db, 'orders'), where('partyCode', '==', data.partyCode), where('date', '==', data.date), limit(50)));
