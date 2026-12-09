@@ -117,11 +117,14 @@ export const EVENTS = [
   { key: 'legal_transfer', label: 'Báo chuyển pháp nhân', icon: '🏛️', text: '🏛️ Chuyển pháp nhân: phiếu {so} ({don}) xuất cho {cty} lấy tồn {tu} · {hang}. Kế toán vui lòng chuyển trên phần mềm kế toán.' },
   { key: 'customer_new', label: 'Tạo mã khách hàng mới (từ khách đang tiếp cận)', icon: '🏷', text: '🏷 {nguoi} tạo mã khách hàng {so} · {khach}' },
   { key: 'release_new', label: 'Lập đề nghị giải chấp', icon: '🔓', text: '🔓 {nguoi} lập đề nghị giải chấp {so} · {cty} · ngân hàng {nganhang} · {hang}' },
+  { key: 'ecount_changed', label: 'Ecount sửa phiếu bán đã có phiếu xuất / đã in phiếu soạn', icon: '⚠️', text: '⚠️ Ecount sửa phiếu {so} của đơn {don} · khách {khach} · kho {kho}' },
 ];
+// Chưa cấu hình riêng: cảnh báo Ecount sửa phiếu luôn gửi quản trị + thủ kho của kho (không tắt mặc định)
+const EVENT_DEFAULTS = { ecount_changed: { on: true, roles: ['admin'], keepers: true } };
 // Mặc định (chưa cấu hình): chỉ báo chuyển pháp nhân cho kế toán
 export const DEFAULT_RULES = { legal_transfer: { on: true, roles: ['ke_toan'] } };
 export const ruleOf = (rules, key) => ({ on: false, all: false, roles: [], users: [], groups: [], sales: false, keepers: false, text: '',
-  ...(rules?.[key] || (rules ? {} : DEFAULT_RULES[key]) || {}) });
+  ...(rules?.[key] || (rules ? EVENT_DEFAULTS[key] : DEFAULT_RULES[key] || EVENT_DEFAULTS[key]) || {}) });
 
 export function useChatRules() {
   const st = useShared('doc|settings/chatRules', () => doc(db, 'settings', 'chatRules'));
@@ -217,6 +220,23 @@ export async function sysNotify(event, d, user, { rules: given, test } = {}) {
   } catch (e) {
     console.warn('Không gửi được tin nhắn hệ thống', event, e);
     if (test) throw e;
+    return 0;
+  }
+}
+
+// Ecount sửa phiếu sau khi kho đã lập phiếu xuất / in phiếu soạn: chuông + tin nhắn hệ thống (cả người đang mở máy quản trị)
+// d: { id (Ngày-Số Ecount), orderId, partyName, warehouse, detail (nội dung thay đổi + tình trạng in soạn), link }
+export async function notifyEcountChange(d, user) {
+  try {
+    const rules = await onceShared('doc|settings/chatRules', () => doc(db, 'settings', 'chatRules')).then((x) => (x.exists() ? x.data().events || {} : null));
+    const rule = ruleOf(rules, 'ecount_changed');
+    if (!rule.on) return 0;
+    const ev = EVENTS.find((e) => e.key === 'ecount_changed');
+    const text = `${fillText(rule.text || ev.text, { ...d, by: user.name || user.email })}: ${d.detail}`;
+    const targets = await resolveTargets(rule, d, '');
+    return await postSystem(targets, text, { event: 'ecount_changed', ref: d.orderId || d.id || '', link: d.link || '' }, user);
+  } catch (e) {
+    console.warn('Không gửi được cảnh báo Ecount sửa phiếu', e);
     return 0;
   }
 }
