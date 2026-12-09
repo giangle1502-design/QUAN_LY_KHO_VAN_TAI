@@ -99,7 +99,7 @@ export default function Dispatch({ orders, trips, onSplit }) {
     for (const r0 of list) {
       const r = await asDO(r0);
       const wh = warehouses.find((w) => w.code === r.warehouse) || { code: r.warehouse };
-      await createPlannedTrips({ wh, carrier: car(r.carrier), trips: [{ date: r.date && r.date > today() ? r.date : today(), company: r.company, lines: r.items,
+      await createPlannedTrips({ wh, carrier: car(r.carrier), trips: [{ date: r.date && r.date > today() ? r.date : today(), company: r.company, lines: r.items, ...(r.vehicle || {}),
         extra: { doIds: r.src === 'plan' ? [r.srcId] : [] } }] }, user, 'Gửi vận tải');
       done += 1;
     }
@@ -220,7 +220,8 @@ function ShipmentModal({ rows, carrier, warehouses, points, shipto, asDO, onClos
   const first = rows[0];
   const [date, setDate] = useState(() => { const d = rows.map((r) => r.date).filter(Boolean).sort()[0]; return d && d > today() ? d : today(); });
   const [pickup, setPickup] = useState('');
-  const [v, setV] = useState({ plate: '', vehicleType: '', payload: '', driverName: '', idCard: '', driverPhone: '' });
+  // Xe đã ghi trên form đơn (ô 🚚 Vận tải) thì điền sẵn, đổi được
+  const [v, setV] = useState(() => ({ plate: '', vehicleType: '', payload: '', driverName: '', idCard: '', driverPhone: '', ...(rows.find((r) => r.vehicle)?.vehicle || {}) }));
   const [cap, setCap] = useState('');
   const [note, setNote] = useState('');
   const [over, setOver] = useState(false);

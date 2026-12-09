@@ -182,7 +182,15 @@ export function pendingDispatch({ orders, plans, allocs, moves, trips, shipto = 
     }
     rows.push(...og.values());
   }
-  return rows.map((r) => ({ ...r, kg: r.items.reduce((s, i) => s + i.kg, 0) }))
+  // Xe / tài xế đã ghi ở ô "🚚 Vận tải" trên form đơn (cùng đơn vị vận tải): chép sẵn vào Shipment khi gửi,
+  // để bảo vệ / QR cổng tìm được xe theo đúng số xe đã đăng ký trên đơn
+  const vehicleOf = (r) => {
+    const tr = oMap.get(r.orderId)?.transport;
+    const plate = String(tr?.plate || '').trim();
+    if (!plate || (tr.carrier && r.carrier && tr.carrier !== r.carrier)) return null;
+    return { plate, vehicleType: tr.vehicleType || '', driverName: tr.driverName || '', idCard: tr.idCard || '', driverPhone: tr.driverPhone || '' };
+  };
+  return rows.map((r) => ({ ...r, kg: r.items.reduce((s, i) => s + i.kg, 0), vehicle: vehicleOf(r) }))
     .sort((a, b) => String(a.date || '9999').localeCompare(String(b.date || '9999')) || a.key.localeCompare(b.key));
 }
 export const SRC_LABEL = { plan: '📦 DO', alloc: '📋 Kế hoạch phân bổ', px: '📤 Phiếu xuất', order: '🧾 SO / STO chưa có DO' };

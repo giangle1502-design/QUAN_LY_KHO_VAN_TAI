@@ -111,7 +111,8 @@ export function usePendingData() {
     for (const p of plans) if (OPEN_PLAN.includes(p.status) && p.orderId) plansOf.set(p.orderId, [...(plansOf.get(p.orderId) || []), p]);
 
     const base = (o, kind, lines, extra) => {
-      const ts = (tripsOf.get(o.id) || []).filter((t) => (kind === 'out' ? t.purpose !== 'import' : t.purpose === 'import'));
+      // STO: chuyến chở hàng là chuyến xuất ở kho đi, nên Đơn chờ nhập của STO cũng lấy xe của chuyến đó
+      const ts = (tripsOf.get(o.id) || []).filter((t) => (kind === 'out' ? t.purpose !== 'import' : t.purpose === 'import' || o.type === 'STO'));
       const trip = ts.find((t) => t.status !== ST.PLANNED) || ts[0] || null;
       const due = minDate(lines.map((l) => l.due)) || o.dueDate || '';
       const whs = uniq(lines.map((l) => l.wh));
