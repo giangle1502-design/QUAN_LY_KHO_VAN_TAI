@@ -12,7 +12,7 @@ import { carrierCodeOf } from '../../lib/carrierCode';
 // ============================================================================
 // Kế hoạch phân bổ → "Giao đơn vị vận tải" (sheet Cost cont: mỗi cont 1 xe)
 // Dòng kế hoạch đã tạo đơn (SO / STO) và đã chọn nhà vận chuyển: bấm Giao đơn vị vận tải để lập Shipment (chuyến)
-// cho đơn vị đó ngay trên trang này, không phải sang Vận chuyển → DO chờ vận tải. Các mã hàng cùng số cont,
+// cho đơn vị đó ngay trên trang này, không phải sang Vận chuyển → DO / STO chờ vận tải. Các mã hàng cùng số cont,
 // cùng nhà vận chuyển, cùng nơi lấy và điểm giao đi chung 1 Shipment (1 cont = 1 xe).
 // Đơn vị vận tải thấy Shipment ở trang Vận chuyển / link tài xế như mọi chuyến khác.
 // ============================================================================

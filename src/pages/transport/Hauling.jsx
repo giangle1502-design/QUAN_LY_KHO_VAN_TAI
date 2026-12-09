@@ -40,7 +40,7 @@ export default function Hauling() {
   const { role, isAdmin, hasRole, myCarrier, myThreepl, can3PL, isSuper } = useApp();
   const isCarrier = role === 'van_tai';
   const isTpl = role === 'tpl';
-  const tabs = [...(isAdmin ? [['cho-giao', '📦 DO chờ vận tải']] : []), ['chuyen', isTpl ? 'Shipment 3PL của tôi' : '🚛 Shipment (chuyến xe)'], ...(isTpl ? [] : [['chi-phi', 'Chi phí & cước']]),
+  const tabs = [...(isAdmin ? [['cho-giao', '📦 DO / STO chờ vận tải']] : []), ['chuyen', isTpl ? 'Shipment 3PL của tôi' : '🚛 Shipment (chuyến xe)'], ...(isTpl ? [] : [['chi-phi', 'Chi phí & cước']]),
     ['tinh-trang', 'Tình trạng xe'], ['bang-ke', 'Bảng kê'], ...(isAdmin || isCarrier ? [['tai-xe', isAdmin || can3PL ? 'Link tài xế & tài khoản' : 'Link tài xế']] : [])];
   const [sp, setSp] = useSearchParams();
   const tab = tabs.some(([k]) => k === sp.get('tab')) ? sp.get('tab') : tabs[0][0];

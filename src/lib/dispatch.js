@@ -110,7 +110,7 @@ export function pendingDispatch({ orders, plans, allocs, moves, trips, shipto = 
     for (const l of p.lines || []) {
       const ol = o.lines.find((x) => x.no === l.orderLine);
       // Chưa có đơn vị vận tải vẫn hiện (danh sách DO chờ chỉ định vận tải)
-      const carrier = p.carrier || ol?.carrier || '';
+      const carrier = p.carrier || ol?.carrier || o.transport?.carrier || '';
       const kg = Math.max(0, n(l.qtyKg) - n(cov.byPlan.get(`${p.id}#${l.orderLine}#${l.shipCode || ''}`)));
       if (kg <= 0.5) continue;
       take(`${o.id}#${l.orderLine}`, kg);
@@ -171,9 +171,11 @@ export function pendingDispatch({ orders, plans, allocs, moves, trips, shipto = 
       const ship = sto ? '' : lineShip(o, l);
       const party = sto ? { partyCode: lineTo(o, l), partyName: `Kho ${lineTo(o, l)}` } : { partyCode: o.partyCode || '', partyName: o.partyName || '' };
       const wh = lineWh(o, l, 'out');
-      const gk = `${ship}|${party.partyCode}|${wh}|${l.carrier || ''}`;
+      // Đơn vị vận tải: admin giao theo dòng, chưa có thì lấy ô "🚚 Vận tải" trên form đơn (STO tự lập từ file MUA cũng ghi ở đây)
+      const car = l.carrier || o.transport?.carrier || '';
+      const gk = `${ship}|${party.partyCode}|${wh}|${car}`;
       const g = og.get(gk) || { key: `order:${o.id}:${gk}`, src: 'order', srcId: o.id, srcLabel: `${sto ? '🔁 STO' : '🧾 SO'} ${o.id}${sto ? '' : ' · chưa có DO'}`, orderId: o.id, orderType: o.type, company: o.company || '',
-        date: lineDue(o, l) || '', warehouse: wh, ...party, shipCode: ship, address: addr(ship), carrier: l.carrier || '', sales: o.sales || '', salesName: o.salesName || '', orderRef: o.refNo || '', items: [] };
+        date: lineDue(o, l) || '', warehouse: wh, ...party, shipCode: ship, address: addr(ship), carrier: car, sales: o.sales || '', salesName: o.salesName || '', orderRef: o.refNo || '', items: [] };
       if (lineDue(o, l) && (!g.date || lineDue(o, l) < g.date)) g.date = lineDue(o, l);
       g.items.push({ orderId: o.id, no: l.no, item: l.item, itemName: l.itemName || '', kg: rest, shipCode: ship, address: addr(ship), packing: l.packing || '', ...party });
       og.set(gk, g);

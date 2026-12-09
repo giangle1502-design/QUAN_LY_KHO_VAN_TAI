@@ -196,7 +196,7 @@ export default function LinkDriver() {
         <span className="small" style={{ width: '100%' }}>Xe của nhóm (bấm để chọn):</span>
         {vehicles.map((v) => <button key={v.plate} type="button" className="btn" style={{ fontSize: 18, padding: '8px 12px' }} onClick={() => { setPlate(v.plate); setOpen(null); keep({ plate: v.plate }); }}>{v.plate}</button>)}</div>}
       {!trips.some((t) => !['completed', 'cancelled'].includes(t.status)) && <p className="small" style={{ background: '#fff7e6', padding: 8, borderRadius: 6 }}>
-        Hiện chưa có chuyến nào được giao cho <b>{carrierName}</b>. Hàng chỉ định cho đơn vị vận tải chỉ hiện ở đây sau khi quản trị bấm <b>Gửi vận tải</b> (Vận chuyển → DO chờ vận tải).</p>}
+        Hiện chưa có chuyến nào được giao cho <b>{carrierName}</b>. Hàng chỉ định cho đơn vị vận tải chỉ hiện ở đây sau khi quản trị bấm <b>Gửi vận tải</b> (Vận chuyển → DO / STO chờ vận tải).</p>}
       {!pk ? <p>Nhập số xe để thấy chuyến của xe bạn.</p> : <>
         <p className="small">Bấm nút xanh theo thứ tự: Đến điểm nhận hàng → Lấy hàng xong → Đến điểm giao hàng → Hoàn thành (chụp phiếu giao).</p>
         {mine.length ? mine.map((t) => card(t)) : <p>Xe <b>{plate}</b> chưa có chuyến đang chạy.</p>}

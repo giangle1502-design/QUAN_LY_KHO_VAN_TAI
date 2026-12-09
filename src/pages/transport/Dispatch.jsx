@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { collection, doc, onSnapshot, query, runTransaction, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useApp } from '../../context/AppContext';
@@ -44,7 +45,9 @@ export default function Dispatch({ orders, trips, onSplit }) {
   // Vận tải "Admin tự hoàn thành" (Grab, Lalamove…): admin tự lo, không chuyển qua vận tải (không DO chờ vận tải, không tạo Shipment; LE 07/12/2026)
   const all = useMemo(() => pendingDispatch({ orders, plans, allocs, moves, trips, shipto })
     .filter((r) => !isAdminDone(carriers.find((c) => c.code === r.carrier))), [orders, plans, allocs, moves, trips, shipto, carriers]);
-  const [f, setF] = useState({ q: '', src: '', carrier: '', st: 'need' });
+  const [sp] = useSearchParams();
+  // Mở từ nút "Giao đơn vị vận tải" của SO / STO: ?q=<số đơn> lọc sẵn đơn đó, xem cả dòng đã có vận tải
+  const [f, setF] = useState(() => ({ q: sp.get('q') || '', src: '', type: '', carrier: '', st: sp.get('q') ? 'all' : 'need' }));
   const [sel, setSel] = useState({});
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
@@ -57,7 +60,7 @@ export default function Dispatch({ orders, trips, onSplit }) {
   const soNoDO = (r) => r.src === 'order' && r.orderType === 'SO';
   const need = all.filter((r) => !r.carrier).length;
   const ready = all.length - need;
-  const rows = all.filter((r) => (f.st === 'all' || (f.st === 'need' ? !r.carrier : !!r.carrier)) && (!f.src || r.src === f.src) && (!f.carrier || r.carrier === f.carrier)
+  const rows = all.filter((r) => (f.st === 'all' || (f.st === 'need' ? !r.carrier : !!r.carrier)) && (!f.src || r.src === f.src) && (!f.type || r.orderType === f.type) && (!f.carrier || r.carrier === f.carrier)
     && (!f.q || norm([r.srcLabel, r.orderId, r.partyCode, r.partyName, r.shipCode, r.warehouse, r.carrier, ...r.items.map((i) => `${i.item} ${i.itemName}`)].join(' ')).includes(norm(f.q))));
   const chosen = rows.filter((r) => sel[r.key]);
   const run = async (fn, ok) => {
@@ -136,6 +139,7 @@ export default function Dispatch({ orders, trips, onSplit }) {
       <div className="filters">
         <input type="search" placeholder="Tìm DO, SO, khách, mã giao, mã hàng, kho…" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} style={{ flex: 1, minWidth: 200 }} />
         <Select value={f.src} onChange={(e) => setF({ ...f, src: e.target.value })}><option value="">Mọi nguồn</option>{Object.entries(SRC_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
+        <Select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}><option value="">SO và STO</option><option value="SO">🧾 Chỉ SO</option><option value="STO">🔁 Chỉ STO (chuyển kho)</option></Select>
         <Select value={f.carrier} onChange={(e) => setF({ ...f, carrier: e.target.value })}><option value="">Mọi đơn vị vận tải</option>{carOpts(f.carrier)}</Select>
       </div>
       <div className="filters">

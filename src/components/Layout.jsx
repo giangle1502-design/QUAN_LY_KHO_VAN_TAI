@@ -192,7 +192,7 @@ export default function Layout() {
       { to: '/xe/qr-cong', ico: '🔳', label: 'In QR dán cổng', show: hasRole('bao_ve') },
       { to: '/xe/thu-kho', ico: '📦', label: 'Thủ kho điều phối', show: hasRole('thu_kho') },
       { to: '/xe/tong-quan', ico: '📊', label: 'Tổng quan chuyến xe' },
-      { to: '/van-tai?tab=cho-giao', ico: '📦', label: 'DO chờ vận tải', show: isAdmin },
+      { to: '/van-tai?tab=cho-giao', ico: '📦', label: 'DO / STO chờ vận tải', show: isAdmin },
       { to: '/van-tai?tab=chuyen', ico: '🚛', label: can3PL ? 'Shipment / chuyến xe (xe, 3PL, cước)' : 'Shipment / chuyến xe (xe, cước)' },
       { to: '/van-tai?tab=tinh-trang', ico: '🚦', label: 'Báo cáo tình trạng xe' },
       { to: '/van-tai?tab=bang-ke', ico: '🧾', label: 'Bảng kê cước' },

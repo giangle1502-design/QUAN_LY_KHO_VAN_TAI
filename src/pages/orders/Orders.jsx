@@ -772,11 +772,13 @@ function AssignCarrier({ o: view, onClose }) {
   const o = view._raw || view;
   const { email, name } = useApp();
   const carriers = useCollection('carriers').rows.filter((c) => c.active !== false);
-  const [map, setMap] = useState(() => Object.fromEntries(o.lines.map((l) => [l.no, l.carrier || ''])));
+  const navigate = useNavigate();
+  // Chưa giao theo dòng thì gợi ý đơn vị vận tải đã điền ở ô "🚚 Vận tải" của form đơn
+  const [map, setMap] = useState(() => Object.fromEntries(o.lines.map((l) => [l.no, l.carrier || o.transport?.carrier || ''])));
   const [all, setAll] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const save = async () => {
+  const save = async (go) => {
     setBusy(true); setErr('');
     const lines = o.lines.map((l) => ({ ...l, carrier: map[l.no] || '' }));
     const at = new Date().toISOString();
@@ -785,13 +787,14 @@ function AssignCarrier({ o: view, onClose }) {
       await updateDoc(doc(db, 'orders', o.id), { lines, carriers: [...new Set(lines.map((l) => l.carrier).filter(Boolean))], updatedAt: at, updatedBy: email,
         history: [...(o.history || []), { at, by: email, byName: name, action: `Giao vận tải: ${changed.join(', ') || 'không đổi'}` }] });
       onClose();
+      if (go) navigate(`/van-tai?tab=cho-giao&q=${encodeURIComponent(o.id)}`);
     } catch (e) { setErr(e.message); }
     setBusy(false);
   };
   const opts = <>{carriers.map((c) => <option key={c.code} value={c.code}>{c.code} – {c.name}{c.kind === 'Nội bộ' ? ' (nội bộ)' : ''}</option>)}</>;
   return (
     <Modal title={`Giao đơn vị vận tải · ${o.id}`} onClose={onClose} wide>
-      <p className="hint">Chỉ định xong, các dòng này vào <b>Vận chuyển → DO chờ vận tải</b>. Admin tách DO nếu cần rồi bấm Gửi vận tải thì đơn vị vận tải mới thấy Shipment.</p>
+      <p className="hint">Chỉ định xong, các dòng này vào <b>Vận chuyển → DO / STO chờ vận tải</b>. Tại đó tick dòng rồi bấm <b>🚚 Gửi vận tải</b> (hoặc chia nhiều xe) thì đơn vị vận tải mới thấy Shipment.</p>
       <div className="filters">Áp cho tất cả dòng:
         <WithAdd cat="carriers" onAdded={(id) => { setAll(id); setMap(Object.fromEntries(o.lines.map((l) => [l.no, id]))); }}><Select value={all} onChange={(e) => { setAll(e.target.value); setMap(Object.fromEntries(o.lines.map((l) => [l.no, e.target.value]))); }}><option value="">-- Chọn --</option>{opts}</Select></WithAdd></div>
       <div className="table-wrap"><table>
@@ -803,7 +806,8 @@ function AssignCarrier({ o: view, onClose }) {
         ))}</tbody>
       </table></div>
       <ErrorBox error={err} />
-      <div className="form-actions"><button className="btn" onClick={onClose}>Thôi</button><button className="btn primary" disabled={busy} onClick={save}>{busy ? 'Đang lưu…' : 'Lưu'}</button></div>
+      <div className="form-actions"><button className="btn" onClick={onClose}>Thôi</button><button className="btn" disabled={busy} onClick={() => save(false)}>{busy ? 'Đang lưu…' : 'Lưu'}</button>
+        <button className="btn primary" disabled={busy} onClick={() => save(true)} title="Lưu rồi mở Vận chuyển → DO / STO chờ vận tải, lọc sẵn đơn này để Gửi vận tải">🚚 Lưu và gửi vận tải</button></div>
     </Modal>
   );
 }
