@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Robot kho: đơn bán Ecount → SO (kho Đức Hòa)
 // @namespace    quan-ly-kho-van-tai
-// @version      1.3
+// @version      1.4
 // @description  Đọc Danh sách bán hàng Ecount mỗi vài phút, gửi phiếu Kho xuất PLA / VAP - KHO ĐỨC HÒA 1 về hệ thống kho để tự tạo SO
 // @match        https://*.ecount.com/ec5*/view/erp*
 // @noframes
@@ -98,8 +98,9 @@
     throw new Error(`Gửi ${rec.id} lỗi ${r.status}: ${r.json?.error?.message || ''}`);
   }
 
-  // Phiếu đã gửi bị sửa trên Ecount (mã hàng, số lượng, lot, kho…): gửi bản mới vào 'pending', máy quản trị xử lý
-  const fpOf = (rec) => JSON.stringify([rec.lines, rec.whName, rec.companyCode, rec.custCode, rec.soNo, rec.slipNo]);
+  // Phiếu đã gửi bị sửa trên Ecount (mã hàng, số lượng, lot, kho, đơn vị vận tải, số xe, tài xế…): gửi bản mới vào 'pending', máy quản trị xử lý
+  // 1.4: dấu vân tay có thêm vận tải, lưu ở 'fp2' (phiếu chỉ có dấu cũ: ghi dấu mới, không coi là thay đổi)
+  const fpOf = (rec) => JSON.stringify([rec.lines, rec.whName, rec.companyCode, rec.custCode, rec.soNo, rec.slipNo, rec.carrier, rec.plate, rec.driver]);
   async function sendChange(a, rec) {
     const pending = { lines: rec.lines, whName: rec.whName, companyCode: rec.companyCode, companyName: rec.companyName, custCode: rec.custCode,
       custName: rec.custName, soNo: rec.soNo, slipNo: rec.slipNo, carrier: rec.carrier, plate: rec.plate, driver: rec.driver, at: new Date().toISOString() };
@@ -193,7 +194,7 @@
       let since = get('since', '');
       if (!since) { since = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10); set('since', since); }
       const sent = new Set(get('sent', []));
-      const fps = get('fp', {});
+      const fps = get('fp2', {});
       const recs = g.rows.map((r) => toRecord(r, a.uid)).filter(Boolean).filter((r) => r.ioDate >= since);
       info.seen = recs.length; info.changed = 0;
       for (const rec of recs) {
@@ -210,7 +211,7 @@
       }
       const keep = [...sent].slice(-500);
       set('sent', keep);
-      set('fp', Object.fromEntries(keep.filter((id) => fps[id]).map((id) => [id, fps[id]])));
+      set('fp2', Object.fromEntries(keep.filter((id) => fps[id]).map((id) => [id, fps[id]])));
       if (!g.hasItemCode) info.error = 'Lưới chưa có cột Mã mặt hàng (đang khớp theo tên hàng)';
       await session(a, info);
       set('last', { at: Date.now(), seen: info.seen, sent: info.sent });

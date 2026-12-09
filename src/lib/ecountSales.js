@@ -237,6 +237,73 @@ export function ecountDiffText(a, b) {
   if (norm(a.soNo) !== norm(b.soNo)) out.push(`số SO Ecount ${norm(a.soNo)} → ${norm(b.soNo)}`);
   return out.join('; ');
 }
+// Vận tải (đơn vị vận tải, số xe, tài xế) đổi trên Ecount
+const TR_LABEL = { carrier: 'đơn vị vận tải', plate: 'số xe', driver: 'tài xế' };
+const plateKey = (s) => up(s).replace(/[\s.-]/g, '');
+const sameTr = (k, x, y) => (k === 'plate' ? plateKey(x) === plateKey(y) : up(x).replace(/\s+/g, ' ') === up(y).replace(/\s+/g, ' '));
+export function ecountTransportDiff(a, b) {
+  return ['carrier', 'plate', 'driver'].filter((k) => !sameTr(k, a[k], b[k]))
+    .map((k) => `${TR_LABEL[k]} ${norm(a[k]) || '(trống)'} → ${norm(b[k]) || '(trống)'}`).join('; ');
+}
+
+// Ecount đổi xe / tài xế / đơn vị vận tải: cập nhật SO, phiếu xuất, chuyến chưa đăng ký — chỉ ô còn đúng giá trị Ecount cũ
+// (hoặc trống). Ô quản trị đã tự sửa, chuyến xe đã đăng ký / vào cổng, chuyến của đơn vị vận tải khác: không ghi đè, báo lại.
+const TR_DONE = ['completed', 'cancelled'];
+async function applyTransport(order, oldRec, newRec, cat, user, reason) {
+  const car = (r) => matchCarrier(r, cat.carriers || []);
+  const oc = car(oldRec); const nc = car(newRec);
+  const od = parseDriver(oldRec.driver); const nd = parseDriver(newRec.driver);
+  const old = { carrier: oc?.code || norm(oldRec.carrier), plate: norm(oldRec.plate), driverName: od.driverName, idCard: od.idCard };
+  const nw = { carrier: nc?.code || '', carrierName: nc?.name || norm(newRec.carrier), plate: norm(newRec.plate), driverName: nd.driverName, idCard: nd.idCard };
+  const carChanged = !sameTr('carrier', oldRec.carrier, newRec.carrier);
+  const keys = ['plate', 'driverName', 'idCard', ...(carChanged ? ['carrier'] : [])];
+  const eq = (k, v) => (k === 'plate' ? plateKey(v) === plateKey(old[k]) : up(v) === up(old[k]));
+  // Từng ô: trống hoặc còn giá trị Ecount cũ → ghi giá trị mới; khác → giữ, báo lại
+  const plan = (cur) => {
+    const patch = {}; const kept = [];
+    for (const k of keys) {
+      const v = norm(cur?.[k]);
+      if (!v || eq(k, v)) { if (v !== nw[k]) patch[k] = nw[k]; if (k === 'carrier') patch.carrierName = nw.carrierName; } else if (v !== nw[k]) kept.push(`${k === 'carrier' ? 'đơn vị vận tải' : k === 'plate' ? 'số xe' : k === 'idCard' ? 'CCCD' : 'tài xế'} đang là ${v}`);
+    }
+    return { patch, kept };
+  };
+  const done = []; const warn = [];
+  // SO
+  const so = plan(order.transport || {});
+  if (Object.keys(so.patch).length) {
+    await saveOrder(order.id, { lines: order.lines, transport: { ...(order.transport || {}), ...so.patch } }, user, undefined, { reason, changes: Object.entries(so.patch).filter(([k]) => k !== 'carrierName').map(([k, v]) => `${k}: ${v || '(trống)'}`) });
+    done.push(order.id);
+  }
+  if (so.kept.length) warn.push(`${order.id} quản trị đã sửa (${so.kept.join(', ')}) — giữ nguyên`);
+  // Chuyến xe của SO
+  const trips = (await getDocs(query(collection(db, 'trips'), where('orderIds', 'array-contains', order.id)))).docs
+    .map((d) => ({ ...d.data(), id: d.id })).filter((t) => !TR_DONE.includes(t.status));
+  const tripOf = new Map(trips.map((t) => [t.id, t]));
+  const at = new Date().toISOString();
+  for (const t of trips) {
+    const tp = plan(t);
+    delete tp.patch.carrier; delete tp.patch.carrierName; // chuyến thuộc 1 đơn vị vận tải: không đổi đơn vị
+    if (carChanged && up(t.carrier) !== up(nw.carrier)) { warn.push(`chuyến ${t.id} đang giao ${t.carrier || '(chưa có)'}, Ecount đổi sang ${newRec.carrier || '(trống)'}`); continue; }
+    if (!Object.keys(tp.patch).length) { if (tp.kept.length) warn.push(`chuyến ${t.id}: ${tp.kept.join(', ')} — giữ nguyên`); continue; }
+    if (t.status !== 'planned') { warn.push(`chuyến ${t.id} xe đã đăng ký / vào cổng (${t.plate || 'chưa có số xe'}) — không tự đổi`); continue; }
+    await updateDoc(doc(db, 'trips', t.id), { ...tp.patch, updatedAt: at, updatedBy: user.email,
+      history: [...(t.history || []), { at, by: user.email, byName: user.name, action: reason }] });
+    done.push(t.id);
+    if (tp.kept.length) warn.push(`chuyến ${t.id}: ${tp.kept.join(', ')} — giữ nguyên`);
+  }
+  // Phiếu xuất của SO
+  const slips = (await getDocs(query(collection(db, 'movements'), where('orderId', '==', order.id)))).docs
+    .map((d) => ({ ...d.data(), id: d.id })).filter((m) => m.type === 'out' && m.status !== 'cancelled');
+  for (const m of slips) {
+    const t = m.tripId ? tripOf.get(m.tripId) : null;
+    if (t && t.status !== 'planned') continue; // đã báo ở chuyến
+    const mp = plan(m);
+    if (t) { delete mp.patch.carrier; delete mp.patch.carrierName; }
+    if (Object.keys(mp.patch).length) { await updateDoc(doc(db, 'movements', m.id), { ...mp.patch, updatedAt: at, updatedBy: user.email }); done.push(m.id); }
+    if (mp.kept.length) warn.push(`phiếu ${m.id}: ${mp.kept.join(', ')} — giữ nguyên`);
+  }
+  return { done, warn, slips };
+}
 
 const PENDING_KEYS = ['lines', 'whName', 'companyCode', 'companyName', 'custCode', 'custName', 'soNo', 'slipNo', 'carrier', 'plate', 'driver'];
 
@@ -254,7 +321,9 @@ export async function applyEcountChange(rec, cat, user) {
   const ref = doc(db, ECOUNT_COLL, rec.id);
   const p = rec.pending || {};
   const merged = { ...rec, ...Object.fromEntries(PENDING_KEYS.filter((k) => k in p).map((k) => [k, p[k]])) };
-  const text = ecountDiffText(rec, merged);
+  const mainText = ecountDiffText(rec, merged);
+  const trText = ecountTransportDiff(rec, merged);
+  const text = [mainText, trText].filter(Boolean).join('; ');
   const at = new Date().toISOString();
   const newData = Object.fromEntries(PENDING_KEYS.map((k) => [k, merged[k] ?? '']));
   const base = { ...newData, pending: deleteField(), changedAt: rec.changedAt || at, appliedAt: at, appliedBy: user.email };
@@ -271,31 +340,49 @@ export async function applyEcountChange(rec, cat, user) {
     await updateDoc(ref, { ...base, ...logOf(`SO ${rec.soId} ${order ? 'đã hủy' : 'không còn'} — không sửa`), pendingState: 'applied' });
     return 'record';
   }
+  // Vận tải đổi: cập nhật SO / chuyến / phiếu xuất (không ghi đè ô quản trị đã sửa)
+  let tr = { done: [], warn: [] };
+  if (trText) {
+    try { tr = await applyTransport(order, rec, merged, cat, user, `Ecount đổi vận tải phiếu ${rec.id}: ${trText}`); } catch (e) { tr.warn.push(`không cập nhật được vận tải: ${e.message}`); }
+  }
+  const trNote = tr.done.length ? ` · đã cập nhật vận tải ${tr.done.join(', ')}` : '';
+  if (!mainText) {
+    if (!tr.warn.length) { await updateDoc(ref, { ...base, ...logOf(`Tự cập nhật vận tải${trNote}`), pendingState: 'applied' }); return 'transport'; }
+  }
+  const freshSnap = await getDoc(doc(db, 'orders', order.id));
+  if (freshSnap.exists()) Object.assign(order, freshSnap.data(), { id: order.id });
   const slips = (await getDocs(query(collection(db, 'movements'), where('orderId', '==', order.id)))).docs
     .map((d) => ({ ...d.data(), id: d.id })).filter((m) => m.type === 'out' && m.status !== 'cancelled');
   const { problems, data } = buildEcountSO(merged, cat);
   let failed = '';
-  if (!slips.length && data) {
+  let fixed = '';
+  if (mainText && !slips.length && data) {
     const lines = mergeOrderLines(order.lines || [], data.lines, norm(rec.whName) !== norm(merged.whName));
     try {
       await saveOrder(order.id, { lines, ...summarizeLines(lines), refNo: data.refNo || order.refNo || '' }, user, undefined,
         { reason: `Ecount sửa phiếu ${rec.id}: ${text}` });
-      await updateDoc(ref, { ...base, ...logOf(`Tự sửa ${order.id}`), pendingState: 'applied' });
-      return 'order';
+      if (!tr.warn.length) {
+        await updateDoc(ref, { ...base, ...logOf(`Tự sửa ${order.id}${trNote}`), pendingState: 'applied' });
+        return 'order';
+      }
+      fixed = `đã tự sửa hàng / số lượng trên ${order.id}`;
     } catch (e) { failed = e.message; }
   }
   // Đã lập phiếu xuất (tồn đã trừ) / đã in phiếu soạn / không tự sửa được: cảnh báo, quản trị xử lý tay
   const printed = slips.filter((m) => m.pickPrintedAt);
   const why = [
-    printed.length ? `kho đã in phiếu soạn ${printed.map((m) => `${m.id} lúc ${m.pickPrintedAt.slice(11, 16)} ${m.pickPrintedAt.slice(8, 10)}/${m.pickPrintedAt.slice(5, 7)}${m.pickPrintedByName || m.pickPrintedBy ? ` (${m.pickPrintedByName || m.pickPrintedBy})` : ''}`).join(', ')}`
+    fixed,
+    !mainText || fixed ? '' : printed.length ? `kho đã in phiếu soạn ${printed.map((m) => `${m.id} lúc ${m.pickPrintedAt.slice(11, 16)} ${m.pickPrintedAt.slice(8, 10)}/${m.pickPrintedAt.slice(5, 7)}${m.pickPrintedByName || m.pickPrintedBy ? ` (${m.pickPrintedByName || m.pickPrintedBy})` : ''}`).join(', ')}`
       : slips.length ? `đã lập phiếu xuất ${slips.map((m) => m.id).join(', ')} (chưa in phiếu soạn)` : '',
     failed ? `không tự sửa được SO: ${failed}` : '',
+    tr.warn.length ? `vận tải: ${tr.warn.join('; ')}` : '',
+    trNote ? trNote.slice(3) : '',
     problems.length ? problems.join('; ') : '',
   ].filter(Boolean).join(' · ');
   const change = { key: rec.id, text, why, at, slips: slips.map((m) => m.id), printed: printed.map((m) => m.id) };
   await updateDoc(doc(db, 'orders', order.id), { ecountChange: change });
   for (const m of slips) await updateDoc(doc(db, 'movements', m.id), { ecountChange: { ...change, orderId: order.id } }).catch(() => {});
-  await updateDoc(ref, { ...base, ...logOf('Cảnh báo — chờ xử lý tay'), pendingState: 'warn', warnText: `${text} · ${why}` });
+  await updateDoc(ref, { ...base, ...logOf(`Cảnh báo — chờ xử lý tay${trNote}`), pendingState: 'warn', warnText: `${text} · ${why}` });
   await notifyEcountChange({
     id: rec.id, orderId: order.id, partyName: order.partyName, warehouse: slips[0]?.warehouse || order.warehouse || '', warehouses: [...new Set(slips.map((m) => m.warehouse).filter(Boolean))],
     detail: `${text}. ${why ? `${why[0].toUpperCase()}${why.slice(1)}. ` : ''}Kiểm tra lại trước khi soạn / xuất hàng.`,
