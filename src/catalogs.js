@@ -277,7 +277,7 @@ export const CATALOGS = [
           + 'Không tích (Cảng, Mua nội địa, Ngoại quan, 3PL…): chuyến xe bỏ các bước đó. Phiếu nhập ở mọi kho đều ghi tồn ngay khi lưu. Áp cho mọi kho pháp nhân trong nhóm' },
       { key: 'guardArrival', label: 'Bảo vệ xác nhận xe đến (tài xế không bấm Đến điểm nhận)', type: 'checkbox',
         help: 'Chỉ tích khi bảo vệ kho này BẮT ĐẦU dùng app: xe đến lấy hàng thì bảo vệ xác nhận, link tài xế không bấm Đến điểm nhận hàng nữa. '
-          + 'Chưa tích (mặc định): tài xế tự bấm Đến điểm nhận hàng như kho khác (xe vào thẳng danh sách chờ vào cửa của thủ kho). Áp cho chuyến tạo sau khi tích' },
+          + 'Chưa tích (mặc định): tài xế tự bấm Đến điểm nhận hàng như kho khác (xe vào thẳng danh sách chờ vào cửa của thủ kho). Bấm Lưu là áp cho cả chuyến đang chạy chưa tới bước đó' },
       { key: 'printLabels', label: 'In nhãn pallet', type: 'checkbox',
         help: 'Tích với kho mình tự quản lý (VD Kho Đức Hòa): có in nhãn pallet / lot khi nhập hàng. Không tích (kho khách: Cảng, Mua nội địa, Ngoại quan, 3PL…): không in nhãn. Chưa đặt: Kho chung có chữ "Đức Hòa" = có. Áp cho mọi kho pháp nhân trong nhóm' },
       { key: 'address', label: 'Địa chỉ', type: 'textarea' },

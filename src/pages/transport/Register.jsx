@@ -7,6 +7,7 @@ import { useCollection, useMyWarehouses, useOpWarehouse, useOrders } from '../..
 import { OPEN_STATUSES, ORDER_FOR_MOVE, lineFrom, lineTo, lineWh, openKg, orderInWarehouse, stoRoute } from '../../lib/orders';
 import { fmtNum } from '../../lib/utils';
 import { hasKeeper } from '../../lib/whGroups';
+import { gateSync } from '../../lib/gate';
 import { PURPOSES, firstStatus, nowISO, reserveCodes, vnDate, STATUS_META } from '../../lib/trips';
 import { ErrorBox, Field } from '../../components/ui';
 import { WithAdd } from '../../components/FormTools';
@@ -128,6 +129,7 @@ export default function Register() {
         history: [{ at, by: email, byName: name, action: 'Đăng ký xe', status }],
       };
       await setDoc(doc(db, 'trips', gid), trip);
+      await gateSync({ ...trip, id: gid });
       setDone({ id: gid, plate: trip.plate, sids, status });
       setForm(emptyForm()); setLines([emptyLine()]); ex.reset();
     } catch (e2) {
