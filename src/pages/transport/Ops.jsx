@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import { parsePlateQr, parseScan, parseTripQr, verifyPlateQr, verifyTripQr } from '../../lib/qr';
 import { Link, NavLink, useSearchParams } from 'react-router-dom';
-import { arrayUnion, doc, getDoc, updateDoc } from 'firebase/firestore';
+import { arrayUnion, collection, doc, getDoc, getDocs, limit, query, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useApp } from '../../context/AppContext';
 import { useCollection, useMyWarehouses, useOpWarehouse, useTrips } from '../../lib/hooks';
@@ -177,6 +177,24 @@ async function findByScan(raw, all) {
   return { codes, hits };
 }
 
+// Xe quét QR cổng mà không có chuyến đang chờ ở kho này: tìm chuyến gần nhất của số xe để báo bảo vệ lý do
+async function plateWhy(pk, wh) {
+  const list = await getDocs(query(collection(db, 'trips'), where('plate', '==', pk), limit(30)))
+    .then((q) => q.docs.map((d) => ({ id: d.id, ...d.data() }))).catch(() => []);
+  const t = list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
+  if (!t) return 'Chưa có Shipment nào ghi số xe này: đơn vị vận tải chưa nhập số xe vào chuyến (số xe chỉ ghi trên đơn chưa đủ), hoặc chuyến ghi số xe khác.';
+  const st = STATUS_META[t.status]?.label || t.status;
+  const when = fmtTime(t.deliveryCompleteTime || t.driverDeliveredAt || t.updatedAt || t.createdAt);
+  if (t.status === ST.COMPLETED) return `Chuyến ${t.id} của xe này đã hoàn thành lúc ${when} (tài xế đã bấm giao xong).`;
+  if (t.status === ST.CANCELLED) return `Chuyến ${t.id} của xe này đã hủy.`;
+  const here = (c) => !!wh && !!c && locWh(c) === locWh(wh);
+  const intoHere = !t.destGuard && (t.lines || []).some((l) => here(String(l.partyCode || '').split(',')[0].trim()));
+  const at = t.destWarehouse || t.warehouse;
+  if (!intoHere && wh && at && !here(at)) return `Chuyến ${t.id} của xe này thuộc kho ${at} (${st}), không phải kho này.`;
+  if (intoHere) return `Chuyến ${t.id} (${st}) giao vào kho này nhưng không qua bảo vệ: Kho chung chưa tích « Có bảo vệ & thủ kho điều phối xe ». Báo quản trị.`;
+  return `Chuyến ${t.id} đang ở bước ${st}: tài xế chưa bấm « Lấy hàng xong » ở điểm nhận.`;
+}
+
 // Quét QR bằng camera điện thoại (máy scan cầm tay gõ thẳng vào ô quét, không cần mở camera)
 function CameraScan({ onCode, onClose }) {
   const videoRef = useRef(null);
@@ -255,7 +273,7 @@ export function Guard() {
       const { codes, hits, plate: qp, err: bad } = await findByScan(text, all);
       if (bad) return setResult({ ok: false, text: bad });
       if (!codes.length) return setResult({ ok: false, text: 'Không đọc được mã. Quét lại mã QR.' });
-      if (qp && !hits.length) return setResult({ ok: false, text: `Xe ${qp} không có chuyến đang chờ ở kho này.`, sub: 'Đối chiếu giấy tờ rồi đăng ký tay bằng « + Đăng ký xe tại cổng » ở cuối trang, hoặc báo điều phối.' });
+      if (qp && !hits.length) return setResult({ ok: false, text: `Xe ${qp} không có chuyến đang chờ ở kho này.`, sub: `${await plateWhy(qp, wh)} Đối chiếu giấy tờ rồi báo điều phối / đăng ký tay.` });
       if (!hits.length) return setResult({ ok: false, text: `Mã ${codes.join(' ')} không có xe đang chờ ở kho này (xe đã ra cổng, chuyến đã hủy, hoặc của kho khác).` });
       const t0 = hits[0];
       if (tab === 'in') {
