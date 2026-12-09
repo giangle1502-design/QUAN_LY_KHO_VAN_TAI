@@ -174,7 +174,10 @@ service cloud.firestore {
         && request.resource.data.status == 'new' && request.resource.data.id == id
         && request.resource.data.keys().hasOnly(['id', 'status', 'source', 'ioDate', 'ioNo', 'soNo', 'slipNo', 'companyCode', 'companyName',
           'whCode', 'whName', 'custCode', 'custName', 'carrier', 'carrierName', 'plate', 'driver', 'ecountStatus', 'lines', 'at', 'robot']);
-      allow update: if isAdmin();
+      // Robot báo phiếu đã gửi bị sửa trên Ecount: chỉ ghi bản mới vào pending, máy quản trị xử lý (09/12/2026)
+      allow update: if isAdmin()
+        || (robotOk() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pending', 'pendingState', 'changedAt'])
+          && request.resource.data.pendingState == 'new');
     }
     // Mã link tài xế của từng đơn vị: quản trị tạo / đổi; điều phối, 3PL của đơn vị đọc để gửi link
     // Lịch sử số xe → tài xế (gợi ý khi gõ số xe): id = <đơn vị vận tải>__<số xe>
@@ -438,6 +441,9 @@ service cloud.firestore {
           && request.resource.data.warehouse == resource.data.warehouse && request.resource.data.id == resource.data.id
           && request.resource.data.createdBy == resource.data.createdBy
           && (request.resource.data.status == 'wait_release' || (request.resource.data.status == 'posted' && request.resource.data.confirmedBy == me())))
+        // In phiếu soạn hàng: ghi lại ai in, lúc nào (Ecount sửa phiếu sau khi in soạn → cảnh báo, 09/12/2026)
+        || (isStaff() && resource.data.type == 'out' && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['pickPrintedAt', 'pickPrintedBy', 'pickPrintedByName', 'pickPrintCount']))
         // Thủ kho bổ sung / sửa thông tin vận tải của phiếu xuất sau khi lập
         || (hasRole('thu_kho') && resource.data.type == 'out' && resource.data.status != 'cancelled' && inMyWarehouse(resource.data.warehouse)
           && request.resource.data.diff(resource.data).affectedKeys()

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Robot kho: đơn bán Ecount → SO (kho Đức Hòa)
 // @namespace    quan-ly-kho-van-tai
-// @version      1.1
+// @version      1.2
 // @description  Đọc Danh sách bán hàng Ecount mỗi vài phút, gửi phiếu Kho xuất PLA / VAP - KHO ĐỨC HÒA 1 về hệ thống kho để tự tạo SO
 // @match        https://*.ecount.com/ec5*/view/erp*
 // @noframes
@@ -98,6 +98,18 @@
     throw new Error(`Gửi ${rec.id} lỗi ${r.status}: ${r.json?.error?.message || ''}`);
   }
 
+  // Phiếu đã gửi bị sửa trên Ecount (mã hàng, số lượng, lot, kho…): gửi bản mới vào 'pending', máy quản trị xử lý
+  const fpOf = (rec) => JSON.stringify([rec.lines, rec.whName, rec.companyCode, rec.custCode, rec.soNo, rec.slipNo]);
+  async function sendChange(a, rec) {
+    const pending = { lines: rec.lines, whName: rec.whName, companyCode: rec.companyCode, companyName: rec.companyName, custCode: rec.custCode,
+      custName: rec.custName, soNo: rec.soNo, slipNo: rec.slipNo, carrier: rec.carrier, plate: rec.plate, driver: rec.driver, at: new Date().toISOString() };
+    const mask = ['pending', 'pendingState', 'changedAt'].map((f) => `updateMask.fieldPaths=${f}`).join('&');
+    const r = await http('PATCH', `${FS}/ecountSales/${encodeURIComponent(rec.id)}?${mask}&currentDocument.exists=true`,
+      { fields: fields({ pending, pendingState: 'new', changedAt: pending.at }) }, { Authorization: `Bearer ${a.id}` });
+    if (r.status === 200) return true;
+    throw new Error(`Gửi thay đổi ${rec.id} lỗi ${r.status}: ${r.json?.error?.message || ''}`);
+  }
+
   // ---------- Đọc lưới Danh sách bán hàng ----------
   const onList = () => location.hash.includes(`prgId=${LIST_PRG}`);
   function readGrid() {
@@ -179,19 +191,28 @@
       let since = get('since', '');
       if (!since) { since = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10); set('since', since); }
       const sent = new Set(get('sent', []));
+      const fps = get('fp', {});
       const recs = g.rows.map((r) => toRecord(r, a.uid)).filter(Boolean).filter((r) => r.ioDate >= since);
-      info.seen = recs.length;
+      info.seen = recs.length; info.changed = 0;
       for (const rec of recs) {
-        if (sent.has(rec.id)) continue;
+        const fp = fpOf(rec);
+        if (sent.has(rec.id)) {
+          // Bản cũ (trước 1.2) chưa có dấu vân tay: ghi lại, không coi là thay đổi
+          if (fps[rec.id] && fps[rec.id] !== fp) { await sendChange(a, rec); info.changed += 1; }
+          fps[rec.id] = fp;
+          continue;
+        }
         const res = await createSale(a, rec);
         if (res === 'sent') info.sent += 1;
-        sent.add(rec.id);
+        sent.add(rec.id); fps[rec.id] = fp;
       }
-      set('sent', [...sent].slice(-500));
+      const keep = [...sent].slice(-500);
+      set('sent', keep);
+      set('fp', Object.fromEntries(keep.filter((id) => fps[id]).map((id) => [id, fps[id]])));
       if (!g.hasItemCode) info.error = 'Lưới chưa có cột Mã mặt hàng (đang khớp theo tên hàng)';
       await session(a, info);
       set('last', { at: Date.now(), seen: info.seen, sent: info.sent });
-      show(`Đã đọc ${info.seen} phiếu kho Đức Hòa, gửi mới ${info.sent}${manual ? '' : ''}`, info.error ? 'warn' : 'ok');
+      show(`Đã đọc ${info.seen} phiếu kho Đức Hòa, gửi mới ${info.sent}${info.changed ? `, báo sửa ${info.changed}` : ''}`, info.error ? 'warn' : 'ok');
     } catch (e) {
       info.error = e.message;
       show(`Lỗi: ${e.message}`, 'bad');

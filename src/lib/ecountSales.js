@@ -1,9 +1,9 @@
-import { collection, doc, getDocs, limit, query, updateDoc, where } from 'firebase/firestore';
+import { collection, deleteField, doc, getDoc, getDocs, limit, query, updateDoc, where } from 'firebase/firestore';
 import { db } from '../firebase';
-import { createOrder, summarizeLines } from './orders';
+import { createOrder, saveOrder, summarizeLines } from './orders';
 import { ecountWarehouse, matchItem, matchParty } from './docScan';
 import { customerSales, salesFor, typesOf } from './plasticSales';
-import { notifyOrder } from './chat';
+import { notifyEcountChange, notifyOrder } from './chat';
 
 // ============================================================================
 // Đơn bán Ecount → SO (LE 07/12/2026). Robot (script Tampermonkey chạy trong trình duyệt đang mở Ecount,
@@ -212,3 +212,102 @@ export async function findManualDuplicate(rec, data) {
 // force: bỏ qua kiểm tra trùng SO lập tay (dùng khi quản trị bấm ↻ Thử lại trên phiếu Bỏ qua)
 export const retryEcountSale = (id, user, force = false) => updateDoc(doc(db, ECOUNT_COLL, id), { status: 'new', force, retryAt: new Date().toISOString(), retryBy: user.email });
 export const skipEcountSale = (id, user) => updateDoc(doc(db, ECOUNT_COLL, id), { status: 'skipped', skippedAt: new Date().toISOString(), skippedBy: user.email });
+
+// ============================================================================
+// Phiếu Ecount đã gửi bị sửa (robot ghi bản mới vào 'pending', pendingState 'new') — máy quản trị xử lý:
+// - chưa tạo SO: cập nhật bản ghi (Thiếu dữ liệu thì thử tạo lại)
+// - đã có SO, kho chưa lập phiếu xuất: tự sửa SO + ghi lịch sử
+// - kho đã lập phiếu xuất / in phiếu soạn: không tự sửa — chuông + tin nhắn + dải đỏ trên SO và phiếu xuất
+// ============================================================================
+export const changedEcountQuery = () => query(collection(db, ECOUNT_COLL), where('pendingState', '==', 'new'));
+
+const qtyText = (v) => norm(v) || '(trống)';
+export function ecountDiffText(a, b) {
+  const out = [];
+  const la = a.lines || []; const lb = b.lines || [];
+  for (let i = 0; i < Math.max(la.length, lb.length); i += 1) {
+    const x = la[i] || {}; const y = lb[i] || {};
+    const pre = Math.max(la.length, lb.length) > 1 ? `Dòng ${i + 1}: ` : '';
+    if (norm(x.item) !== norm(y.item) || norm(x.itemName) !== norm(y.itemName)) out.push(`${pre}mã hàng ${norm(x.item || x.itemName) || '(trống)'} → ${norm(y.item || y.itemName) || '(trống)'}`);
+    if (num(x.qty) !== num(y.qty) || norm(x.unit) !== norm(y.unit)) out.push(`${pre}số lượng ${qtyText(x.qty)} ${norm(x.unit)} → ${qtyText(y.qty)} ${norm(y.unit)}`.replace(/\s+/g, ' '));
+    if (norm(x.lot) !== norm(y.lot)) out.push(`${pre}lot ${norm(x.lot) || '(trống)'} → ${norm(y.lot) || '(trống)'}`);
+  }
+  if (norm(a.whName) !== norm(b.whName)) out.push(`kho ${norm(a.whName)} → ${norm(b.whName)}`);
+  if (norm(a.custCode) !== norm(b.custCode)) out.push(`khách ${norm(a.custCode)} → ${norm(b.custCode)}`);
+  if (norm(a.soNo) !== norm(b.soNo)) out.push(`số SO Ecount ${norm(a.soNo)} → ${norm(b.soNo)}`);
+  return out.join('; ');
+}
+
+const PENDING_KEYS = ['lines', 'whName', 'companyCode', 'companyName', 'custCode', 'custName', 'soNo', 'slipNo', 'carrier', 'plate', 'driver'];
+
+// Dòng SO mới: giữ số dòng + các trường đã nhập thêm, thay mã hàng / số lượng / TTHH (và kho nếu Ecount đổi kho)
+function mergeOrderLines(cur, next, whChanged) {
+  return next.map((l, i) => {
+    const o = cur[i];
+    if (!o) return l;
+    return { ...o, item: l.item, itemName: l.itemName, qtyKg: l.qtyKg, goodsStatus: l.goodsStatus || o.goodsStatus || '', note: l.note || o.note || '',
+      ...(whChanged ? { warehouse: l.warehouse || '' } : {}) };
+  });
+}
+
+export async function applyEcountChange(rec, cat, user) {
+  const ref = doc(db, ECOUNT_COLL, rec.id);
+  const p = rec.pending || {};
+  const merged = { ...rec, ...Object.fromEntries(PENDING_KEYS.filter((k) => k in p).map((k) => [k, p[k]])) };
+  const text = ecountDiffText(rec, merged);
+  const at = new Date().toISOString();
+  const newData = Object.fromEntries(PENDING_KEYS.map((k) => [k, merged[k] ?? '']));
+  const base = { ...newData, pending: deleteField(), changedAt: rec.changedAt || at, appliedAt: at, appliedBy: user.email };
+  const logOf = (how) => ({ changeLog: [...(rec.changeLog || []), { at, text: text || '(không đổi nội dung chính)', how, by: user.email }].slice(-20) });
+  if (!text) { await updateDoc(ref, { ...base, pendingState: 'same' }); return 'same'; }
+  // Chưa có SO: chỉ cập nhật bản ghi
+  if (rec.status !== 'done' || !rec.soId) {
+    await updateDoc(ref, { ...base, ...logOf('Cập nhật phiếu (chưa có SO)'), pendingState: 'applied', ...(rec.status === 'error' ? { status: 'new', retryAt: at } : {}) });
+    return 'record';
+  }
+  const oSnap = await getDoc(doc(db, 'orders', rec.soId));
+  const order = oSnap.exists() ? { ...oSnap.data(), id: oSnap.id } : null;
+  if (!order || order.status === 'cancelled') {
+    await updateDoc(ref, { ...base, ...logOf(`SO ${rec.soId} ${order ? 'đã hủy' : 'không còn'} — không sửa`), pendingState: 'applied' });
+    return 'record';
+  }
+  const slips = (await getDocs(query(collection(db, 'movements'), where('orderId', '==', order.id)))).docs
+    .map((d) => ({ ...d.data(), id: d.id })).filter((m) => m.type === 'out' && m.status !== 'cancelled');
+  const { problems, data } = buildEcountSO(merged, cat);
+  let failed = '';
+  if (!slips.length && data) {
+    const lines = mergeOrderLines(order.lines || [], data.lines, norm(rec.whName) !== norm(merged.whName));
+    try {
+      await saveOrder(order.id, { lines, ...summarizeLines(lines), refNo: data.refNo || order.refNo || '' }, user, undefined,
+        { reason: `Ecount sửa phiếu ${rec.id}: ${text}` });
+      await updateDoc(ref, { ...base, ...logOf(`Tự sửa ${order.id}`), pendingState: 'applied' });
+      return 'order';
+    } catch (e) { failed = e.message; }
+  }
+  // Đã lập phiếu xuất (tồn đã trừ) / đã in phiếu soạn / không tự sửa được: cảnh báo, quản trị xử lý tay
+  const printed = slips.filter((m) => m.pickPrintedAt);
+  const why = [
+    printed.length ? `kho đã in phiếu soạn ${printed.map((m) => `${m.id} lúc ${m.pickPrintedAt.slice(11, 16)} ${m.pickPrintedAt.slice(8, 10)}/${m.pickPrintedAt.slice(5, 7)}${m.pickPrintedByName || m.pickPrintedBy ? ` (${m.pickPrintedByName || m.pickPrintedBy})` : ''}`).join(', ')}`
+      : slips.length ? `đã lập phiếu xuất ${slips.map((m) => m.id).join(', ')} (chưa in phiếu soạn)` : '',
+    failed ? `không tự sửa được SO: ${failed}` : '',
+    problems.length ? problems.join('; ') : '',
+  ].filter(Boolean).join(' · ');
+  const change = { key: rec.id, text, why, at, slips: slips.map((m) => m.id), printed: printed.map((m) => m.id) };
+  await updateDoc(doc(db, 'orders', order.id), { ecountChange: change });
+  for (const m of slips) await updateDoc(doc(db, 'movements', m.id), { ecountChange: { ...change, orderId: order.id } }).catch(() => {});
+  await updateDoc(ref, { ...base, ...logOf('Cảnh báo — chờ xử lý tay'), pendingState: 'warn', warnText: `${text} · ${why}` });
+  await notifyEcountChange({
+    id: rec.id, orderId: order.id, partyName: order.partyName, warehouse: slips[0]?.warehouse || order.warehouse || '', warehouses: [...new Set(slips.map((m) => m.warehouse).filter(Boolean))],
+    detail: `${text}. ${why ? `${why[0].toUpperCase()}${why.slice(1)}. ` : ''}Kiểm tra lại trước khi soạn / xuất hàng.`,
+    link: slips[0] ? `/kho/phieu/${slips[0].id}/soan` : `/don-hang?tab=SO&q=${order.id}`,
+  }, user);
+  return 'warn';
+}
+
+// Quản trị bấm "Đã xử lý" trên dải đỏ: tắt cảnh báo ở SO và các phiếu xuất
+export async function resolveEcountChange(orderId, change, user) {
+  const done = { ...change, resolvedAt: new Date().toISOString(), resolvedBy: user.email };
+  if (orderId) await updateDoc(doc(db, 'orders', orderId), { ecountChange: done });
+  for (const id of change.slips || []) await updateDoc(doc(db, 'movements', id), { ecountChange: { ...done, orderId } }).catch(() => {});
+  if (change.key) await updateDoc(doc(db, ECOUNT_COLL, change.key), { pendingState: 'resolved', resolvedAt: done.resolvedAt, resolvedBy: user.email }).catch(() => {});
+}

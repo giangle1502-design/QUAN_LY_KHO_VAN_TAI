@@ -9,7 +9,7 @@ import { usePref } from '../../lib/prefs';
 import { dragHeadProps, orderCols } from '../../lib/colOrder';
 import { exportSheets } from '../../lib/excel';
 import { fmtDate, fmtDateTime, fmtNum, matchQ } from '../../lib/utils';
-import { buildEcountSO, convertEcountSale, ECOUNT_COLL, ECOUNT_STATUS, newEcountQuery, retryEcountSale, skipEcountSale } from '../../lib/ecountSales';
+import { applyEcountChange, buildEcountSO, changedEcountQuery, convertEcountSale, ECOUNT_COLL, ECOUNT_STATUS, newEcountQuery, retryEcountSale, skipEcountSale } from '../../lib/ecountSales';
 import { ColumnPicker, QuickAdd } from '../../components/FormTools';
 import { ViewPresets, useTableTools } from '../../components/TableTools';
 import { CloseButton, Empty, ErrorBox } from '../../components/ui';
@@ -29,10 +29,13 @@ export function EcountAutoSO() {
   const { isAdmin } = useApp();
   const st = useShared(isAdmin ? 'ecount|new' : '', newEcountQuery);
   const recs = useMemo(() => (st.snap ? st.snap.docs.map((d) => ({ id: d.id, ...d.data() })) : []), [st.snap]);
-  return recs.length ? <EcountConverter recs={recs} /> : null;
+  // Phiếu Ecount đã gửi bị sửa (robot báo)
+  const ch = useShared(isAdmin ? 'ecount|changed' : '', changedEcountQuery);
+  const changed = useMemo(() => (ch.snap ? ch.snap.docs.map((d) => ({ id: d.id, ...d.data() })) : []), [ch.snap]);
+  return recs.length || changed.length ? <EcountConverter recs={recs} changed={changed} /> : null;
 }
 
-function EcountConverter({ recs }) {
+function EcountConverter({ recs, changed = [] }) {
   const { email, name } = useApp();
   const cat = useCats();
   const busy = useRef(false);
@@ -42,16 +45,23 @@ function EcountConverter({ recs }) {
     if (!ready || busy.current) return;
     const now = Date.now();
     const todo = recs.filter((r) => now - (tried.current.get(r.id + (r.retryAt || '')) || 0) > 60000);
-    if (!todo.length) return;
+    const todoCh = changed.filter((r) => now - (tried.current.get(`ch|${r.id}|${r.changedAt || ''}`) || 0) > 60000);
+    if (!todo.length && !todoCh.length) return;
     busy.current = true;
     (async () => {
+      // Phiếu bị sửa xử lý trước (để phiếu chưa tạo SO dùng bản mới)
+      for (const r of todoCh) {
+        tried.current.set(`ch|${r.id}|${r.changedAt || ''}`, Date.now());
+        try { await applyEcountChange(r, cat, { email, name }); } catch (e) { console.warn('Ecount sửa phiếu', r.id, e); } // eslint-disable-line no-console
+      }
       for (const r of todo) {
+        if (todoCh.some((c) => c.id === r.id)) continue; // lần sau với dữ liệu mới
         tried.current.set(r.id + (r.retryAt || ''), Date.now());
         try { await convertEcountSale(r, cat, { email, name }); } catch (e) { console.warn('Ecount → SO', r.id, e); } // eslint-disable-line no-console
       }
       busy.current = false;
     })();
-  }, [recs, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [recs, changed, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }
 
@@ -92,6 +102,9 @@ export default function EcountSales() {
         <div className="small">
           {(r.problems || []).map((p) => <div key={p} className="req">• {p}</div>)}
           {(r.warnings || []).map((p) => <div key={p}>• {p}</div>)}
+          {r.pendingState === 'warn' && <div className="req">⚠️ Ecount sửa phiếu: {r.warnText}</div>}
+          {r.pendingState === 'new' && <div className="req">⏳ Ecount sửa phiếu, đang chờ máy quản trị xử lý</div>}
+          {(r.changeLog || []).slice(-3).map((c) => <div key={c.at} className="small">✎ {fmtDateTime(c.at)} Ecount sửa: {c.text} → {c.how}</div>)}
         </div>
       ) },
     { key: 'at', label: 'Robot gửi lúc', hideDefault: true, sortVal: (r) => r.at || '', render: (r) => fmtDateTime(r.at) },

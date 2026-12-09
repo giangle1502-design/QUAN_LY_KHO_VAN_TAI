@@ -35,6 +35,7 @@ import { useCollection, usePendingIn, useWaitingOut } from '../../lib/hooks';
 import { useShortfall } from '../../lib/shortfall';
 import { dragHeadProps, orderCols } from '../../lib/colOrder';
 import Select from '../../components/Select';
+import { EcountChangeBanner } from '../../components/EcountChangeBanner';
 import DynamicFilterPanel, { AdvButton, activeConds, applyFilter, EMPTY_FILTER } from '../../components/DynamicFilterPanel';
 import MultiPick from '../../components/MultiPick';
 import { SortButton, ViewPresets, useTableTools } from '../../components/TableTools';
@@ -537,6 +538,7 @@ function OrderDetail({ o, onClose, onEdit }) {
 
   return (
     <Modal title={`${meta.label} ${o.id}`} onClose={onClose} wide>
+      <EcountChangeBanner order={o} />
       {canManage && o.status !== 'cancelled' && <button className="btn primary sm" style={{ float: 'right', marginLeft: 8 }} onClick={onEdit}
         title={isOpen ? 'Sửa đơn' : 'Sửa giá, thông tin đơn đã hoàn tất / đã đóng (ghi lý do, lưu lịch sử)'}>✏️ Sửa đơn</button>}
       <p>

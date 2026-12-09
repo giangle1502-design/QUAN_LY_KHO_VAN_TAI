@@ -1,7 +1,7 @@
 import { printsLabels } from '../../lib/whGroups';
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, increment, limit, query, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useApp } from '../../context/AppContext';
 import { MOVE_TYPES } from '../../lib/stock';
@@ -16,6 +16,7 @@ import Select from '../../components/Select';
 import { useCollection } from '../../lib/hooks';
 import { lotRequired } from '../../lib/lots';
 import { SlipQr } from '../../lib/qr';
+import { EcountChangeBanner } from '../../components/EcountChangeBanner';
 
 // Phiếu giao hàng in 3 liên giống hệt nhau (không ghi liên nào giao vận tải / khách / kho giữ, người dùng tự chia)
 const COPIES = [{ key: 'l1', label: '' }, { key: 'l2', label: '' }, { key: 'l3', label: '' }];
@@ -23,7 +24,7 @@ const COPIES = [{ key: 'l1', label: '' }, { key: 'l2', label: '' }, { key: 'l3',
 // Bản in phiếu kho (In → Lưu PDF hoặc in giấy A4)
 export default function PrintMovement({ pick = false }) {
   const { id } = useParams();
-  const { settings } = useApp();
+  const { settings, email, name } = useApp();
   const [params, setParams] = useSearchParams();
   const nCopies = Math.min(3, Math.max(1, Number(params.get('lien') || 3)));
   // 1 xe nhiều SO: mặc định in chung cả nhóm; ?rieng=1 in riêng phiếu này
@@ -52,6 +53,25 @@ export default function PrintMovement({ pick = false }) {
     }).catch(() => setM(null));
   }, [id, ver, alone]);
 
+  // In phiếu soạn hàng: ghi lại ai in, lúc nào (lần đầu giữ nguyên) — Ecount sửa phiếu sau khi in soạn thì cảnh báo thay vì tự sửa
+  useEffect(() => {
+    if (!pick || !m || m.type !== 'out') return undefined;
+    let done = false;
+    const log = () => {
+      if (done) return; done = true;
+      const ids = [...new Set((m.groupMoves || []).map((x) => x.id).filter(Boolean).concat(m.groupMoves?.length ? [] : [m.id || id]))];
+      const at = new Date().toISOString();
+      for (const mid of ids) {
+        const first = (m.groupMoves || []).find((x) => x.id === mid)?.pickPrintedAt || (mid === id ? m.pickPrintedAt : '');
+        updateDoc(doc(db, 'movements', mid), { pickPrintedAt: first || at, pickPrintedBy: email || '', pickPrintedByName: name || '', pickPrintCount: increment(1) })
+          .catch((e) => console.warn('Không ghi được lần in phiếu soạn', mid, e)); // eslint-disable-line no-console
+      }
+      setTimeout(() => { done = false; }, 5000);
+    };
+    window.addEventListener('beforeprint', log);
+    return () => window.removeEventListener('beforeprint', log);
+  }, [pick, m, id, email, name]);
+
   // Kho không quản lý pallet: phiếu chỉ ghi Kiện / Xá, không có bảng pallet
   const managed = !!wh && palletManaged(wh) && m?.palletTracked !== false;
   // Phiếu soạn hàng: mã bắt buộc quản lý lot phải lấy đúng lot (mã khác lot chỉ để tham khảo)
@@ -75,6 +95,7 @@ export default function PrintMovement({ pick = false }) {
       {m.groupId && <button className="btn" onClick={() => { const p = new URLSearchParams(params); if (alone) p.delete('rieng'); else p.set('rieng', '1'); setParams(p, { replace: true }); }}>
         {alone ? `🚚 In chung cả xe (${m.groupOrders?.length || ''} đơn)` : `In riêng phiếu ${id}`}</button>}
       {choice.select}
+      {m.type === 'out' && <EcountChangeBanner slip={m} />}
     </>
   );
   const multi = (m.orderIds?.length || 0) > 1;
