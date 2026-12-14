@@ -6,7 +6,8 @@ import { ScopeFilters, useOpScope } from '../../components/ScopeFilter';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { useCollection, useOrders, usePendingIn, useWaitingOut } from '../../lib/hooks';
-import { OPEN_PLAN, planLeft, plannedByLine, usePlans } from '../../lib/shipPlans';
+import { OPEN_PLAN, isSalePlan, planLeft, plannedByLine, usePlans } from '../../lib/shipPlans';
+import { DrtFromMove } from './Returns';
 import { DO_SOURCES, doSource, orderTypeOf, useSlips } from '../../lib/slips';
 import { leftKg, lineShip, lineWh, lineTo, orderTotals, OPEN_STATUSES, stoRoute, transitKg } from '../../lib/orders';
 import { stepOf } from '../../lib/moveCodes';
@@ -98,6 +99,13 @@ export default function SlipList({ kind, loai = '' }) {
           return { ...l, kg: kgLeft };
         }).filter((l) => l.kg > 0.001);
         if (!ls.length) continue;
+        // Dự kiến của Sale chưa xác nhận: hiện để kế toán kho ✔ Xác nhận DO (chọn kho, vận tải), chưa lập phiếu xuất được
+        if (isSalePlan(p)) {
+          out.push({ key: 's:' + p.id, virtual: 'sale', o, type: 'SO', left: ls.reduce((a, l) => a + l.kg, 0), plan: p,
+            src: { key: 'plan', label: '📅 Dự kiến xuất (Sale)', ref: p.id },
+            m: { id: '', orderId: o.id, date: p.date || '', warehouse: '', shipCode: uniq(ls.map((l) => l.shipCode)).join(', '), lines: ls } });
+          continue;
+        }
         out.push({ key: 'p:' + p.id, virtual: 'plan', o, type: 'SO', left: ls.reduce((a, l) => a + l.kg, 0), plan: p, ships: [...new Set(ls.map((l) => l.shipCode || ''))],
           src: { key: 'plan', label: '📅 Dự kiến xuất', ref: p.id },
           m: { id: '', orderId: o.id, date: p.date || '', warehouse: uniq(ls.map((l) => l.warehouse || lineWh(o, (o.lines || []).find((x) => x.no === l.orderLine) || {}))).join(', '), shipCode: uniq(ls.map((l) => l.shipCode)).join(', '), lines: ls } });
@@ -178,10 +186,11 @@ export default function SlipList({ kind, loai = '' }) {
   };
   const party = (r) => (r.type === 'STO' ? (r.o ? stoRoute(r.o) : '') : r.o?.partyName || r.m.partyName || r.o?.partyCode || r.m.partyCode || '');
   const statusCell = (r) => {
-    if (r.virtual === 'plan') return <span className="badge amber" title="Sale đã lập dự kiến xuất, kho chưa lập phiếu xuất">📅 Chờ lập phiếu xuất</span>;
-    if (r.virtual === 'order') return <span className="badge amber" title={r.type === 'STO' ? 'STO còn phải xuất, chưa lập phiếu xuất' : 'SO còn phải giao, chưa có dự kiến xuất / kế hoạch phân bổ / phiếu xuất'}>🆕 Chờ lập DO / phiếu xuất</span>;
+    if (r.virtual === 'sale') return <span className="badge amber" title="Sale đã lập dự kiến xuất; kế toán kho chọn kho, vận tải rồi xác nhận thành DO">⏳ Dự kiến của Sale · chờ xác nhận DO</span>;
+    if (r.virtual === 'plan') return <span className="badge amber" title="DO đã lập, kho chưa lập phiếu xuất">📅 Chờ lập phiếu xuất</span>;
+    if (r.virtual === 'order') return <span className="badge amber" title={r.type === 'STO' ? 'STO còn phải xuất, chưa lập phiếu xuất' : 'SO còn phải giao, chưa có DO: kế toán kho lập DO rồi mới lập phiếu xuất'}>{r.type === 'STO' ? '🆕 Chờ lập phiếu xuất' : '🆕 SO chưa có DO · chờ lập DO'}</span>;
     if (r.virtual === 'alloc') return r.notIn ? <span className="badge" title={`PO ${r.alloc.poId} chưa nhập kho: hàng về thì lập phiếu xuất`}>⏳ Chờ hàng về · {r.alloc.poId}</span>
-      : <span className="badge amber" title="Kế hoạch phân bổ đã gắn SO, kho chưa lập phiếu xuất">📋 Chờ lập phiếu xuất</span>;
+      : <span className="badge amber" title="Kế hoạch phân bổ đã gắn SO, chưa có DO: kế toán kho lập DO rồi mới lập phiếu xuất">📋 Chờ lập DO</span>;
     if (r.virtual && r.type === 'DRT') return <span className="badge amber" title={`Khách trả hàng theo ${r.o.originalSoId}; chưa lập đủ phiếu nhập`}>↩ Khách trả hàng · chưa lập phiếu nhập</span>;
     if (r.virtual) return <span className="badge amber" title="Kho đi đã xuất, hàng đang đi đường; chưa lập phiếu nhập ở kho đến">🚚 Đang đi đường · chưa lập phiếu nhập</span>;
     const st = stepOf(r.m);
@@ -190,13 +199,13 @@ export default function SlipList({ kind, loai = '' }) {
   const actions = (r) => {
     const m = r.m;
     if (r.virtual === 'plan') return hasRole('thu_kho') ? r.ships.map((sc) => <Link key={sc} className="btn sm primary" to={`/kho/out?plan=${r.plan.id}&ship=${encodeURIComponent(sc)}`}>📤 Lập phiếu xuất{r.ships.length > 1 ? ` (${sc || 'chưa có mã giao'})` : ''}</Link>) : null;
-    if (r.virtual === 'order') return (
-      <>
-        {r.type === 'SO' && <Link className="btn sm" to={`/du-kien-xuat?so=${r.o.id}`} title="Sale lập dự kiến xuất (DO) cho đơn này">📅 Lập dự kiến xuất</Link>}
-        {hasRole('thu_kho') && <Link className="btn sm primary" to={`/kho/out?order=${r.o.id}`}>📤 Lập phiếu xuất</Link>}
-      </>
-    );
-    if (r.virtual === 'alloc') return hasRole('thu_kho') ? <Link className={'btn sm' + (r.notIn ? '' : ' primary')} to={`/kho/out?order=${r.o.id}`}>📤 Lập phiếu xuất</Link> : null;
+    if (r.virtual === 'sale') return hasRole('ke_toan') ? <Link className="btn sm primary" to={`/du-kien-xuat?xac-nhan=${r.plan.id}`}>✔ Xác nhận DO</Link> : null;
+    // SO chưa có DO: chỉ lập DO (kế toán kho), không lập phiếu xuất thẳng từ SO; STO vẫn lập phiếu xuất
+    if (r.virtual === 'order') return r.type === 'SO'
+      ? (hasRole('ke_toan') ? <Link className="btn sm primary" to={`/du-kien-xuat?so=${r.o.id}`} title="Lập DO: chọn dòng, số lượng, mã giao, kho xuất, vận tải">📝 Lập DO</Link>
+        : hasRole('kinh_doanh') ? <Link className="btn sm" to={`/du-kien-xuat?so=${r.o.id}`}>📅 Lập dự kiến xuất</Link> : null)
+      : hasRole('thu_kho') ? <Link className="btn sm primary" to={`/kho/out?order=${r.o.id}`}>📤 Lập phiếu xuất</Link> : null;
+    if (r.virtual === 'alloc') return hasRole('ke_toan') ? <Link className={'btn sm' + (r.notIn ? '' : ' primary')} to={`/du-kien-xuat?so=${r.o.id}`}>📝 Lập DO</Link> : null;
     if (r.virtual) return isAdmin ? <Link className="btn sm primary" to={`/kho/in?order=${r.o.id}${r.type === 'DRT' ? '&src=drt' : ''}`}>📥 Lập phiếu nhập</Link> : null;
     if (m.status === 'cancelled') return null;
     return (
@@ -205,6 +214,7 @@ export default function SlipList({ kind, loai = '' }) {
         {m.status === 'wait_release' && <Link className="btn sm" to="/kho/giai-chap">🔓 Giải chấp</Link>}
         <Link className="btn sm" to={`/kho/phieu/${m.id}/in`} target="_blank">🖨</Link>
         {m.type === 'out' && <Link className="btn sm" to={`/kho/phieu/${m.id}/soan`} target="_blank" title="Phiếu soạn hàng">📋</Link>}
+        {m.type === 'out' && r.o?.type === 'SO' && <DrtFromMove mv={m} so={r.o} />}
         {m.type === 'in' && m.status === 'posted' && printsLabels(m.warehouse) && <Link className="btn sm" to={`/kho/phieu/${m.id}/nhan`} target="_blank" title="In nhãn pallet">🏷️</Link>}
         {canEditSlip(m, { isAdmin, hasRole, inMyWarehouses }) && <button type="button" className="btn sm" onClick={() => setEdit(m.id)}>✏️ Sửa</button>}
       </>
@@ -273,7 +283,7 @@ export default function SlipList({ kind, loai = '' }) {
       [isDO ? 'Khách / tuyến' : 'NCC / tuyến']: party(r), Kho: r.m.warehouse, 'Công ty': r.o?.company || r.m.company || '',
       'Mã hàng': l.item, 'Tên hàng': l.itemName || '', Lot: l.lot || '', 'Vị trí': l.location || '', 'Số kg': n(l.kg), 'Pallet': n(l.pallets), 'Số bao': n(l.bags),
       'Số xe': r.m.plate || '', 'Đơn vị vận tải': carrierCodeOf(r.m) || carrierCodeOf(r.alloc), 'Tài xế': r.m.driverName || '',
-      'Tình trạng': r.virtual === 'order' ? 'Chờ lập DO / phiếu xuất' : r.virtual === 'plan' ? 'Chờ lập phiếu xuất (dự kiến xuất)' : r.virtual === 'alloc' ? (r.notIn ? `Chờ hàng về (${r.alloc.poId})` : 'Chờ lập phiếu xuất (kế hoạch phân bổ)') : r.virtual ? 'Đang đi đường · chưa lập phiếu nhập' : stepOf(r.m).label.replace(/^\S+\s/, ''),
+      'Tình trạng': r.virtual === 'order' ? (r.type === 'SO' ? 'SO chưa có DO · chờ lập DO' : 'Chờ lập phiếu xuất') : r.virtual === 'sale' ? 'Dự kiến của Sale · chờ xác nhận DO' : r.virtual === 'plan' ? 'Chờ lập phiếu xuất (DO)' : r.virtual === 'alloc' ? (r.notIn ? `Chờ hàng về (${r.alloc.poId})` : 'Chờ lập DO (kế hoạch phân bổ)') : r.virtual ? 'Đang đi đường · chưa lập phiếu nhập' : stepOf(r.m).label.replace(/^\S+\s/, ''),
       [isDO ? 'Đơn còn phải xuất (kg)' : 'Đơn còn phải nhập (kg)']: orderLeft(r) ?? '',
     })));
     exportSheets(`${isDO ? 'Phieu_xuat_DO_day_du' : 'Don_cho_nhap_day_du'}_${range.from}_${range.to}`, { [isDO ? 'DO' : 'Đơn chờ nhập']: out.length ? out : [{ Ngày: '' }] });

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { useCollection, useOrders, usePendingIn, useTrips, useWaitingOut } from './hooks';
-import { OPEN_PLAN, planLeft, usePlans } from './shipPlans';
+import { isSalePlan, OPEN_PLAN, planLeft, usePlans } from './shipPlans';
 import { useMovesRange } from './slips';
 import { splitConts, leftKg, lineDue, lineFrom, lineShip, lineTo, lineWh, OPEN_STATUSES, stoRoute, transitKg } from './orders';
 import { ACTIVE, ST, vnDate } from './trips';
@@ -211,8 +211,15 @@ export function nextAction(r, { hasRole, isAdmin }) {
   if (r.kind === 'out') {
     if (r.stage === 'release') return hasRole('ke_toan', 'thu_kho') ? { to: '/kho/giai-chap', label: '🔓 Giải chấp' } : null;
     if (r.stage === 'truck') return hasRole('thu_kho') ? { to: '/xe/thu-kho', label: '🚚 Điều phối xe' } : null;
+    const live = (r.plans || []).filter((x) => (x.lines || []).some((l) => planLeft(l) > EPS));
+    const p = live.find((x) => !isSalePlan(x));
+    // SO phải qua DO (14/12/2026): chưa có DO → kế toán kho lập DO / xác nhận dự kiến của Sale; STO vẫn lập phiếu xuất thẳng
+    if (r.type === 'SO' && !p) {
+      if (!hasRole('ke_toan')) return null;
+      const sp = live.find(isSalePlan);
+      return sp ? { to: `/du-kien-xuat?xac-nhan=${sp.id}`, label: '✔ Xác nhận DO', primary: r.stage === 'make' } : { to: `/du-kien-xuat?so=${r.id}`, label: '📝 Lập DO', primary: r.stage === 'make' };
+    }
     if (!hasRole('thu_kho')) return null;
-    const p = (r.plans || []).find((x) => (x.lines || []).some((l) => planLeft(l) > EPS));
     if (p) return { to: `/kho/out?plan=${p.id}`, label: '📤 Lập phiếu xuất', primary: r.stage === 'make' };
     return { to: `/kho/out?order=${r.id}`, label: '📤 Lập phiếu xuất', primary: r.stage === 'make' };
   }

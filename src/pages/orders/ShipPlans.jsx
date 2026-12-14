@@ -7,7 +7,8 @@ import { OPEN_STATUSES, leftKg, lineDue, lineShip, lineWh } from '../../lib/orde
 import { useOrderSecrets, viewOrder } from '../../lib/orderSecrets';
 import { useOrderMoney } from '../../lib/orderMoney';
 import { isUSD } from '../../lib/currency';
-import { OPEN_PLAN, PLAN_STATUS, createPlan, planLeft, plannedByLine, updatePlan, usePlans } from '../../lib/shipPlans';
+import { OPEN_PLAN, PLAN_STATUS, createPlan, isSalePlan, planLeft, plannedByLine, updatePlan, usePlans } from '../../lib/shipPlans';
+import { whsForCo } from '../../lib/whGroups';
 import { exportSheets } from '../../lib/excel';
 import { vnDate } from '../../lib/trips';
 import { fmtDate, fmtNum, matchQ, norm } from '../../lib/utils';
@@ -23,7 +24,9 @@ const r3 = (x) => Math.round(x * 1000) / 1000;
 export default function ShipPlans() {
   const { hasRole, email, name } = useApp();
   const canPlan = hasRole('kinh_doanh', 'ke_toan');
-  const canOut = hasRole('thu_kho');
+  const whAcct = hasRole('ke_toan');
+  // Phiếu xuất lập ở Danh sách DO (không lập từ dự kiến của Sale)
+  const canOut = false;
   const { rows: plans, error } = usePlans();
   // Phiếu xuất đã lập nhưng chờ giải chấp hàng HTC (chưa trừ SO): khóa nút lập phiếu để không lập trùng
   const waitOut = useWaitingOut();
@@ -33,7 +36,7 @@ export default function ShipPlans() {
   // tự đóng để không còn treo "Chờ lập phiếu"
   const tried = useRef(new Set());
   useEffect(() => {
-    if (soLoading || !waitOut.loaded || !(canOut || canPlan)) return;
+    if (soLoading || !waitOut.loaded || !canPlan) return;
     for (const p of plans) {
       const o = soMap.get(p.orderId);
       if (!OPEN_PLAN.includes(p.status) || !o || OPEN_STATUSES.includes(o.status) || waitOut.get(p.orderId)?.ids?.length || tried.current.has(p.id)) continue;
@@ -58,13 +61,17 @@ export default function ShipPlans() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [edit, setEdit] = useState(params.get('so') ? { orderId: params.get('so') } : null);
+  // Mở từ Danh sách DO: ?xac-nhan=DK… → form Xác nhận DO của dự kiến đó
+  const confirmId = params.get('xac-nhan');
+  useEffect(() => { if (confirmId && !edit) { const p = plans.find((x) => x.id === confirmId); if (p) setEdit(p); } }, [confirmId, plans.length]); // eslint-disable-line react-hooks/exhaustive-deps
   // Mở thẳng form tạo dự kiến xuất từ menu / thanh yêu thích (?new=1)
   useEffect(() => { if (params.get('new') === '1' && canPlan) setEdit({}); }, [params.get('new')]); // eslint-disable-line react-hooks/exhaustive-deps
   const [err, setErr] = useState('');
 
   const list = useMemo(() => {
     const f = norm(q);
-    return plans.filter((p) => (fStatus === 'all' || (fStatus === 'open' ? OPEN_PLAN.includes(p.status) : p.status === fStatus))
+    return plans.filter((p) => (isSalePlan(p) || p.confirmedAt) && (fStatus === 'all' || (fStatus === 'open' ? isSalePlan(p) && OPEN_PLAN.includes(p.status)
+      : fStatus === 'confirmed' ? !isSalePlan(p) && p.status !== 'cancelled' : p.status === fStatus))
       && (!from || (p.date || '') >= from) && (!to || (p.date || '') <= to)
       && (!f || norm([p.id, p.orderId, p.orderRef, p.partyCode, p.partyName, p.salesName, p.sales, p.note, ...(p.lines || []).flatMap((l) => [l.item, l.itemName, l.shipCode])].join(' ')).includes(f)))
       .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || a.id.localeCompare(b.id));
@@ -102,18 +109,21 @@ export default function ShipPlans() {
   return (
     <div>
       <div className="page-head">
-        <h1>📅 Dự kiến xuất kho</h1>
+        <h1>📅 Dự kiến xuất kho (Sale)</h1>
         <div className="actions">
-          {canPlan && <button className="btn primary" onClick={() => setEdit({})}>＋ Tạo dự kiến xuất</button>}
+          {canPlan && <button className="btn primary" onClick={() => setEdit({})}>{whAcct ? '＋ Lập DO' : '＋ Tạo dự kiến xuất'}</button>}
+          <Link className="btn" to="/don-hang?tab=DO">🚚 Danh sách DO</Link>
         </div>
       </div>
       <p className="hint">
-        Sale lập dự kiến xuất từ đơn bán (SO) của mình: số lượng cần xuất và mã giao, không cần chọn kho.
-        Quản trị kho / thủ kho căn cứ vào đây bấm <b>📤 Lập phiếu xuất</b>; phiếu xuất lưu xong thì dự kiến tự chuyển <i>Đã lập phiếu xuất</i>.
+        Sale lập dự kiến xuất từ đơn bán (SO) của mình: mã hàng, số lượng, mã giao, ngày; không chọn kho.
+        Kế toán kho xem danh sách này, bấm <b>✔ Xác nhận DO</b> để chọn kho, vận tải → dự kiến thành DO ở <Link to="/don-hang?tab=DO">Danh sách DO</Link> và lập phiếu xuất từ đó.
+        DO do kế toán kho / quản trị lập không hiện ở đây.
       </p>
       <div className="filters">
         <Select value={fStatus} onChange={(e) => setFStatus(e.target.value)}>
-          <option value="open">Chờ lập phiếu (còn mở)</option>
+          <option value="open">Chờ kế toán kho xác nhận</option>
+          <option value="confirmed">Đã xác nhận DO</option>
           <option value="done">Đã lập phiếu xuất</option>
           <option value="cancelled">Đã hủy</option>
           <option value="all">Tất cả</option>
@@ -168,7 +178,9 @@ export default function ShipPlans() {
                     <td className="num">{kg(l.qtyKg)}</td>
                     <td className="num">{Number(l.doneKg) ? kg(l.doneKg) : ''}</td>
                     {!i && <>
-                      <td rowSpan={ls.length}><span className={'badge ' + (PLAN_STATUS[p.status]?.tone || '')}>{PLAN_STATUS[p.status]?.label || p.status}</span>
+                      <td rowSpan={ls.length}>{isSalePlan(p) && open ? <span className="badge amber">⏳ Chờ kế toán kho xác nhận</span>
+                        : <>{p.confirmedAt && <div><span className="badge green" title={`Xác nhận lúc ${fmtDate(p.confirmedAt)} bởi ${p.confirmedByName || p.confirmedBy || ''}`}>✔ Đã xác nhận DO</span></div>}
+                          <span className={'badge ' + (PLAN_STATUS[p.status]?.tone || '')}>{PLAN_STATUS[p.status]?.label || p.status}</span></>}
                         {waitIds.length > 0 && <div><Link className="badge amber" to="/kho/giai-chap" title={`Phiếu xuất chờ giải chấp: ${waitIds.join(', ')}`}>⏳ Chờ giải chấp ({waitIds.length})</Link></div>}
                         {(p.movementIds || []).length > 0 && <div className="small">{p.movementIds.map((m) => <Link key={m} className="mono" to={`/kho/phieu/${m}/in`} target="_blank" style={{ marginRight: 4 }}>{m}</Link>)}</div>}
                         {p.cancelReason && <div className="small">{p.cancelReason}</div>}
@@ -187,8 +199,9 @@ export default function ShipPlans() {
                           return shipsOfPlans(g).map((sc) => <div key={'g' + sc}><Link className="btn primary sm" to={gopLink(g, sc)} title={`1 xe giao ${g.length} đơn: ${g.map((x) => x.orderId).join(', ')}`}>
                             🚚 Xuất gộp 1 xe ({g.length} đơn){shipsOfPlans(g).length > 1 ? ` · ${sc || 'chưa có mã giao'}` : ''}</Link></div>);
                         })()}
-                        {open && canPlan && p.status === 'open' && <button className="btn sm" onClick={() => setEdit(p)}>✎ Sửa</button>}
-                        {open && canPlan && p.status === 'open' && <button className="btn sm danger" onClick={() => cancel(p)}>Hủy</button>}
+                        {open && whAcct && isSalePlan(p) && <button className="btn sm primary" onClick={() => setEdit(p)}>✔ Xác nhận DO</button>}
+                        {open && canPlan && !whAcct && isSalePlan(p) && p.status === 'open' && <button className="btn sm" onClick={() => setEdit(p)}>✎ Sửa</button>}
+                        {open && canPlan && isSalePlan(p) && p.status === 'open' && <button className="btn sm danger" onClick={() => cancel(p)}>Hủy</button>}
                         {p.status === 'partial' && (canOut || canPlan) && <button className="btn sm" onClick={() => markDone(p)}>✓ Xong</button>}
                       </td>
                     </>}
@@ -200,7 +213,7 @@ export default function ShipPlans() {
         )}
       </div>
       {edit && <PlanForm plan={edit.id ? edit : null} orderId={edit.orderId || ''} plans={plans}
-        onClose={() => { setEdit(null); if (params.get('so') || params.get('new')) setParams({}); }} />}
+        onClose={() => { setEdit(null); if (params.get('so') || params.get('new') || confirmId) setParams({}); }} />}
     </div>
   );
 }
@@ -209,8 +222,14 @@ export default function ShipPlans() {
 // Tích nhiều dòng của nhiều SO cùng khách, cùng công ty xuất = 1 xe đi nhiều đơn: lưu mỗi SO 1 dự kiến, chung mã gộp xe
 // DO (lệnh giao hàng): mở từ SO (?so=… / nút Lập DO) thì form hiện sẵn MỌI dòng còn lại của SO:
 // tick ☑ = dòng xuất, bỏ tick = dòng không xuất lần này (vẫn còn trên SO cho DO sau); sửa SL thực xuất từng dòng
+// 14/12/2026 (LE): Sale (kinh doanh) lập DỰ KIẾN XUẤT: chỉ mã hàng, số lượng, mã giao, ngày (không kho, không vận tải) → nằm ở Dự kiến xuất kho (Sale);
+// kế toán kho xem dự kiến, bấm ✔ Xác nhận DO (chọn kho, vận tải) → thành DO ở Danh sách DO. Kế toán kho / quản trị lập DO thì chọn kho luôn (lập DO = đã xác nhận xuất).
 export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
-  const { email, name } = useApp();
+  const { email, name, hasRole } = useApp();
+  const whAcct = hasRole('ke_toan');
+  const saleMode = !whAcct;
+  const confirmMode = whAcct && !!plan && isSalePlan(plan);
+  const warehouses = useCollection('warehouses').rows.filter((w) => w.active !== false);
   const { rows: orders } = useOrders('SO', true);
   const shipto = useCollection('shipto').rows;
   // Đơn giá: chỉ hiện khi người dùng được xem trường giá (giá bán riêng tư theo Sale / người được xem)
@@ -224,7 +243,7 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
   const carriers = useCollection('carriers').rows.filter((c) => c.active !== false);
   const [carrier, setCarrier] = useState(plan?.carrier ?? initCarrier ?? null);
   // Dòng đã chọn: `${SO}#${dòng}` → { qty, ship }
-  const [sel, setSel] = useState(() => Object.fromEntries((plan?.lines || []).map((l) => [`${plan.orderId}#${l.orderLine}`, { qty: String(l.qtyKg), ship: l.shipCode || '' }])));
+  const [sel, setSel] = useState(() => Object.fromEntries((plan?.lines || []).map((l) => [`${plan.orderId}#${l.orderLine}`, { qty: String(l.qtyKg), ship: l.shipCode || '', wh: l.warehouse || '' }])));
   const [q, setQ] = useState('');
   const [fCo, setFCo] = useState('');
   // Mở từ 1 SO / sửa DO: bảng chọn dòng (gộp SO khác cùng xe) thu gọn, chỉ hiện dòng của SO đó
@@ -266,7 +285,7 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
     const rs = all.filter((r) => r.o.id === orderId && r.free > 0.001);
     if (!rs.length) return;
     setQ(rs[0].o.partyCode || '');
-    setSel(Object.fromEntries(rs.map((r) => [r.key, { qty: String(r3(r.free)), ship: defShip(r) }])));
+    setSel(Object.fromEntries(rs.map((r) => [r.key, { qty: String(r3(r.free)), ship: defShip(r), wh: r.wh || '' }])));
   }, [all.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const defShip = (r) => {
     const my = shipsOf(r.o.partyCode);
@@ -274,7 +293,7 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
   };
   const toggle = (r) => setSel((x) => {
     if (x[r.key]) { const { [r.key]: _gone, ...rest } = x; return rest; }
-    return { ...x, [r.key]: { qty: r.free > 0.001 ? String(r3(r.free)) : '', ship: defShip(r) } };
+    return { ...x, [r.key]: { qty: r.free > 0.001 ? String(r3(r.free)) : '', ship: defShip(r), wh: r.wh || '' } };
   });
   const setOne = (k, patch) => setSel((x) => ({ ...x, [k]: { ...x[k], ...patch } }));
 
@@ -298,8 +317,9 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
     if (chosen.some(clash)) return setErr('Chỉ gộp 1 xe các dòng cùng khách hàng và cùng công ty xuất. Bỏ tích các dòng khác khách / khác công ty.');
     const byOrder = new Map();
     for (const r of chosen) {
-      const { qty, ship } = sel[r.key];
+      const { qty, ship, wh } = sel[r.key];
       const v = Number(qty) || 0;
+      if (!saleMode && !wh) return setErr(`${r.o.id} · dòng ${r.l.no} ${r.l.item}: chọn kho xuất.`);
       if (v <= 0) return setErr(`${r.o.id} · dòng ${r.l.no} ${r.l.item}: nhập SL thực xuất, hoặc bỏ tick nếu dòng này không xuất.`);
       const max = r.free * (1 + (Number(r.o.tolerancePct) || 0) / 100);
       if (v > max + 0.5) return setErr(`${r.o.id} · ${r.l.item}: chỉ còn ${kg(r.free)} kg chưa có dự kiến xuất (SO còn ${kg(r.left)} kg, các dự kiến khác ${kg(r.inPlans)} kg).`);
@@ -308,7 +328,7 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
       if (ship && my.length && !my.some((s) => s.shipCode === ship)) return setErr(`${r.o.id} · ${r.l.item}: mã giao ${ship} không thuộc khách ${r.o.partyCode}.`);
       if (!byOrder.has(r.o.id)) byOrder.set(r.o.id, { o: r.o, lines: [] });
       byOrder.get(r.o.id).lines.push({ orderLine: r.l.no, item: r.l.item, itemName: r.l.itemName || '', qtyKg: v, shipCode: ship || '',
-        shipAddress: shipto.find((s) => s.shipCode === ship)?.address || '', packing: r.l.packing || '', warehouse: r.wh });
+        shipAddress: shipto.find((s) => s.shipCode === ship)?.address || '', packing: r.l.packing || '', warehouse: saleMode ? '' : wh });
     }
     const groups = [...byOrder.values()];
     const groupId = groups.length > 1 ? `GD${Date.now().toString(36).toUpperCase()}` : '';
@@ -317,7 +337,8 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
       for (const g of groups) {
         const o = g.o._raw || g.o;
         const head = { orderId: o.id, orderRef: o.refNo || '', company: o.company || '', partyCode: o.partyCode || '', partyName: o.partyName || '',
-          sales: o.sales || '', salesName: o.salesName || '', date, note: note.trim(), carrier: carrierVal, ...ex.values(),
+          sales: o.sales || '', salesName: o.salesName || '', date, note: note.trim(), carrier: saleMode ? (plan?.carrier || '') : carrierVal, ...ex.values(),
+          kind: saleMode ? 'sale' : 'do', ...(confirmMode ? { confirmedAt: new Date().toISOString(), confirmedBy: email, confirmedByName: name || '' } : {}),
           ...(groupId ? { groupId, groupOrders: groups.map((x) => x.o.id) } : {}) };
         if (plan) await updatePlan(plan.id, { ...head, lines: g.lines.map((l) => ({ ...l, doneKg: 0 })) }, { email, name });
         else await createPlan({ ...head, lines: g.lines }, { email, name });
@@ -331,7 +352,10 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
 
   const nOrders = new Set(chosen.map((r) => r.o.id)).size;
   return (
-    <Modal title={plan ? `Sửa DO ${plan.id} · ${plan.orderId}` : soId ? `Lập DO (lệnh giao hàng) cho ${soId}` : 'Lập DO (lệnh giao hàng)'} onClose={onClose} wide cls="do-form">
+    <Modal title={confirmMode ? `✔ Xác nhận DO từ dự kiến xuất ${plan.id} · ${plan.orderId}` : saleMode ? (plan ? `Sửa dự kiến xuất ${plan.id} · ${plan.orderId}` : `Dự kiến xuất kho${soId ? ` cho ${soId}` : ''}`)
+      : plan ? `Sửa DO ${plan.id} · ${plan.orderId}` : soId ? `Lập DO (lệnh giao hàng) cho ${soId}` : 'Lập DO (lệnh giao hàng)'} onClose={onClose} wide cls="do-form">
+      {saleMode && <p className="hint">Sale chỉ cần mã hàng, số lượng, mã giao và ngày dự kiến. Kế toán kho xem dự kiến, chọn kho và vận tải rồi xác nhận thành DO.</p>}
+      {confirmMode && <p className="hint">Dự kiến của Sale {plan.salesName || plan.sales || ''}: chọn <b>kho xuất</b> từng dòng (và đơn vị vận tải nếu có), sửa số lượng nếu cần, bấm <b>✔ Xác nhận DO</b> → DO vào Danh sách DO để lập phiếu xuất.</p>}
       {soHead && (
         <div className="do-so-head">
           <span><span className="small">Đơn bán</span> <b className="mono">{soHead.id}</b>{soHead.refNo ? <span className="small"> · Ecount {soHead.refNo}</span> : null}</span>
@@ -344,8 +368,8 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
       {soId && !soHead && <div className="hint" style={{ color: 'var(--amber)' }}>Đơn {soId} không còn dòng nào phải giao (đã giao đủ, đã có DO cho toàn bộ, hoặc đã đóng).</div>}
       <div className="form-grid">
         <Field label="Ngày dự kiến xuất" required><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-        <Field label="Đơn vị vận tải"><WithAdd cat="carriers" onAdded={(id) => setCarrier(id)}><Select value={carrierVal} onChange={(e) => setCarrier(e.target.value)}>
-          <option value="">-- Chưa chỉ định --</option>{carriers.map((c) => <option key={c.code} value={c.code}>{c.code} – {c.name}</option>)}</Select></WithAdd></Field>
+        {!saleMode && <Field label="Đơn vị vận tải"><WithAdd cat="carriers" onAdded={(id) => setCarrier(id)}><Select value={carrierVal} onChange={(e) => setCarrier(e.target.value)}>
+          <option value="">-- Chưa chỉ định --</option>{carriers.map((c) => <option key={c.code} value={c.code}>{c.code} – {c.name}</option>)}</Select></WithAdd></Field>}
         <Field label="Ghi chú"><input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
       </div>
       <ExtraFields ex={ex} />
@@ -358,8 +382,8 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
             <table className="do-lines">
               <thead><tr>
                 <th title="Tick = xuất; bỏ tick = không xuất lần này"><input type="checkbox" checked={chosen.length === doRows.length} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && chosen.length < doRows.length; }}
-                  onChange={(e) => setSel(e.target.checked ? Object.fromEntries(doRows.map((r) => [r.key, sel[r.key] || { qty: r.free > 0.001 ? String(r3(r.free)) : '', ship: defShip(r) }])) : {})} /> Xuất</th>
-                {nOrders > 1 && <th>Đơn bán</th>}<th>Dòng</th><th>Mã hàng</th><th>Kiện/Xá</th><th>Kho (theo SO)</th><th>Ngày giao</th>{priceField && <th className="num">{priceField.label}</th>}
+                  onChange={(e) => setSel(e.target.checked ? Object.fromEntries(doRows.map((r) => [r.key, sel[r.key] || { qty: r.free > 0.001 ? String(r3(r.free)) : '', ship: defShip(r), wh: r.wh || '' }])) : {})} /> Xuất</th>
+                {nOrders > 1 && <th>Đơn bán</th>}<th>Dòng</th><th>Mã hàng</th><th>Kiện/Xá</th>{!saleMode && <th>Kho xuất <span className="req">*</span></th>}<th>Ngày giao</th>{priceField && <th className="num">{priceField.label}</th>}
                 <th className="num">SO đặt</th><th className="num">Đã giao</th><th className="num">DO khác</th><th className="num">Còn lập được</th>
                 <th className="num">SL thực xuất (kg)</th><th>Mã giao</th></tr></thead>
               <tbody>
@@ -374,7 +398,11 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
                       <td className="small">{r.l.no}</td>
                       <td><b>{r.l.item}</b><div className="small">{r.l.itemName}</div></td>
                       <td>{r.l.packing || ''}</td>
-                      <td className="small">{r.wh || 'chọn khi xuất'}</td>
+                      {!saleMode && <td style={{ minWidth: 170 }}>{on && <WithAdd cat="warehouses" onAdded={(id, rec) => setOne(r.key, { wh: rec?.code || id })}>
+                        <Select value={v.wh || ''} onChange={(e) => setOne(r.key, { wh: e.target.value })}>
+                          <option value="">-- Chọn kho --</option>
+                          {whsForCo(warehouses, r.o.company, v.wh).map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>)}
+                        </Select></WithAdd>}</td>}
                       <td>{fmtDate(r.due)}</td>
                       {priceField && <td className="num">{money(r)}</td>}
                       <td className="num">{kg(r.l.qtyKg)}</td>
@@ -399,7 +427,7 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
                   );
                 })}
               </tbody>
-              <tfoot><tr><td colSpan={(nOrders > 1 ? 11 : 10) + (priceField ? 1 : 0)}>Cộng thực xuất</td><td className="num"><b>{kg(chosen.reduce((a, r) => a + (Number(sel[r.key].qty) || 0), 0))}</b></td><td></td></tr></tfoot>
+              <tfoot><tr><td colSpan={(nOrders > 1 ? 11 : 10) + (priceField ? 1 : 0) - (saleMode ? 1 : 0)}>Cộng thực xuất</td><td className="num"><b>{kg(chosen.reduce((a, r) => a + (Number(sel[r.key].qty) || 0), 0))}</b></td><td></td></tr></tfoot>
             </table>
           </div>
           {nOrders > 1 && <p className="hint">Lưu thành {nOrders} DO (mỗi SO 1 DO) chung 1 mã gộp xe. Kho bấm <b>📤 Lập phiếu xuất gộp</b> sẽ ra 1 phiếu soạn hàng (cùng mã hàng gộp 1 dòng) và 1 phiếu giao hàng ghi đủ các SO.</p>}
@@ -452,7 +480,7 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
       </>}
       <ErrorBox error={err} />
       <div className="actions" style={{ marginTop: 12 }}>
-        <button className="btn primary" disabled={busy} onClick={save}>{busy ? 'Đang lưu…' : nOrders > 1 ? `Lưu DO (${nOrders} đơn, 1 xe)` : 'Lưu DO'}</button>
+        <button className="btn primary" disabled={busy} onClick={save}>{busy ? 'Đang lưu…' : confirmMode ? '✔ Xác nhận DO' : saleMode ? (nOrders > 1 ? `Lưu dự kiến xuất (${nOrders} đơn, 1 xe)` : 'Lưu dự kiến xuất') : nOrders > 1 ? `Lưu DO (${nOrders} đơn, 1 xe)` : 'Lưu DO'}</button>
         <button className="btn" onClick={onClose}>Đóng</button>
       </div>
     </Modal>

@@ -45,24 +45,38 @@ export function DrtButton({ so }) {
   );
 }
 
-export function DrtCreate({ so, onClose, onDone }) {
+// mv (tùy chọn, 14/12/2026): trả hàng từ 1 phiếu xuất của DO → chỉ các dòng của phiếu đó, tối đa số đã xuất trên phiếu; DRT ghi số phiếu xuất / DO gốc
+export function DrtCreate({ so, mv, onClose, onDone }) {
   const { email, name } = useApp();
   const drts = useOrders('DRT').rows;
   const warehouses = useCollection('warehouses').rows;
   const reasons = useCollection('reasons').rows;
   const max = useMemo(() => soReturnable(so, drts), [so, drts]);
-  const firstWh = (so.lines || []).map((l) => lineWh(so, l)).find(Boolean) || '';
+  const firstWh = mv?.warehouse || (so.lines || []).map((l) => lineWh(so, l)).find(Boolean) || '';
+  // Số đã xuất theo dòng SO trên phiếu xuất gốc (+ lot để ghi chú)
+  const mvKg = useMemo(() => {
+    if (!mv) return null;
+    const m = {};
+    for (const l of mv.lines || []) {
+      if (l.orderLine == null) continue;
+      const k = m[l.orderLine] ||= { kg: 0, lots: new Set(), gs: l.goodsStatus };
+      k.kg += Math.abs(n(l.kg)); if (l.lot) k.lots.add(l.lot);
+    }
+    return m;
+  }, [mv]);
   const [head, setHead] = useState({ date: vnDate(), warehouse: firstWh, note: '' });
-  const [lines, setLines] = useState(() => (so.lines || []).filter((l) => n(l.doneKg) - n(l.returnedKg) > 0.001).map((l) => ({
-    soLine: l.no, item: l.item, itemName: l.itemName || '', deliveredKg: n(l.doneKg), returnedKg: n(l.returnedKg), shipCode: lineShip(so, l),
-    qtyKg: '', reason: '', condition: RETURN_CONDITIONS[0], goodsStatus: ['KTC', 'HTC', 'DGC'].includes(l.goodsStatus) ? l.goodsStatus : 'KTC',
+  const [lines, setLines] = useState(() => (so.lines || []).filter((l) => n(l.doneKg) - n(l.returnedKg) > 0.001 && (!mvKg || mvKg[l.no])).map((l) => ({
+    soLine: l.no, item: l.item, itemName: l.itemName || '', deliveredKg: mvKg ? mvKg[l.no].kg : n(l.doneKg), returnedKg: n(l.returnedKg), shipCode: mv?.shipCode || lineShip(so, l),
+    lots: mvKg ? [...mvKg[l.no].lots].join(', ') : '',
+    qtyKg: '', reason: '', condition: RETURN_CONDITIONS[0], goodsStatus: ['KTC', 'HTC', 'DGC'].includes(mvKg?.[l.no]?.gs || l.goodsStatus) ? (mvKg?.[l.no]?.gs || l.goodsStatus) : 'KTC',
   })));
+  const maxOf = (l) => Math.min(max[l.soLine] || 0, mvKg ? mvKg[l.soLine]?.kg || 0 : Infinity);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
   const ex = useExtraFields('drtForm');
   const setL = (i, k, v) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
-  const all = () => setLines((ls) => ls.map((l) => ({ ...l, qtyKg: max[l.soLine] || 0 })));
+  const all = () => setLines((ls) => ls.map((l) => ({ ...l, qtyKg: maxOf(l) })));
   const total = lines.reduce((a, l) => a + n(l.qtyKg), 0);
 
   const save = async () => {
@@ -70,7 +84,7 @@ export function DrtCreate({ so, onClose, onDone }) {
     const pick = lines.filter((l) => n(l.qtyKg) > 0);
     if (!pick.length) return setErr('Nhập số kg trả về ít nhất 1 dòng.');
     for (const l of pick) {
-      if (n(l.qtyKg) > (max[l.soLine] || 0) + 0.001) return setErr(`${l.item}: chỉ được trả tối đa ${t(max[l.soLine])} kg (đã giao ${t(l.deliveredKg)}, đã trả / đang chờ trả phần còn lại).`);
+      if (n(l.qtyKg) > maxOf(l) + 0.001) return setErr(`${l.item}: chỉ được trả tối đa ${t(maxOf(l))} kg (${mv ? `phiếu xuất ${mv.id}` : 'đã giao'} ${t(l.deliveredKg)}, đã trả / đang chờ trả phần còn lại).`);
       if (!l.reason) return setErr(`${l.item}: chọn lý do trả hàng.`);
     }
     if (!head.warehouse) return setErr('Chọn kho nhận hàng trả về.');
@@ -81,8 +95,9 @@ export function DrtCreate({ so, onClose, onDone }) {
       const id = await createOrder({
         type: 'DRT', originalSoId: so.id, company: so.company || '', partyCode: so.partyCode || '', partyName: so.partyName || '', sales: so.sales || '',
         shipCode: ship, warehouse: head.warehouse, warehouses: [head.warehouse], date: head.date, dueDate: head.date, note: head.note.trim(), tolerancePct: 0, ...ex.values(),
+        ...(mv ? { fromMoveId: mv.id, ...(mv.planId ? { fromDoId: mv.planId } : {}) } : {}),
         lines: pick.map((l) => ({ soLine: l.soLine, item: l.item, itemName: l.itemName, deliveredKg: l.deliveredKg, qtyKg: Math.round(n(l.qtyKg) * 1000) / 1000,
-          reason: l.reason, condition: l.condition, goodsStatus: l.goodsStatus, warehouse: head.warehouse, dueDate: head.date, shipCode: l.shipCode || ship, note: '' })),
+          reason: l.reason, condition: l.condition, goodsStatus: l.goodsStatus, warehouse: head.warehouse, dueDate: head.date, shipCode: l.shipCode || ship, note: l.lots ? `Lot ${l.lots}` : '' })),
       }, { email, name }, {});
       setDone(id);
       onDone?.(id);
@@ -93,7 +108,7 @@ export function DrtCreate({ so, onClose, onDone }) {
   };
 
   return (
-    <Modal title={`↩ Tạo đơn trả hàng (DRT) từ ${so.id}`} onClose={onClose} wide>
+    <Modal title={`↩ Tạo đơn trả hàng (DRT) từ ${mv ? `phiếu xuất ${mv.id}${mv.planId ? ` · DO ${mv.planId}` : ''} · ` : ''}${so.id}`} onClose={onClose} wide>
       {done ? (
         <>
           <div className="ok-box">Đã lập <b className="mono">{done}</b>. Đơn nằm ở <b>IB · Danh sách đơn chờ nhập</b>: kho lập phiếu nhập kho theo {done} (MVT 651), khi thủ kho nhận hàng thì tồn kho và phần "khách trả về" của {so.id} tự cập nhật.</div>
@@ -121,13 +136,13 @@ export function DrtCreate({ so, onClose, onDone }) {
           <ExtraFields ex={ex} />
           <div className="table-wrap" style={{ margin: '10px 0' }}>
             <table>
-              <thead><tr><th>Dòng SO</th><th>Mã hàng</th><th>Tên hàng</th><th className="num">Đã giao</th><th className="num">Đã trả</th><th className="num">Còn được trả</th>
+              <thead><tr><th>Dòng SO</th><th>Mã hàng</th><th>Tên hàng</th>{mv && <th>Lot</th>}<th className="num">{mv ? 'Đã xuất (phiếu)' : 'Đã giao'}</th><th className="num">Đã trả</th><th className="num">Còn được trả</th>
                 <th className="num">Số kg trả về</th><th>Lý do</th><th>Tình trạng hàng</th><th>TTHH khi nhập</th></tr></thead>
               <tbody>{lines.map((l, i) => (
                 <tr key={l.soLine}>
-                  <td>{l.soLine}</td><td>{l.item}</td><td>{l.itemName}</td><td className="num">{t(l.deliveredKg)}</td><td className="num">{t(l.returnedKg)}</td>
-                  <td className="num"><b>{t(max[l.soLine])}</b></td>
-                  <td><input type="number" min="0" step="any" style={{ width: 110 }} value={l.qtyKg} onChange={(e) => setL(i, 'qtyKg', e.target.value)} disabled={!(max[l.soLine] > 0)} /></td>
+                  <td>{l.soLine}</td><td>{l.item}</td><td>{l.itemName}</td>{mv && <td className="small">{l.lots}</td>}<td className="num">{t(l.deliveredKg)}</td><td className="num">{t(l.returnedKg)}</td>
+                  <td className="num"><b>{t(maxOf(l))}</b></td>
+                  <td><input type="number" min="0" step="any" style={{ width: 110 }} value={l.qtyKg} onChange={(e) => setL(i, 'qtyKg', e.target.value)} disabled={!(maxOf(l) > 0)} /></td>
                   <td>
                     <WithAdd cat="reasons" preset={{ appliesTo: 'Nhập kho' }} onAdded={(id, r) => setL(i, 'reason', r?.name || id)}>
                       <Select value={l.reason} onChange={(e) => setL(i, 'reason', e.target.value)} style={{ minWidth: 160 }}>
@@ -253,7 +268,7 @@ function DrtDetail({ o, onClose }) {
         <table>
           <thead><tr><th>#</th><th>Dòng SO</th><th>Mã hàng</th><th>Tên hàng</th><th className="num">Đã giao (SO)</th><th className="num">Trả về</th><th className="num">Đã nhận về</th><th className="num">Còn chờ</th><th>Lý do</th><th>Tình trạng</th><th>TTHH</th></tr></thead>
           <tbody>{o.lines.map((l) => (
-            <tr key={l.no}><td>{l.no}</td><td>{l.soLine}</td><td>{l.item}</td><td>{l.itemName}</td><td className="num">{t(l.deliveredKg)}</td><td className="num">{t(l.qtyKg)}</td><td className="num">{t(l.doneKg)}</td>
+            <tr key={l.no}><td>{l.no}</td><td>{l.soLine}</td><td>{l.item}</td><td>{l.itemName}</td>{mv && <td className="small">{l.lots}</td>}<td className="num">{t(l.deliveredKg)}</td><td className="num">{t(l.qtyKg)}</td><td className="num">{t(l.doneKg)}</td>
               <td className="num"><b>{OPEN_STATUSES.includes(o.status) ? t(leftKg(l)) : '–'}</b>{pendIn.get(o.id)?.byLine?.[l.no] ? <div className="small" style={{ color: 'var(--amber)' }}>đã lập phiếu chờ nhận {t(pendIn.get(o.id).byLine[l.no])}</div> : null}</td>
               <td>{l.reason}</td><td>{l.condition}</td><td>{l.goodsStatus}</td></tr>
           ))}</tbody>
@@ -279,5 +294,19 @@ function DrtDetail({ o, onClose }) {
       <ErrorBox error={err} />
       {o.history?.length > 0 && <details><summary className="small">Lịch sử</summary><ul className="small">{o.history.map((h, i) => <li key={i}>{h.at?.slice(0, 16).replace('T', ' ')} · {h.byName || h.by}: {h.action}</li>)}</ul></details>}
     </Modal>
+  );
+}
+
+// Nút ↩ Trả hàng trên dòng phiếu xuất của DO (Danh sách DO): lập DRT theo đúng phiếu xuất đó
+export function DrtFromMove({ mv, so }) {
+  const { hasRole } = useApp();
+  const [open, setOpen] = useState(false);
+  if (!so || so.type !== 'SO' || mv.type !== 'out' || mv.status !== 'posted' || !canMakeDrt(hasRole)) return null;
+  if (!(so.lines || []).some((l) => n(l.doneKg) - n(l.returnedKg) > 0.001)) return null;
+  return (
+    <>
+      <button type="button" className="btn sm" onClick={() => setOpen(true)} title={`Khách trả lại hàng của phiếu xuất ${mv.id}: lập đơn trả hàng (DRT)`}>↩ Trả hàng</button>
+      {open && <DrtCreate so={so} mv={mv} onClose={() => setOpen(false)} />}
+    </>
   );
 }

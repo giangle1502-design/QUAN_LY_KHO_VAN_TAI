@@ -90,7 +90,9 @@ export function MoveButtons({ o, sm, pend, wait }) {
   const outFull = canOut && !!wait?.ids?.length && !mine('out', (l) => (leftKg(l) - (wait.byLine?.[l.no] || 0) > 0.001 ? 1 : 0));
   return (
     <>
-      {canOut && !outFull && <Link className={cls} onClick={stop} to={`/kho/out?order=${o.id}`}>📤 Lập phiếu xuất kho</Link>}
+      {canOut && !outFull && (o.type === 'SO'
+        ? sm && hasRole('ke_toan') && <Link className={cls} onClick={stop} to={`/du-kien-xuat?so=${o.id}`} title="SO phải lập DO trước, phiếu xuất lập từ Danh sách DO">📝 Lập DO</Link>
+        : <Link className={cls} onClick={stop} to={`/kho/out?order=${o.id}`}>📤 Lập phiếu xuất kho</Link>)}
       {outFull && <Link className={'btn' + (sm ? ' sm' : '')} onClick={stop} to="/kho/giai-chap" style={{ opacity: 0.55 }}
         title={`Đã lập đủ phiếu xuất cho đơn, đang chờ giải chấp hàng HTC: ${wait.ids.join(', ')}. Bấm để mở Chờ giải chấp.`}>⏳ Đã lập phiếu xuất ({wait.ids.length}) · chờ giải chấp</Link>}
       {canIn && !inFull && <Link className={cls} onClick={stop} to={`/kho/in?order=${o.id}`}>📥 Lập phiếu nhập kho</Link>}

@@ -540,10 +540,13 @@ export function Dock() {
 }
 
 // ---------------------------------------------------------------- Giao hàng
+// Admin và điều phối vận tải (chỉ chuyến của đơn vị mình) xác nhận chuyến đã giao khi tài xế chưa bấm trên link
 export function Delivery() {
+  const { isAdmin, myCarrier } = useApp();
   const [wh, setWh] = useOpWarehouse();
   const [q, setQ] = useState('');
-  const { rows, error } = useTrips([ST.WAITING_DELIVERY], wh);
+  const { rows: all, error } = useTrips([ST.WAITING_DELIVERY], wh);
+  const rows = isAdmin ? all : all.filter((t) => myCarrier && t.carrier === myCarrier && t.source === 'plan');
   const [act, err] = useTripAction();
   const list = rows.filter((t) => matchesTrip(t, q)).sort(byTime('gateExitTime'));
 
