@@ -24,7 +24,7 @@ import { Modal, RowOpen } from '../../components/ui';
 // - Mỗi dòng = 1 dòng hàng của PO; ô thông tin chung của PO (NCC, LC, tờ khai…) sửa ở dòng nào cũng áp cho cả PO.
 // - Sửa xong ô là lưu ngay (Enter / Tab / bấm ra ngoài). Giá trị hiện ngay, lưu chạy nền: không có vòng quay chờ.
 //   Ô đang lưu có vạch vàng mờ, lưu lỗi thì ô đỏ (rê chuột xem lý do) và giữ giá trị vừa gõ để sửa lại.
-// - Phím như Excel: mũi tên di chuyển, Enter / F2 / gõ chữ để sửa, Delete xóa ô, Ctrl+C / Ctrl+V chép / dán nhiều ô từ Excel.
+// - Nhấp đúp (hoặc Enter / F2) mới sửa ô; mũi tên di chuyển, Delete xóa ô (hỏi lại), Ctrl+C / Ctrl+V chép / dán nhiều ô từ Excel.
 // - Dòng trống cuối bảng: gõ (hoặc dán nhiều dòng từ Excel) đủ Công ty, Nhà cung cấp, Mã hàng, Số lượng → tự lập PO
 //   khi rời dòng. Cùng Số Ecount / Số CT + công ty + NCC với PO đang mở thì thêm dòng vào PO đó.
 // ============================================================================
@@ -318,11 +318,11 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
     if (mv === 'down') move(1, 0); else if (mv === 'right') move(0, 1); else if (mv === 'left') move(0, -1);
     setTimeout(focusGrid, 0);
   };
-  // Bấm 1 lần vào ô được sửa là mở ô nhập ngay (nhập trực tiếp như bảng tính); ô chỉ xem thì chỉ chọn ô
+  // 14/12/2026 (LE): bấm 1 lần chỉ chọn ô; nhấp đúp (hoặc Enter / F2) mới mở ô nhập, tránh bấm nhầm làm mất dữ liệu
   const clickCell = (r, c, ev) => {
     setAct({ r, c });
     const row = rows[r]; const col = shown[c];
-    if (row && col && cellEditable(row, col)) {
+    if (ev.detail >= 2 && row && col && cellEditable(row, col)) {
       ev.preventDefault();
       if (col.f.type === 'checkbox') { commit(row, col, !rawOf(row, col)); return; }
       setEdit({ r, c });
@@ -340,8 +340,10 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
     else if (k === 'Home') { e.preventDefault(); setAct({ r: e.ctrlKey ? 0 : r0, c: 0 }); }
     else if (k === 'End') { e.preventDefault(); setAct({ r: e.ctrlKey ? rows.length - 1 : r0, c: shown.length - 1 }); }
     else if (k === 'Enter' || k === 'F2') { e.preventDefault(); startEdit(r0, c0); }
-    else if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); const row = rows[r0]; const col = shown[c0]; if (row && col && cellEditable(row, col)) commit(row, col, col.f.type === 'checkbox' ? false : ''); }
-    else if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); startEdit(r0, c0, k); }
+    else if (k === 'Delete' || k === 'Backspace') {
+      e.preventDefault(); const row = rows[r0]; const col = shown[c0];
+      if (row && col && cellEditable(row, col) && String(rawOf(row, col) ?? '') !== '' && window.confirm(`Xóa nội dung ô "${col.label || col.f.label}"?`)) commit(row, col, col.f.type === 'checkbox' ? false : '');
+    }
   };
   const onCopy = (e) => {
     if (edit || !rows[r0] || !shown[c0]) return;
@@ -396,7 +398,7 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
     <div className="og">
       <div className="og-bar">
         <span className="small">
-          {saving ? <span className="og-saving">● Đang lưu {saving} ô…</span> : lastSaved ? <span className="og-ok">✓ Đã lưu lúc {lastSaved}</span> : 'Bấm vào ô rồi gõ để sửa; Enter / Tab / bấm ra ngoài là lưu ngay. Dán (Ctrl+V) được nhiều ô từ Excel.'}
+          {saving ? <span className="og-saving">● Đang lưu {saving} ô…</span> : lastSaved ? <span className="og-ok">✓ Đã lưu lúc {lastSaved}</span> : 'Nhấp đúp vào ô (hoặc chọn ô rồi Enter / F2) để sửa; Enter / Tab / bấm ra ngoài là lưu ngay. Dán (Ctrl+V) được nhiều ô từ Excel.'}
           {errs.length > 0 && <> · <b className="req">{errs.length} ô lưu lỗi</b> (ô đỏ, rê chuột xem lý do) <button type="button" className="btn sm ghost" onClick={clearErrs}>Bỏ các thay đổi lỗi</button></>}
         </span>
         <div className="actions" style={{ marginLeft: 'auto' }}>
