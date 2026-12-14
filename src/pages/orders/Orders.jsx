@@ -22,7 +22,6 @@ import Balance from './Balance';
 import SlipList from './Slips';
 import SOForm from './SOForm';
 import OrderGrid from './OrderGrid';
-import { ScanButton } from '../../components/ScanSlip';
 import { MuaImportButton } from './MuaImport';
 import PortFlowBox, { PortFlowBadge } from './PortFlowBox';
 import DrtList, { DrtButton } from './Returns';
@@ -35,7 +34,6 @@ import { useCollection, usePendingIn, useWaitingOut } from '../../lib/hooks';
 import { useShortfall } from '../../lib/shortfall';
 import { dragHeadProps, orderCols } from '../../lib/colOrder';
 import Select from '../../components/Select';
-import { EcountChangeBanner } from '../../components/EcountChangeBanner';
 import DynamicFilterPanel, { AdvButton, activeConds, applyFilter, EMPTY_FILTER } from '../../components/DynamicFilterPanel';
 import MultiPick from '../../components/MultiPick';
 import { SortButton, ViewPresets, useTableTools } from '../../components/TableTools';
@@ -142,12 +140,12 @@ export default function Orders() {
       {tab === 'can-doi' ? <Balance /> : tab === 'DO' ? <SlipList key={"DO" + (params.get('loai') || '')} kind="DO" loai={params.get('loai') || ''} /> : tab === 'cho-nhap' ? <SlipList key={"IN" + (params.get('loai') || '')} kind="IN" loai={params.get('loai') || ''} />
         : tab === 'DRT' ? <DrtList initialQ={params.get('q') || ''} />
         : tab === 'RTV' ? <RtvList initialQ={params.get('q') || ''} />
-        : <OrderList key={tab} type={tab} initialQ={params.get('q') || ''} startNew={params.get('new') === '1'} startScan={params.get('scan') === '1'} onNewDone={() => setParams({ tab })} />}
+        : <OrderList key={tab} type={tab} initialQ={params.get('q') || ''} startNew={params.get('new') === '1'} onNewDone={() => setParams({ tab })} />}
     </div>
   );
 }
 
-function OrderList({ type, initialQ = '', startNew = false, startScan = false, onNewDone }) {
+function OrderList({ type, initialQ = '', startNew = false, onNewDone }) {
   const pendIn = usePendingIn();
   const waitOut = useWaitingOut();
   const meta = ORDER_TYPES[type];
@@ -194,12 +192,6 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
   const [open, setOpen] = useState(null);
   const [edit, setEdit] = useState(null); // null | 'new' | order
   const [made, setMade] = useState(''); // số đơn vừa lập (báo nếu bộ lọc đang ẩn)
-  // Đơn nháp đọc từ ảnh phiếu Ecount (có thể khác loại đơn đang xem: dán Phiếu đề nghị nhập kho ở thẻ SO → PO)
-  // Nhiều ảnh → nhiều đơn nháp (VD 2 pháp nhân): mở lần lượt, lưu / đóng đơn này thì mở đơn kế tiếp
-  const [drafts, setDrafts] = useState([]);
-  const draft = drafts[0] || null;
-  const setDraft = (d) => setDrafts(Array.isArray(d) ? d : d ? [d] : []);
-  const [draftMade, setDraftMade] = useState([]);
   const navigate = useNavigate();
   const [msg, setMsg] = useState('');
   // Mở thẳng form lập đơn mới từ menu / thanh yêu thích (?new=1)
@@ -423,7 +415,6 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
           {canManage && !sto && <ImportOrders type={type} existing={rows} onDone={setMsg} />}
           {isAdmin && noSales.length > 0 && <button className="btn" onClick={fillSales} title="Sale chỉ thấy đơn có Sale phụ trách là mình">Gán sale cho {noSales.length} đơn cũ</button>}
           {canManage && type === 'PO' && <MuaImportButton existing={rows} headSeen={headSeen} lineSeen={lineSeen} onDone={setMsg} />}
-          {canManage && <ScanButton want={type} autoOpen={startScan} onAutoDone={onNewDone} onDraft={setDraft} />}
           {canManage && <button className="btn primary" onClick={() => setEdit('new')}>+ Lập {meta.short}</button>}
         </div>
       </div>
@@ -466,17 +457,6 @@ function OrderList({ type, initialQ = '', startNew = false, startScan = false, o
       </div>}
       {current && !edit && <OrderDetail o={current} onClose={() => setOpen(null)} onEdit={() => setEdit(current)} />}
       {edit && <SOForm type={type} order={edit === 'new' ? null : edit} onClose={(id) => { if (id && edit === 'new') setMade(id); setEdit(null); if (id) setOpen(id); if (startNew) onNewDone?.(); }} />}
-      {draft && <SOForm key={`${draft.seq || 1}-${draft.scan.slipNo}-${draft.type}`} type={draft.type} draft={draft} onClose={(id) => {
-        const t = draft.type;
-        const rest = drafts.slice(1);
-        const made = id ? [...draftMade, id] : draftMade;
-        setDrafts(rest);
-        if (rest.length) { setDraftMade(made); return; }
-        setDraftMade([]);
-        if (made.length > 1) { setMsg(`Đã lập ${made.length} đơn từ ảnh: ${made.join(', ')}.`); setQ(''); return; }
-        if (!id) return;
-        if (t === type) setOpen(id); else navigate(`/don-hang?tab=${t}&q=${id}`);
-      }} />}
     </div>
   );
 }
@@ -538,7 +518,6 @@ function OrderDetail({ o, onClose, onEdit }) {
 
   return (
     <Modal title={`${meta.label} ${o.id}`} onClose={onClose} wide>
-      <EcountChangeBanner order={o} />
       {canManage && o.status !== 'cancelled' && <button className="btn primary sm" style={{ float: 'right', marginLeft: 8 }} onClick={onEdit}
         title={isOpen ? 'Sửa đơn' : 'Sửa giá, thông tin đơn đã hoàn tất / đã đóng (ghi lý do, lưu lịch sử)'}>✏️ Sửa đơn</button>}
       <p>

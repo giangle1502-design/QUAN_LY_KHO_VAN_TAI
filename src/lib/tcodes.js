@@ -20,8 +20,6 @@ export const TCODES = {
   '/dieu-phoi/cho-nhap': 'CN',
   // Bán hàng
   '/don-hang?tab=SO&new=1': 'SON',
-  '/don-hang?tab=SO&scan=1': 'SOA',
-  '/don-hang/ecount': 'SOE',
   '/du-kien-xuat?new=1': 'DKN',
   '/don-hang?tab=SO': 'SO',
   '/du-kien-xuat': 'DK',
@@ -33,7 +31,6 @@ export const TCODES = {
   '/dm/partners?nhom=kh': 'KH',
   // Mua hàng
   '/don-hang?tab=PO&new=1': 'PON',
-  '/don-hang?tab=PO&scan=1': 'POA',
   '/don-hang?tab=PO': 'PO',
   '/phan-bo': 'PB',
   '/kho/in': 'PN',

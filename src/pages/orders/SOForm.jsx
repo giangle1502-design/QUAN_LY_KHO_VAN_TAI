@@ -20,7 +20,6 @@ import { vnDate } from '../../lib/trips';
 import { fmtNum } from '../../lib/utils';
 import Select from '../../components/Select';
 import PlateDriver from '../../components/PlateDriver';
-import { ScanPanel } from '../../components/ScanSlip';
 import { PLASTIC_TYPES, customerSales, isSaleUser, itemAllowed, saleSeesCustomer, saleTypes, salesFor, typesOf } from '../../lib/plasticSales';
 
 // Đơn bán (SO) / đơn mua (PO) gồm 2 phần:
@@ -463,7 +462,6 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
             <Field label="Lý do sửa" required><input value={editReason} onChange={(e) => setEditReason(e.target.value)} placeholder="vd. Sai đơn giá, khách đổi mã giao…" /></Field>
           </div>
         )}
-        {draft && !order && <ScanPanel draft={draft} type={type} h={h} setH={setH} setHead={setHead} lines={lines} setLine={setLine} party={recOf.partyCode} />}
         <div className="so-section">
           <div className="section-head"><span className="grow">Thông tin chung của đơn</span><AddFieldButton formKey={cfg.head} vias={HEAD_VIAS} /></div>
           <div className="form-grid">

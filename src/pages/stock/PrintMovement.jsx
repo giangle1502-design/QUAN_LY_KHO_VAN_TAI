@@ -16,7 +16,6 @@ import Select from '../../components/Select';
 import { useCollection } from '../../lib/hooks';
 import { lotRequired } from '../../lib/lots';
 import { SlipQr } from '../../lib/qr';
-import { EcountChangeBanner } from '../../components/EcountChangeBanner';
 
 // Phiếu giao hàng in 3 liên giống hệt nhau (không ghi liên nào giao vận tải / khách / kho giữ, người dùng tự chia)
 const COPIES = [{ key: 'l1', label: '' }, { key: 'l2', label: '' }, { key: 'l3', label: '' }];
@@ -95,7 +94,6 @@ export default function PrintMovement({ pick = false }) {
       {m.groupId && <button className="btn" onClick={() => { const p = new URLSearchParams(params); if (alone) p.delete('rieng'); else p.set('rieng', '1'); setParams(p, { replace: true }); }}>
         {alone ? `🚚 In chung cả xe (${m.groupOrders?.length || ''} đơn)` : `In riêng phiếu ${id}`}</button>}
       {choice.select}
-      {m.type === 'out' && <EcountChangeBanner slip={m} />}
     </>
   );
   const multi = (m.orderIds?.length || 0) > 1;
