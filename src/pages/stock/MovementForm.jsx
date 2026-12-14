@@ -900,9 +900,15 @@ function Form({ type }) {
       const main = ps.find((p) => p.id === first.planIds[0]);
       setShipPlan({ ...main, key: planParam, ship: first.ship, planIds: first.planIds, need: first.plan });
       setGroupPlans(ps);
-      pickOrder(first.orderId, { plan: first.plan, force: true, extra: rest.map((e) => ({ orderId: e.orderId, plan: e.plan, planIds: e.planIds })) });
+      // Dự kiến của Sale chưa xác nhận DO: chưa lập phiếu xuất được
+      const sp = ps.find((p) => p.kind === 'sale');
+      if (sp) return setErr(`${sp.id} là dự kiến xuất của Sale, chưa xác nhận DO. Kế toán kho mở Dự kiến xuất kho (Sale) → ✔ Xác nhận DO (chọn kho, vận tải) rồi mới lập phiếu xuất.`);
+      // Kho xuất kế toán kho đã chọn trên DO: 1 kho cho mọi dòng thì chọn sẵn kho đó
+      const doWhs = [...new Set(ps.flatMap((p) => (p.lines || []).filter((l) => planLeft(l) > 0.001).map((l) => l.warehouse || '')))];
+      const doWh = doWhs.length === 1 && doWhs[0] ? doWhs[0] : '';
+      pickOrder(first.orderId, { plan: first.plan, force: true, ...(doWh ? { wh: doWh } : {}), extra: rest.map((e) => ({ orderId: e.orderId, plan: e.plan, planIds: e.planIds })) });
       setHead((h) => ({ ...h, shipCode: first.ship || h.shipCode, note: h.note || [...new Set(ps.map((p) => p.note).filter(Boolean))].join('; ') }));
-      setFillNote(`Lập theo dự kiến xuất ${ps.map((p) => p.id).join(', ')} của Sale${list.length > 1 ? ` (1 xe gộp ${list.length} đơn: ${list.map((e) => e.orderId).join(', ')})` : ''}.`);
+      setFillNote(`Lập theo DO ${ps.map((p) => p.id).join(', ')}${list.length > 1 ? ` (1 xe gộp ${list.length} đơn: ${list.map((e) => e.orderId).join(', ')})` : ''}.`);
     }).catch((e) => setErr(e.message));
   }, [planParam, shipParam, ordersLoading]); // eslint-disable-line react-hooks/exhaustive-deps
 
