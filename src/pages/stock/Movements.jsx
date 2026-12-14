@@ -1,3 +1,4 @@
+import PrintBtn, { PrintLegend } from '../../components/PrintBtn';
 import WhBadge from '../../components/WhBadge';
 import DatePresets, { thisMonth } from '../../components/DatePresets';
 import { vehicleFill } from '../../lib/plates';
@@ -241,7 +242,7 @@ export default function Movements() {
         {!list.length ? <Empty /> : (
           <table>
             <thead><tr>{isAdmin && <th title="Tích các phiếu xuất cùng khách, cùng kho để gộp in chung 1 phiếu soạn" style={{ width: 28 }} />}<th className="row-act"></th>
-              {shown.map((c) => <th key={c.key} className={(c.num ? 'num ' : '') + 'col-drag'} title={c.title || 'Kéo thả tiêu đề để đổi thứ tự cột'} {...dragHeadProps(c.key, colKeys, setColOrder)}>{c.label}</th>)}<th></th></tr></thead>
+              {shown.map((c) => <th key={c.key} className={(c.num ? 'num ' : '') + 'col-drag'} title={c.title || 'Kéo thả tiêu đề để đổi thứ tự cột'} {...dragHeadProps(c.key, colKeys, setColOrder)}>{c.label}</th>)}<th className="nowrap"><PrintLegend /></th></tr></thead>
             <tbody>
               {view.map(({ m, rev }) => {
                 if (rev) return (
@@ -258,9 +259,8 @@ export default function Movements() {
                   {shown.map((c) => <td key={c.key} className={c.cls} title={c.tip ? c.tip(m) : undefined}>{c.render(m)}</td>)}
                   <td className="nowrap" onClick={(e) => e.stopPropagation()}>{m.status === 'cancelled' ? null
                     : m.status === 'pending' ? <Link className="btn sm" to={`/kho/nhan-hang/${m.id}`}>📥 Nhận hàng</Link>
-                    : m.status === 'wait_release' ? <Link className="btn sm" to={`/kho/phieu/${m.id}/soan`} target="_blank">📋 Soạn hàng</Link>
-                    : m.type === 'in' && printsLabels(m.warehouse) ? <Link className="btn sm" to={`/kho/phieu/${m.id}/nhan`} target="_blank">🏷️ In nhãn</Link>
-                    : m.type === 'out' ? <Link className="btn sm" to={`/kho/phieu/${m.id}/soan`} target="_blank">📋 Soạn hàng</Link> : null}</td>
+                    : m.type === 'in' && printsLabels(m.warehouse) ? <PrintBtn m={m} kind="nhan">🏷️ In nhãn</PrintBtn>
+                    : m.type === 'out' ? <><PrintBtn m={m} kind="soan">📋 Soạn hàng</PrintBtn> <PrintBtn m={m} kind="px">🖨 Phiếu xuất</PrintBtn></> : null}</td>
                 </tr>
                 );
               })}
@@ -365,15 +365,16 @@ export function MovementDetail({ m, onClose }) {
       {m.groupId && group.length > 1 && (
         <div className="hint" style={{ marginBottom: 8 }}>{m.type === 'in' ? '📦' : '🚚'} Thuộc <b>phiếu gộp {m.groupId}</b> (1 xe {group.length} đơn, mỗi đơn 1 phiếu con, in chung 1 bộ):{' '}
           {group.map((x) => <span key={x.id} className={'badge ' + (x.status === 'cancelled' ? 'red' : x.id === m.id ? 'blue' : '')} style={{ marginRight: 4 }}>{x.id} · {x.orderId}{x.status === 'cancelled' ? ' (đã hủy)' : ''}</span>)}
-          <Link className="btn sm" to={`/kho/phieu/${m.id}/in`} target="_blank">🖨 In cả phiếu gộp</Link>
-          {m.type === 'out' && <> <Link className="btn sm" to={`/kho/phieu/${m.id}/soan`} target="_blank">📋 Phiếu soạn hàng gộp</Link></>}
+          {m.type === 'out' ? <PrintBtn m={m} kind="px">🖨 In cả phiếu gộp</PrintBtn> : <Link className="btn sm" to={`/kho/phieu/${m.id}/in`} target="_blank">🖨 In cả phiếu gộp</Link>}
+          {m.type === 'out' && <> <PrintBtn m={m} kind="soan">📋 Phiếu soạn hàng gộp</PrintBtn></>}
           {isAdmin && m.groupedManually && <> <button type="button" className="btn sm" disabled={busy} onClick={ungroup} title="Gộp nhầm: tách phiếu này ra in riêng">✂ Tách khỏi phiếu gộp</button></>}</div>
       )}
       <ExtraView formKey={MV_FORM[m.type]} rec={m} />
-      <p><Link className="btn sm" to={`/kho/phieu/${m.id}/in`} target="_blank">🖨 In phiếu</Link>
+      <p>{m.type === 'out' ? <PrintBtn m={m} kind="px">🖨 In phiếu xuất kho</PrintBtn> : <Link className="btn sm" to={`/kho/phieu/${m.id}/in`} target="_blank">🖨 In phiếu</Link>}
         {m.status === 'pending' && <> <Link className="btn sm primary" to={`/kho/nhan-hang/${m.id}`}>📥 Thủ kho nhận hàng</Link></>}
-        {m.type === 'in' && m.status === 'posted' && printsLabels(m.warehouse) && <> <Link className="btn sm" to={`/kho/phieu/${m.id}/nhan`} target="_blank">🏷️ In nhãn pallet</Link></>}
-        {m.type === 'out' && <> <Link className="btn sm" to={`/kho/phieu/${m.id}/soan`} target="_blank">📋 Phiếu soạn hàng</Link></>}
+        {m.type === 'in' && m.status === 'posted' && printsLabels(m.warehouse) && <> <PrintBtn m={m} kind="nhan">🏷️ In nhãn pallet</PrintBtn></>}
+        {m.type === 'out' && <> <PrintBtn m={m} kind="soan">📋 Phiếu soạn hàng</PrintBtn></>}
+        {(m.type === 'out' || (m.type === 'in' && printsLabels(m.warehouse))) && <> <PrintLegend /></>}
         {canEdit && <> <button type="button" className="btn sm" onClick={() => setEditing(true)} title="Sửa mã hàng, lot, vị trí, số lượng, ngày, ghi chú; tồn kho và đơn SO / PO / STO cập nhật theo">✏️ Sửa phiếu</button></>}</p>
       {editing && <EditSlip m={m} onClose={() => setEditing(false)} />}
       {m.status === 'cancelled' && <div className="error-box">Đã hủy: {m.cancelReason}</div>}

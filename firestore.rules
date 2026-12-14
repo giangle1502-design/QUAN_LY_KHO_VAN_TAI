@@ -456,9 +456,12 @@ service cloud.firestore {
           && request.resource.data.warehouse == resource.data.warehouse && request.resource.data.id == resource.data.id
           && request.resource.data.createdBy == resource.data.createdBy
           && (request.resource.data.status == 'wait_release' || (request.resource.data.status == 'posted' && request.resource.data.confirmedBy == me())))
-        // In phiếu soạn hàng: ghi lại ai in, lúc nào (Ecount sửa phiếu sau khi in soạn → cảnh báo, 09/12/2026)
-        || (isStaff() && resource.data.type == 'out' && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['pickPrintedAt', 'pickPrintedBy', 'pickPrintedByName', 'pickPrintCount']))
+        // In phiếu soạn hàng / phiếu xuất kho / nhãn pallet: ghi lại ai in, lúc nào, số lần in (Ecount sửa phiếu sau khi in soạn → cảnh báo,
+        // 09/12/2026; nút in tô màu chưa in đỏ / in lần đầu xanh / in lại vàng, 14/12/2026)
+        || (isStaff() && resource.data.type in ['in', 'out'] && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['pickPrintedAt', 'pickPrintedBy', 'pickPrintedByName', 'pickPrintCount', 'pickLastPrintedAt',
+              'slipPrintedAt', 'slipPrintedBy', 'slipPrintedByName', 'slipPrintCount', 'slipLastPrintedAt',
+              'labelPrintedAt', 'labelPrintedBy', 'labelPrintedByName', 'labelPrintCount', 'labelLastPrintedAt']))
         // Thủ kho bổ sung / sửa thông tin vận tải của phiếu xuất sau khi lập; kế toán chọn vận tải ở DO / STO chờ vận tải
         || (((hasRole('thu_kho') && inMyWarehouse(resource.data.warehouse)) || hasRole('ke_toan')) && resource.data.type == 'out' && resource.data.status != 'cancelled'
           && request.resource.data.diff(resource.data).affectedKeys()
