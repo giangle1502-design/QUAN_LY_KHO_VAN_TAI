@@ -292,7 +292,7 @@ export default function SlipList({ kind, loai = '' }) {
   return (
     <div>
       <p className="small" style={{ marginTop: 0 }}>
-        {isDO ? <>Mọi phiếu xuất kho đều nằm ở đây (kể cả xuất không theo đơn). DO là bước giữa SO / STO và giao hàng: mỗi <Link to="/du-kien-xuat">dự kiến xuất kho</Link> hay dòng <Link to="/phan-bo">kế hoạch phân bổ</Link> đã gắn SO là một DO <b>chờ lập phiếu xuất</b>, kho bấm <b>📤 Lập phiếu xuất</b> ngay trên dòng. Phiếu xuất đã lập (kể cả lập thẳng từ SO / STO) cũng nằm ở đây với đủ tình trạng. Lập phiếu xuất thì phần còn lại của đơn giảm theo; sửa / hủy phiếu thì đơn cập nhật lại.</>
+        {isDO ? <>Mọi SO phải qua DO rồi mới lập phiếu xuất. SO chưa có DO: kế toán kho bấm <b>📝 Lập DO</b> (chọn dòng, số lượng, mã giao, kho xuất, vận tải). Dự kiến của Sale (<Link to="/du-kien-xuat">Dự kiến xuất kho</Link>): kế toán kho bấm <b>✔ Xác nhận DO</b> để chọn kho, vận tải. DO đã có: kho bấm <b>📤 Lập phiếu xuất</b> ngay trên dòng. Phiếu xuất đã lập nằm ở đây với đủ tình trạng; khách trả hàng thì bấm <b>↩ Trả hàng</b> ở dòng phiếu xuất. STO vẫn lập phiếu xuất thẳng.</>
           : <>IB (inbound delivery): PO / STO / SO trả hàng (DRT) đã lập phiếu nhập kho (chờ thủ kho nhận hoặc đã nhập), STO kho đi đã xuất nhưng chưa lập phiếu nhập, và DRT chưa lập phiếu nhập. Sửa / hủy phiếu thì số đã nhận, còn phải nhập của đơn cập nhật lại.</>}
       </p>
       <div className="stats">

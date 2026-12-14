@@ -376,7 +376,7 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
       {doRows.length > 0 && (
         <>
           <div className="section-head" style={{ marginTop: 10 }}>
-            <span className="grow">Dòng hàng của DO · tick ☑ dòng sẽ xuất, bỏ tick dòng không xuất ({chosen.length}/{doRows.length} dòng · {nOrders} đơn{nOrders > 1 ? ' · 🚚 1 xe gộp nhiều đơn' : ''})</span>
+            <span className="grow">{saleMode ? 'Dòng hàng dự kiến xuất' : 'Dòng hàng của DO'} · tick ☑ dòng sẽ xuất, bỏ tick dòng không xuất ({chosen.length}/{doRows.length} dòng · {nOrders} đơn{nOrders > 1 ? ' · 🚚 1 xe gộp nhiều đơn' : ''})</span>
           </div>
           <div className="table-wrap">
             <table className="do-lines">

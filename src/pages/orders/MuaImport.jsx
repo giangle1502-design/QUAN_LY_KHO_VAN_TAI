@@ -75,7 +75,7 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
         const same = live.filter((o) => String(o.refNo || '').split(',').map((v) => v.trim().toUpperCase()).includes(x.bct)
           && (o.lines || []).some((l) => ck(l.item) === ck(hit?.code || x.item)));
         return {
-          key: i, sel: !same.length, bct: x.bct, rowNo: x.rowNo,
+          key: i, sel: false, bct: x.bct, rowNo: x.rowNo,
           date: allDate, company: co, companyRead: x.company, partyCode: sp?.code || '', supplierRead: x.supplier, supplierName: x.supplierName,
           fxRate: num(x.fx), price: num(x.price), item: hit?.code || '', itemRead: x.item, itemName: x.itemName,
           qtyKg: x.qtyKg || '', goodsStatus: x.goodsStatus, eta: x.eta || '', contractDate: x.contractDate || '', head: x.head,
