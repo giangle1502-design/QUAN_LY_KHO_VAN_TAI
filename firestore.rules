@@ -232,6 +232,10 @@ service cloud.firestore {
         || (hasRole('tpl') && ownCarrierTrip() && myTrip3pl(id)
           && stepStatus(false) && noGuardStep()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(driverKeys()))
+        // Kế toán làm thay điều phối (15/12/2026): làm thay tài xế các bước / hoàn thành chuyến (không cần ảnh), như điều phối, không sửa cước
+        || (hasRole('ke_toan') && resource.data.get('source', '') == 'plan' && request.resource.data.get('carrier', '') == resource.data.get('carrier', '')
+          && stepStatus(false) && noGuardStep()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(driverKeys()))
         // Kế toán làm thay điều phối khi vận tải thiếu người (15/12/2026): ghép / tách Job, xếp thứ tự điểm, ghi xe của Job (chuyến chưa chạy)
         || (hasRole('ke_toan') && resource.data.status == 'planned' && request.resource.data.status == 'planned'
           && request.resource.data.diff(resource.data).affectedKeys()
@@ -253,7 +257,7 @@ service cloud.firestore {
     match /tripPhotos/{id} {
       allow read: if isStaff();
       allow create: if isStaff() && request.resource.data.by == me() && request.resource.data.data.size() < 900000
-        && (isAdmin() || ((hasRole('van_tai') || hasRole('tai_xe') || hasRole('tpl')) && request.resource.data.carrier == myCarrier()));
+        && (isAdmin() || hasRole('ke_toan') || ((hasRole('van_tai') || hasRole('tai_xe') || hasRole('tpl')) && request.resource.data.carrier == myCarrier()));
       allow create: if txOk() && request.resource.data.carrier == txCarrier() && request.resource.data.data.size() < 900000;
       // Thay / xóa ảnh chụp sai: quản trị, điều phối vận tải, 3PL của đơn vị
       allow delete: if isAdmin() || ((hasRole('van_tai') || hasRole('tpl')) && resource.data.carrier == myCarrier());

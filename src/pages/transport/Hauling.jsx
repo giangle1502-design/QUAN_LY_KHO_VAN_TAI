@@ -12,10 +12,10 @@ import { enrichLine, tripConts, pickupFrom, navUrl, placeOf, whOf, whText, isGHA
 import Dispatch from './Dispatch';
 import Statements from './Statements';
 import TripReport from './Report';
-import { STATUS_META, destPhase, fmtTime, inYard, nowISO, waitingIn, yardWh } from '../../lib/trips';
+import { STATUS_META, destPhase, fmtTime, inYard, noYard, nowISO, waitingIn, yardWh } from '../../lib/trips';
 import { guardArrive, guardExit, useTripAction } from './Ops';
 import { gateBackfill, gateSync } from '../../lib/gate';
-import { STEPS, costTotal, createPlannedTrips, nextStep, plateKey, splitLoads, stepBlocked, suggestFreight, tripKg } from '../../lib/transport';
+import { STEPS, costTotal, createPlannedTrips, finishTrip, nextStep, plateKey, splitLoads, stepBlocked, suggestFreight, tripKg } from '../../lib/transport';
 import { exportSheets } from '../../lib/excel';
 import { fmtDate, fmtNum, normPlate, today } from '../../lib/utils';
 import { Empty, ErrorBox, Modal } from '../../components/ui';
@@ -264,6 +264,12 @@ function TripList({ trips, priv, orders = [] }) {
       history: [...(t.history || []), { at: nowISO(), by: email, byName: name, action: `Hủy chuyến: ${reason}`, status: 'cancelled' }] }); await gateSync({ ...t, status: 'cancelled' }); } catch (e) { setErr(e.message); }
   };
 
+  // Điều phối / quản trị / kế toán hoàn thành chuyến thay tài xế: không cần ảnh, không cần lý do (LE 15/12/2026)
+  const finish = async (t) => {
+    if (!window.confirm(`Hoàn thành chuyến ${t.id} (xe ${t.plate})?\nKhông cần ảnh: ảnh biên bản tài xế gửi qua Zalo.`)) return;
+    setErr('');
+    try { await finishTrip(t, { email, name }); } catch (e) { setErr(e.code === 'permission-denied' ? 'Không có quyền hoàn thành chuyến này (dán lại firestore.rules mới).' : e.message); }
+  };
   const statusText = (t) => (t.selfPickup && t.status === 'completed' ? 'Khách đã lấy xong' : STATUS_META[t.status]?.label);
   // Đơn vị vận tải / 3PL làm trên điện thoại: mặc định xem dạng thẻ; quản trị mặc định dạng bảng
   const [view, setView] = usePref('trips-view', isCarrier || isTpl ? 'card' : 'table');
@@ -291,14 +297,20 @@ function TripList({ trips, priv, orders = [] }) {
     const st = nextStep(t); const blocked = st && stepBlocked(t, st);
     const c = carOf(t); const p3 = priv[t.id];
     // Điều phối làm thay tài xế: mọi đơn vị trừ nhóm xe nội bộ (tài xế nội bộ tự xác nhận trên link)
-    const canStep = (isAdmin || (isCarrier && t.carrier) || isTpl) && canProxySteps(c);
+    // Kế toán làm thay điều phối khi vận tải thiếu người (LE 15/12/2026)
+    const canStep = (isAdmin || (isCarrier && t.carrier) || isTpl || hasRole('ke_toan')) && canProxySteps(c);
     const open = !['completed', 'cancelled'].includes(t.status);
-    return { st, blocked, c, p3, canStep, open };
+    // Điều phối hoàn thành thay luôn (không cần ảnh, không phải bấm từng bước): chuyến ở cảng / kho không bảo vệ,
+    // hoặc xe đã ra cổng Đức Hòa đang đi giao. Chuyến giao VÀO Đức Hòa do thủ kho nhập xong là hoàn thành.
+    const canFinish = canStep && open && !!t.plate && t.source === 'plan' && st && st !== 'delivered' && st !== 'reg' && !t.destGuard && !inYard(t)
+      && (t.status === 'waiting_delivery' || (noYard(t) && ['planned', 'waiting_gate'].includes(t.status)));
+    return { st, blocked, c, p3, canStep, open, canFinish };
   };
   const actions = (t, big) => {
-    const { st, blocked, c, p3, canStep } = info(t);
+    const { st, blocked, c, p3, canStep, canFinish } = info(t);
     const sz = big ? '' : ' sm';
     return <>
+      {canFinish && <button className={'btn primary' + sz} title="Điều phối hoàn thành thay tài xế, không cần ảnh (ảnh biên bản tài xế gửi qua Zalo)" onClick={() => finish(t)}>✔ Hoàn thành chuyến</button>}{' '}
       {!canStep && st && !blocked && isInternal(c) && (isAdmin || isCarrier) && <span className="small" title="Xe nội bộ: tài xế tự xác nhận các bước trên link tài xế, điều phối không làm thay">🚚 chờ tài xế nội bộ: {STEPS[st].toLowerCase()}</span>}{' '}
       {canStep && st && !blocked && <button className={'btn primary' + sz} style={big ? { width: '100%', padding: 10, fontSize: 15 } : undefined} onClick={() => setStep({ t, st })}>{st === 'reg' && can3PL && isGHA(c) && !p3?.threepl ? 'Đăng ký xe / chọn 3PL' : STEPS[st]}</button>}{big ? null : ' '}
       {/* Quản trị làm thay bảo vệ khi bảo vệ chưa dùng app; thủ kho làm ở trang Thủ kho điều phối */}

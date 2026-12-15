@@ -30,7 +30,7 @@ export const STATUS_META = {
   [ST.WAITING_GATE]: { label: 'Chờ vào cửa', tone: 'amber' },
   [ST.PROCESSING]: { label: 'Đang xuất/nhập', tone: 'blue' },
   [ST.WAITING_EXIT]: { label: 'Chờ ra cổng', tone: 'purple' },
-  [ST.WAITING_DELIVERY]: { label: 'Chờ giao hàng', tone: 'teal' },
+  [ST.WAITING_DELIVERY]: { label: 'Đang giao hàng', tone: 'teal' },
   [ST.COMPLETED]: { label: 'Hoàn thành', tone: 'green' },
   [ST.CANCELLED]: { label: 'Đã hủy', tone: 'red' },
 };
@@ -46,13 +46,16 @@ export const noYard = (t) => t.source === 'plan' && (t.hasGuard === false || !!t
 // Xe giao hàng VÀO kho có bảo vệ (VD lấy ở cảng / kho khác về Kho Đức Hòa): tài xế xác nhận điểm nhận,
 // bảo vệ kho nhận xác nhận xe đến (= đến điểm giao), thủ kho xác nhận nhập xong (= hoàn thành), bảo vệ cho ra cổng.
 // trip.destGuard / destWarehouse ghi khi tạo chuyến; trip.yard = 'dest' khi xe đã vào bãi kho nhận.
-export const destPhase = (t) => !!t.destGuard && (t.yard === 'dest' || t.status === ST.WAITING_DELIVERY);
+// LE 15/12/2026: vận tải nhập số xe là xe hiện ngay ở tab Đăng ký xe của bảo vệ kho nhận (lấy ở cảng / kho không bảo vệ),
+// tài xế không cần bấm bước nào trước
+export const destPhase = (t) => !!t.destGuard && (t.yard === 'dest' || t.status === ST.WAITING_DELIVERY || (t.status === ST.PLANNED && !!t.plate && noYard(t)));
 // Kho nơi xe đang / sắp ở bãi (để bảo vệ, thủ kho kho đó thấy)
 export const yardWh = (t) => (destPhase(t) ? t.destWarehouse : t.warehouse);
 // Chuyến đang cần bảo vệ / thủ kho của kho xử lý
 export function inYard(t) {
   if (t.yard === 'dest') return !!t.destGuard && [ST.WAITING_GATE, ST.PROCESSING, ST.WAITING_EXIT].includes(t.status);
-  if (t.destGuard && t.status === ST.WAITING_DELIVERY) return !!(t.driverLoadedAt || t.processDoneTime) && !t.driverAtDestAt;
+  if (t.destGuard && !t.driverAtDestAt && (t.status === ST.WAITING_DELIVERY || (t.status === ST.PLANNED && noYard(t))))
+    return !!t.plate && (noYard(t) || !!(t.driverLoadedAt || t.processDoneTime));
   return !!t.hasGuard && !noYard(t) && [ST.PLANNED, ST.ARRIVED, ST.WAITING_GATE, ST.PROCESSING, ST.WAITING_EXIT].includes(t.status);
 }
 // Xe đang chờ bảo vệ xác nhận vào (tab Xe chờ vào kho)
