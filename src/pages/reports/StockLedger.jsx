@@ -31,7 +31,7 @@ const KINDS = [
   ['inDirect', 'Nhập trực tiếp / tồn đầu kỳ', 'in'], ['adjUp', 'Điều chỉnh tăng (kiểm kê)', 'in'],
   ['outSO', 'Xuất bán (SO)', 'out'], ['outSTO', 'Xuất chuyển kho (STO)', 'out'], ['outRTV', 'Xuất trả NCC', 'out'],
   ['outOther', 'Xuất khác', 'out'], ['adjDown', 'Điều chỉnh giảm (kiểm kê)', 'out'],
-  ['internal', 'Chuyển vị trí / đổi tình trạng (±)', ''],
+  ['internal', 'Chuyển vị trí / đổi tình trạng / chuyển pháp nhân (±)', ''],
 ];
 function kindOf(m, code) {
   if (code === 101) return m.source === 'STO' || m.orderType === 'STO' || String(m.orderId || '').startsWith('STO') ? 'inSTO' : 'inPO';

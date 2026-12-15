@@ -1,5 +1,5 @@
 import { locOfWh } from './whGroups';
-import { OPEN_STATUSES, leftKg, lineDue, lineShip, lineTo, lineWh, splitConts } from './orders';
+import { OPEN_STATUSES, isLegalSO, leftKg, lineDue, lineShip, lineTo, lineWh, splitConts } from './orders';
 import { OPEN_PLAN } from './shipPlans';
 import { normPlate } from './utils';
 
@@ -94,7 +94,9 @@ export function coverage(trips) {
 
 // Danh sách "Chờ giao vận tải": phần hàng đã chỉ định đơn vị vận tải (ở Dự kiến xuất, Kế hoạch phân bổ, SO / STO, phiếu xuất)
 // nhưng chưa giao cho đơn vị đó. Mỗi dòng = 1 chuyến đề xuất; admin kiểm tra rồi bấm Giao vận tải.
-export function pendingDispatch({ orders, plans, allocs, moves, trips, shipto = [] }) {
+export function pendingDispatch({ orders: all, plans, allocs, moves, trips, shipto = [] }) {
+  // SO chuyển pháp nhân (CPN): hàng không rời kho, không cần vận tải
+  const orders = all.filter((o) => !isLegalSO(o));
   const cov = coverage(trips);
   const oMap = new Map(orders.map((o) => [o.id, o]));
   const addr = (sc) => shipto.find((s) => s.shipCode === sc)?.address || '';
@@ -146,7 +148,7 @@ export function pendingDispatch({ orders, plans, allocs, moves, trips, shipto = 
 
   // 3. Phiếu xuất đã ghi đơn vị vận tải nhưng chưa có chuyến
   for (const m of moves) {
-    if (m.type !== 'out' || m.status === 'cancelled' || !m.carrier || m.tripId || !m.orderId) continue;
+    if (m.type !== 'out' || m.status === 'cancelled' || !m.carrier || m.tripId || !m.orderId || m.toCompany) continue;
     const o = oMap.get(m.orderId);
     const items = [];
     for (const l of m.lines || []) {

@@ -1,3 +1,4 @@
+import { PARTY_SEP, locByParty, locOfParty, partyLocCode } from '../../lib/whGroups';
 import { allGroups, whGroupsReady, buysInto, buyWhText, companyOfWh, groupByCode, groupOf, locWh, locsOfWh, printsLabels, siblingsOf, whsForCo, whsOfLocWh } from '../../lib/whGroups';
 import { vehicleFill } from '../../lib/plates';
 import { MV_FORM, blockLocSet, inBlockLoc, kindOf, statusChoices } from '../../catalogs';
@@ -5,7 +6,7 @@ import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { RETURN_CONDITIONS } from '../../lib/orders';
 import { notifySlip } from '../../lib/chat';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { applyMovementToOrderPlans, applyMovementToPlan, cutPlanShort, planLeft, OPEN_PLAN } from '../../lib/shipPlans';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
@@ -14,7 +15,7 @@ import { useCollection, useCompanies, useMyWarehouses, useOpCompany, useOpWareho
 import { CompanyPicker } from '../../components/TripBits';
 import OrderLinePick from '../../components/OrderLinePick';
 import { orderLineChoices } from '../../lib/orders';
-import { IN_SOURCES, OPEN_STATUSES, ORDER_FOR_MOVE, ORDER_TYPES, ambiguousOrderLines, isReturn, lineFrom, lineShip, lineTo, lineWh, matchOrderLine, openKg, orderInWarehouse, orderWarehouse, stoRoute } from '../../lib/orders';
+import { IN_SOURCES, OPEN_STATUSES, ORDER_FOR_MOVE, ORDER_TYPES, ambiguousOrderLines, isLegalSO, isReturn, lineFrom, lineShip, lineTo, lineWh, matchOrderLine, openKg, orderInWarehouse, orderWarehouse, stoRoute } from '../../lib/orders';
 import { MOVE_TYPES, ageDays, createWaitingOut, estPallets, kgOf, postMovement, suggestPallets } from '../../lib/stock';
 import { releaseStatusOfWh } from '../../lib/release';
 import { ST, vnDate } from '../../lib/trips';
@@ -77,7 +78,9 @@ export default function MovementForm() {
   const { hasRole, isAdmin } = useApp();
   const [sp] = useSearchParams();
   if (type === 'in' && !isAdmin && hasRole('thu_kho')) return <Navigate to="/kho/nhan-hang" />;
-  if (!MOVE_TYPES[type] || !canMove(hasRole, type, isAdmin)) return <Navigate to="/kho/ton" />;
+  // Kế toán: lập phiếu xuất chuyển pháp nhân theo DO của SO loại CPN (?plan=)
+  const legalAcct = type === 'out' && !!sp.get('plan') && hasRole('ke_toan');
+  if (!MOVE_TYPES[type] || !(canMove(hasRole, type, isAdmin) || legalAcct)) return <Navigate to="/kho/ton" />;
   const form = <Form key={[type, sp.get('src'), sp.get('plan'), sp.get('plans'), sp.get('ship')].join('|')} type={type} />;
   // Chuyển vị trí: dạng bảng nhiều vị trí 1 lần (mặc định) hoặc phiếu từng dòng
   return type === 'move' ? <MoveViews form={form} /> : form;
@@ -85,7 +88,7 @@ export default function MovementForm() {
 
 function Form({ type }) {
   const meta = MOVE_TYPES[type];
-  const { email, name, whTick } = useApp();
+  const { email, name, whTick, hasRole: roleIs } = useApp();
   const [params] = useSearchParams();
   const warehouses = useMyWarehouses();
   // Phiếu xuất: không mặc định kho (không lấy kho đã chọn lần trước) để tránh quên đổi kho mà xuất nhầm;
@@ -173,12 +176,14 @@ function Form({ type }) {
   const drivers = useCollection('drivers').rows;
   const [lines, setLines] = useState(() => [type === 'in' ? newLine() : stockLine()]);
   // Dòng tồn dùng được cho phiếu: đúng công ty xuất, hoặc công ty cùng chủ khi đã bật chuyển pháp nhân
-  const canCross = type === 'out' && !!head.company && grp.has(head.company);
+  // Phiếu xuất theo SO chuyển pháp nhân (CPN): chỉ lấy tồn của công ty xuất (không HTC); hàng không rời kho, tồn đổi sang công ty mua
+  const legalOrder = type === 'out' ? (() => { const o = orders.find((x) => x.id === head.orderId); return isLegalSO(o) ? o : null; })() : null;
+  const canCross = type === 'out' && !legalOrder && !!head.company && grp.has(head.company);
   // Ô chọn kho chỉ hiện kho thuộc công ty trên phiếu (VAP → kho VAP…). Phiếu xuất bật "Lấy tồn công ty cùng chủ" → mọi kho
   // Chọn kho chung = tự lấy được tồn của pháp nhân cùng chủ trong kho chung (ưu tiên đúng pháp nhân trước)
   const cross = crossCo || (type === 'out' && anyGrp);
   const whsCo = (keep) => (type === 'out' && cross ? warehouses : whsForCo(warehouses, head.company, keep));
-  const coOk = (r, co = head.company) => !co || (r.company || '') === co || (canCross && cross && grp.has(r.company || ''));
+  const coOk = (r, co = head.company) => !(legalOrder && r.goodsStatus === 'HTC') && (!co || (r.company || '') === co || (canCross && cross && grp.has(r.company || '')));
   // Công ty xuất trước, rồi mới tới công ty cùng chủ
   const ownFirst = (co) => (a, b) => ((a.company || '') === co ? 0 : 1) - ((b.company || '') === co ? 0 : 1);
   // Kiện (có pallet: gỗ / nhựa, số pallet) / Xá. Đơn chỉ ghi Kiện / Xá; thủ kho chọn loại pallet thực tế
@@ -935,9 +940,12 @@ function Form({ type }) {
     if (type === 'in' && source !== 'direct' && !head.orderId) return setErr(`Chọn ${{ PO: 'đơn mua (PO)', STO: 'lệnh chuyển kho (STO)', SO: 'đơn bán (SO) của hàng trả về', DRT: 'SO trả hàng (DRT)' }[source]}.`);
     if (type === 'adjust' && !head.reason) return setErr('Chọn lý do điều chỉnh.');
     if (ex.missing()) return setErr(`Vui lòng nhập: ${ex.missing()}`);
-    if (type === 'out' && shipRequired && !head.shipCode) return setErr(`Khách hàng ${head.partyCode} có ${shipOpts.length} mã giao hàng: chọn mã giao (Giao đến).`);
+    if (type === 'out' && !legalOrder && !roleIs('thu_kho')) return setErr('Kế toán chỉ lập được phiếu xuất chuyển pháp nhân (theo SO loại CPN). Phiếu xuất bán do thủ kho / quản trị lập.');
+    if (legalOrder && lines.some((l) => { const r = stockById.get(l.stockId); return r && ((r.company || '') !== legalOrder.company || r.goodsStatus === 'HTC'); }))
+      return setErr(`Chuyển pháp nhân: chỉ chọn tồn của ${legalOrder.company}, không chọn hàng HTC (đang cầm cố). Bỏ các dòng đó ra.`);
+    if (type === 'out' && !legalOrder && shipRequired && !head.shipCode) return setErr(`Khách hàng ${head.partyCode} có ${shipOpts.length} mã giao hàng: chọn mã giao (Giao đến).`);
     if (type === 'out' && head.shipCode && shipOpts.length && !shipOpts.some((s) => s.shipCode === head.shipCode)) return setErr(`Mã giao ${head.shipCode} không thuộc khách hàng ${head.partyCode}.`);
-    if (type === 'out') { const pe = palletError(pal, head, 'out', { managed: palletManaged(wh) }); if (pe) { setOpenBox('pal'); return setErr(pe); } }
+    if (type === 'out' && !legalOrder) { const pe = palletError(pal, head, 'out', { managed: palletManaged(wh) }); if (pe) { setOpenBox('pal'); return setErr(pe); } }
     // Phiếu nhập: quản trị lập có thể chưa biết loại pallet; thủ kho kiểm tra, chọn khi nhận hàng
     // Phiếu nhập ghi tồn ngay khi lưu (mọi kho, kể cả Đức Hòa), nên phải đủ vị trí, loại pallet
     const oneStep = type === 'in';
@@ -1043,8 +1051,8 @@ function Form({ type }) {
     // nhân viên lập lệnh giải chấp gộp nhiều đơn ở Kho → Đề nghị giải chấp → Chờ giải chấp, lúc đó phiếu mới ghi xuất kho
     // Chuyển pháp nhân: dòng lấy tồn của công ty khác công ty xuất. Phiếu giao vẫn mang tên công ty xuất;
     // hệ thống báo cho kế toán (chuông 🔔) để làm chuyển đổi trên phần mềm kế toán
-    if (!invOk && !window.confirm(`Khách ${head.partyCode}: ${invText}, nhưng công ty xuất của phiếu là ${head.company}.\nVẫn lập phiếu xuất với công ty ${head.company}?`)) return;
-    const crossAll = type === 'out' && head.company ? out.filter((l) => l.company && l.company !== head.company) : [];
+    if (!legalOrder && !invOk && !window.confirm(`Khách ${head.partyCode}: ${invText}, nhưng công ty xuất của phiếu là ${head.company}.\nVẫn lập phiếu xuất với công ty ${head.company}?`)) return;
+    const crossAll = type === 'out' && head.company && !legalOrder ? out.filter((l) => l.company && l.company !== head.company) : [];
     const noXfer = crossAll.length > 0 && xfer === 'no';
     const cross = noXfer ? [] : crossAll;
     if (noXfer && !window.confirm(`Phiếu có hàng của ${[...new Set(crossAll.map((l) => l.company))].join(', ')} và chọn KHÔNG CHUYỂN PHÁP NHÂN: mỗi pháp nhân tự xuất hóa đơn phần hàng của mình, không báo kế toán chuyển pháp nhân.\nVẫn lập 1 phiếu xuất, 1 phiếu soạn. Tiếp tục?`)) return;
@@ -1060,6 +1068,8 @@ function Form({ type }) {
     if (rel.length && !window.confirm(`Phiếu có ${rel.length} dòng hàng HTC (${fmtNum(rel.reduce((a, l) => a + num(l.kg), 0), 2)} kg).\n`
       + `Phiếu sẽ lưu ở trạng thái CHỜ GIẢI CHẤP: in phiếu, soạn hàng được nhưng chưa trừ tồn. Vào Đề nghị giải chấp → Chờ giải chấp để tạo lệnh giải chấp (gộp nhiều đơn). Tiếp tục?`)) return;
     const shortTotal = doShort.reduce((a, x) => a + x.miss, 0);
+    if (legalOrder && !window.confirm(`CHUYỂN PHÁP NHÂN ${legalOrder.company} → ${legalOrder.partyCode}: ${out.length} dòng, ${fmtNum(out.reduce((a, l) => a + Math.abs(num(l.kg)), 0), 2)} kg.\n`
+      + `Hàng giữ nguyên kho, vị trí, lot; tồn ${legalOrder.company} giảm, tồn ${legalOrder.partyCode} tăng đúng số này. Kế toán nhận thông báo 🔔. Tiếp tục?`)) return;
     if (shortTotal > 0 && !window.confirm(`Phiếu xuất thiếu ${fmtNum(shortTotal, 2)} kg so với DO (${doShort.map((x) => `${x.item} ${fmtNum(x.miss, 2)} kg`).join(', ')}).\n`
       + (shortMode === 'so' ? 'Phần thiếu sẽ TRẢ VỀ SO: DO đóng sau phiếu này, SO còn mở phần thiếu để lập DO mới. Tiếp tục?' : 'Phần thiếu GIỮ TRÊN DO: DO chờ lập phiếu xuất tiếp. Tiếp tục?'))) return;
     setBusy(true);
@@ -1077,11 +1087,13 @@ function Form({ type }) {
         partyCode: head.partyCode.trim(), partyName: head.partyName.trim(), shipCode: head.shipCode,
         reason: head.reason, note: head.note.trim(), ...ex.values(),
         ...(noXfer ? { noTransfer: true } : {}),
-        ...(type === 'out' ? Object.fromEntries(Object.keys(EMPTY_TRANSPORT).map((k) => [k, String(head[k] || '').trim()])) : {}),
+        ...(type === 'out' ? Object.fromEntries(Object.keys(EMPTY_TRANSPORT).map((k) => [k, legalOrder ? '' : String(head[k] || '').trim()])) : {}),
         ...(type === 'in' ? Object.fromEntries(Object.keys(IN_TRANSPORT).map((k) => [k, String(head[k] || '').trim()])) : {}),
-        ...(type === 'out' ? cleanPallets(pal, head, 'out', { managed: palletManaged(wh) }) : {}),
+        ...(type === 'out' && !legalOrder ? cleanPallets(pal, head, 'out', { managed: palletManaged(wh) }) : {}),
+        // Chuyển pháp nhân: công ty mua nhận tồn tại chỗ (lib/stock.js effectsOf)
+        ...(legalOrder ? { toCompany: legalOrder.partyCode, legalTransfer: true, shipCode: '', palletMode: '', pallets: [] } : {}),
         ...(type === 'in' ? cleanPallets(pal, head, 'in', { managed: palletManaged(wh) }) : {}),
-        ...(type === 'in' || type === 'out' ? { handling: cleanHandling(handling, out) } : {}),
+        ...((type === 'in' || type === 'out') && !legalOrder ? { handling: cleanHandling(handling, out) } : {}),
       };
       // Dự kiến xuất đang lập theo của từng SO
       const planIdsOf = (oid) => (shipPlan && shipPlan.orderId === oid ? shipPlan.planIds || [shipPlan.id] : extra.find((e) => e.orderId === oid)?.planIds || []);
@@ -1117,9 +1129,9 @@ function Form({ type }) {
         // Tin nhắn hệ thống: lập phiếu xuất / nhập (theo cấu hình, không chờ)
         notifySlip({ id: mvId, type, orderId: oid, partyName: head.partyName.trim(), sales: pc.order?.sales || '', company: head.company || '', date: head.date, warehouse: whOfPiece(pc).code, lines: mvLines }, { email, name });
         // Chuyển pháp nhân: dòng lấy tồn công ty khác công ty xuất → báo kế toán
-        const crossHere = type === 'out' && head.company && !noXfer ? mvLines.filter((l) => l.company && l.company !== head.company) : [];
+        const crossHere = legalOrder ? mvLines : type === 'out' && head.company && !noXfer ? mvLines.filter((l) => l.company && l.company !== head.company) : [];
         if (crossHere.length) {
-          try { await notifyLegalTransfer({ id: mvId, type, company: head.company, date: head.date, warehouse: whOfPiece(pc).code, orderId: oid, partyCode: head.partyCode.trim(), partyName: head.partyName.trim(), lines: mvLines }, { email, name }, { shortWarned: coShort.length > 0 }); }
+          try { await notifyLegalTransfer({ id: mvId, type, company: head.company, ...(legalOrder ? { toCompany: legalOrder.partyCode } : {}), date: head.date, warehouse: whOfPiece(pc).code, orderId: oid, partyCode: head.partyCode.trim(), partyName: head.partyName.trim(), lines: mvLines }, { email, name }, { shortWarned: coShort.length > 0 }); }
           catch (e4) { setErr(`Đã lập phiếu ${mvId} nhưng chưa gửi được thông báo chuyển pháp nhân cho kế toán: ${e4.message}. Báo kế toán xem Báo cáo → Chuyển pháp nhân.`); }
         }
         // Phiếu lập từ dự kiến xuất: cộng số đã xuất vào dự kiến, đủ thì dự kiến chuyển "Đã lập phiếu xuất"
@@ -1158,7 +1170,7 @@ function Form({ type }) {
       setHandling([]);
       setShortMode('so');
       setXferPick('');
-      setDoneCross(cross.length ? [...new Set(cross.map((l) => l.company))].join(', ') : '');
+      setDoneCross(legalOrder ? `${legalOrder.company} → ${legalOrder.partyCode}` : cross.length ? [...new Set(cross.map((l) => l.company))].join(', ') : '');
       setShipPlan(null); setExtra([]); setGroupPlans([]);
       setDoneGroup(groupId ? { id: groupId, ids, orders: [...new Set(pieces.map((x) => x.order?.id || '').filter(Boolean))], whs: [...new Set(pieces.map((x) => whOfPiece(x).code))] } : null);
       setDonePosted(oneStep);
@@ -1266,7 +1278,7 @@ function Form({ type }) {
           </Select>
         </Field>
         <Field label="Ngày" required><input type="date" value={head.date} onChange={(e) => setH('date', e.target.value)} /></Field>
-        <Field label={isRTV ? 'Nhà cung cấp' : 'Khách hàng'} size={{ width: 480 }}>
+        <Field label={isRTV ? 'Nhà cung cấp' : legalOrder ? 'Công ty mua (chuyển pháp nhân)' : 'Khách hàng'} size={{ width: 480 }}>
           <div className="cell-add pair">
             <input list="dl-mv-party" value={head.partyCode} placeholder="Mã" className="code"
               onChange={(e) => { const p = parties.find((x) => x.code === e.target.value); setHead((h) => ({ ...h, partyCode: e.target.value, partyName: p ? p.name : h.partyName, shipCode: '', orderId: '' })); }} />
@@ -1274,7 +1286,7 @@ function Form({ type }) {
             <input value={head.partyName} placeholder="Tên" title={head.partyName} onChange={(e) => setH('partyName', e.target.value)} />
           </div>
         </Field>
-        {!isRTV && !isSTO && (
+        {!isRTV && !isSTO && !legalOrder && (
           <Field label="Điểm giao" required={shipRequired} help={shipOpts.length === 1 ? 'Khách chỉ có 1 mã giao: tự chọn sẵn' : shipRequired ? `Khách có ${shipOpts.length} mã giao: bắt buộc chọn` : ''}>
             <WithAdd cat="shipto" preset={{ customerCode: head.partyCode, customerName: head.partyName }} onAdded={(id, r) => setH('shipCode', r?.shipCode || id)}>
               <Select value={head.shipCode} onChange={(e) => setH('shipCode', e.target.value)}>
@@ -1285,6 +1297,7 @@ function Form({ type }) {
           </Field>
         )}
         {/* Vận tải hiện luôn trên phiếu xuất (lấy sẵn từ SO nếu đơn đã ghi): biết thì điền, chưa biết để trống, bổ sung sau ở Danh sách phiếu */}
+        {!legalOrder && <>
         <Field label="Đơn vị vận tải" help="Không bắt buộc. Lấy sẵn từ SO nếu đơn đã ghi">
           <div className="cell-add">
             <input list="dl-mv-carrier2" value={head.carrier} placeholder="Mã / chọn" className="code" onChange={(e) => pickCarrier(e.target.value)} title={head.carrierName} />
@@ -1300,16 +1313,23 @@ function Form({ type }) {
             <QuickAdd catKey="drivers" value={head.idCard} preset={{ idCard: head.idCard, name: head.driverName, phone: head.driverPhone, carrier: head.carrier }} onAdded={(id, r) => setHead((h) => ({ ...h, idCard: r?.idCard || id, driverName: r?.name || h.driverName, driverPhone: r?.phone || h.driverPhone }))} />
           </div>
         </Field>
+        </>}
         <datalist id="dl-mv-plate2">{vehicles.map((v) => <option key={v.plate} value={v.plate}>{v.carrier}</option>)}</datalist>
         <datalist id="dl-mv-carrier2">{carriers.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</datalist>
         <datalist id="dl-mv-driver2">{drivers.map((d) => <option key={d.idCard} value={d.idCard}>{d.name}</option>)}</datalist>
       </div>
       {ordPicking && <OrderPicker orders={orders.filter((o) => ['SO', 'STO'].includes(o.type))} type={type} openK={openK} myWh={warehouses} whCode={whCode} onClose={() => setOrdPicking(false)} onPick={onOrdersPicked} />}
+      {legalOrder && (
+        <div className="hint" style={{ margin: '6px 0', padding: 8, border: '1px solid var(--blue, #3b82f6)', borderRadius: 8 }}>
+          🏛️ <b>Chuyển pháp nhân {legalOrder.company} → {legalOrder.partyCode}</b> theo {legalOrder.id}: chỉ chọn tồn của <b>{legalOrder.company}</b> (không HTC).
+          Hàng <b>không rời kho</b>: lưu phiếu thì tồn {legalOrder.company} giảm, tồn {legalOrder.partyCode} tăng tại đúng kho, vị trí, lot, mã pallet. Không cần vận tải, Kiện/Xá.
+        </div>
+      )}
       <div className="out-chips">
-        <button type="button" className={`out-chip${trSummary ? ' ok' : ''}${openBox === 'tr' ? ' open' : ''}`} onClick={() => toggleBox('tr')}>🚚 Chuyến xe · ĐT tài xế: <b>{[head.tripId, head.driverPhone].filter(Boolean).join(' · ') || trSummary || 'chưa có (bổ sung sau được)'}</b> ▾</button>
-        <button type="button" className={`out-chip${pal.palletMode ? ' ok' : ' need'}${openBox === 'pal' ? ' open' : ''}`} onClick={() => toggleBox('pal')}>🪵 Kiện / Xá <span className="req">*</span>: <b>{palSummary || 'chưa chọn'}</b> ▾</button>
+        {!legalOrder && <button type="button" className={`out-chip${trSummary ? ' ok' : ''}${openBox === 'tr' ? ' open' : ''}`} onClick={() => toggleBox('tr')}>🚚 Chuyến xe · ĐT tài xế: <b>{[head.tripId, head.driverPhone].filter(Boolean).join(' · ') || trSummary || 'chưa có (bổ sung sau được)'}</b> ▾</button>}
+        {!legalOrder && <button type="button" className={`out-chip${pal.palletMode ? ' ok' : ' need'}${openBox === 'pal' ? ' open' : ''}`} onClick={() => toggleBox('pal')}>🪵 Kiện / Xá <span className="req">*</span>: <b>{palSummary || 'chưa chọn'}</b> ▾</button>}
         <button type="button" className={`out-chip${noteSummary ? ' ok' : ''}${openBox === 'note' ? ' open' : ''}`} onClick={() => toggleBox('note')}>📝 Lý do · Ghi chú{noteSummary ? <>: <b>{noteSummary.slice(0, 40)}</b></> : ''} ▾</button>
-        <button type="button" className={`out-chip${hlSummary ? ' ok' : ''}${openBox === 'bx' ? ' open' : ''}`} onClick={() => toggleBox('bx')}>🏗️ Bốc xếp: <b>{hlSummary || 'chưa chỉ định'}</b> ▾</button>
+        {!legalOrder && <button type="button" className={`out-chip${hlSummary ? ' ok' : ''}${openBox === 'bx' ? ' open' : ''}`} onClick={() => toggleBox('bx')}>🏗️ Bốc xếp: <b>{hlSummary || 'chưa chỉ định'}</b> ▾</button>}
         <button type="button" className={`out-chip${openBox === 'ex' ? ' open' : ''}`} onClick={() => toggleBox('ex')}>＋ Thông tin bổ sung ▾</button>
       </div>
       {openBox === 'bx' && (
@@ -1518,7 +1538,7 @@ function Form({ type }) {
   return (
     <form onSubmit={submit}>
       <div className="page-head">
-        <h1>{meta.icon} {meta.label}{type === 'out' && <small className="mono" style={{ fontSize: 13, marginLeft: 8, color: 'var(--muted)' }} title="Movetype: 601 xuất bán theo SO, 641 xuất chuyển kho STO, 201 xuất khác">MVT {order?.type === 'STO' ? 641 : order ? 601 : 201}</small>}{type === 'in' && <i className="help-tip on" title="Quản trị lập và in phiếu nhập. Thủ kho nhận hàng ngoài hiện trường, vào Nhận hàng nhập số thực nhận, lot, vị trí rồi xác nhận: lúc đó tồn kho mới cập nhật và in được nhãn pallet."> ⓘ</i>}</h1>
+        <h1>{meta.icon} {meta.label}{type === 'out' && <small className="mono" style={{ fontSize: 13, marginLeft: 8, color: 'var(--muted)' }} title="Movetype: 601 xuất bán theo SO, 641 xuất chuyển kho STO, 201 xuất khác">MVT {legalOrder ? 411 : order?.type === 'STO' ? 641 : order ? 601 : 201}</small>}{type === 'in' && <i className="help-tip on" title="Quản trị lập và in phiếu nhập. Thủ kho nhận hàng ngoài hiện trường, vào Nhận hàng nhập số thực nhận, lot, vị trí rồi xác nhận: lúc đó tồn kho mới cập nhật và in được nhãn pallet."> ⓘ</i>}</h1>
         <div className="actions">
           {type === 'adjust' && <Link className="btn" to="/kho/dieu-chinh-excel">⬆ Nhập từ Excel</Link>}
           <Link className="btn" to="/kho/phieu">Danh sách phiếu</Link>
@@ -1533,10 +1553,10 @@ function Form({ type }) {
         {doneRel && <div style={{ marginTop: 6 }}>⏳ Có hàng HTC nên phiếu có hàng HTC đang <b>chờ giải chấp</b>; vào <Link to="/kho/giai-chap">Đề nghị giải chấp → Chờ giải chấp</Link>.</div>}</div>}
       {done && !doneGroup && <div className="ok-box" style={{ marginBottom: 10 }}>Đã lập phiếu <b className="mono">{done}</b>{donePO && <> và đơn mua <Link className="mono" to="/don-hang?tab=PO">{donePO}</Link> (nhập trực tiếp)</>}.{type === 'in' && donePosted ? ' Tồn kho đã cập nhật.' : type === 'in' ? <> <b>Chờ thủ kho nhận hàng</b> và xác nhận số thực nhận, vị trí (tồn kho cập nhật khi thủ kho xác nhận{source === 'direct' ? ', đơn mua PO lập theo số thực nhận' : ''}).</> : doneRel ? '' : ' Tồn kho đã cập nhật.'} <Link to={`/kho/phieu/${done}/in`} target="_blank">🖨 In phiếu</Link>{type === 'in' && donePosted && printsLabels(whCode) && <> · <Link className="btn primary" to={`/kho/phieu/${done}/nhan`} target="_blank">🏷️ In nhãn pallet</Link></>}
 
-        {type === 'out' && <> · <Link className="btn primary" to={`/kho/phieu/${done}/soan`} target="_blank">📋 In phiếu soạn hàng</Link></>}
+        {type === 'out' && !doneCross.includes('→') && <> · <Link className="btn primary" to={`/kho/phieu/${done}/soan`} target="_blank">📋 In phiếu soạn hàng</Link></>}
         {doneTrip && <div style={{ marginTop: 6 }}>🚚 Đã tạo chuyến đi lấy hàng ở khách <b className="mono">{doneTrip}</b>: đơn vị vận tải thấy chuyến trên link tài xế, điểm nhận hàng là địa chỉ khách. Xem ở <Link to="/van-tai">Vận tải</Link>.</div>}
         {doneCut && <div style={{ marginTop: 6 }}>↩ Xuất thiếu: phần còn lại của DO đã trả về SO ({doneCut}). DO đã đóng; SO hiện lại phần chưa xuất ở Đơn chờ xuất.</div>}
-        {doneCross && <div style={{ marginTop: 6 }}>🏛️ Phiếu có hàng lấy từ tồn công ty <b>{doneCross}</b> (chuyển pháp nhân): đã gửi thông báo cho kế toán. Xem <Link to="/bao-cao/chuyen-phap-nhan">Báo cáo chuyển pháp nhân</Link>.</div>}
+        {doneCross && <div style={{ marginTop: 6 }}>🏛️ {doneCross.includes('→') ? <>Đã chuyển pháp nhân <b>{doneCross}</b> (tồn đổi công ty tại chỗ)</> : <>Phiếu có hàng lấy từ tồn công ty <b>{doneCross}</b> (chuyển pháp nhân)</>}: đã gửi thông báo cho kế toán. Xem <Link to="/bao-cao/chuyen-phap-nhan">Báo cáo chuyển pháp nhân</Link>.</div>}
         {doneRel && <div style={{ marginTop: 6 }}>⏳ Phiếu có hàng HTC nên đang <b>chờ giải chấp</b> (tồn chưa trừ). In phiếu, soạn hàng được; vào <Link to="/kho/giai-chap">Đề nghị giải chấp → Chờ giải chấp</Link> để tạo lệnh giải chấp, khi đó phiếu mới ghi xuất kho.</div>}</div>}
       {queueN > 0 && (
         <div className="warn-box" style={{ marginBottom: 10 }}>📄 <b>Lập từng đơn</b> ({queueN} đơn đã tích): {queue.length ? <>còn <b>{queue.length}</b> đơn chờ lập phiếu riêng: <span className="mono">{queue.map((x) => x.orderId).join(', ')}</span>.</> : 'đây là đơn cuối cùng.'}
@@ -1796,7 +1816,7 @@ function Form({ type }) {
         {lines.map((l, i) => (
           <div key={i} className="mv-line">
             {type === 'in' ? (<>{extra.length > 0 && <span className="badge" title="Dòng này nhập cho đơn" style={{ alignSelf: 'center' }}>{l.orderId || order?.id}</span>}
-              <InLine l={l} set={(p) => setLine(i, p)} itemMap={itemMap} items={items} locations={locations} statuses={statuses} pledgees={pledgees} wh={whCode}
+              <InLine l={l} set={(p) => setLine(i, p)} itemMap={itemMap} items={items} locations={locations} statuses={statuses} pledgees={pledgees} wh={whCode} party={source === 'STO' ? undefined : String(head.partyCode || '').trim()}
                 cap={caps[i]} onSplit={() => setLines((ls) => splitLineAt(ls, i, caps[i]))} /></>
             ) : (
               <>{extra.length > 0 && <span className="badge" title="Dòng này xuất cho đơn" style={{ alignSelf: 'center' }}>{l.orderId || order?.id}</span>}<StockLine type={type} slipCo={type === 'out' ? head.company : ''} l={l} set={(p) => setLine(i, p)} onPickOut={type === 'out' && order ? (x) => pickOutStock(i, x) : null} rows={stockRows} byId={stockById} blocked={blocked} releasable={releasable} onStock={setStockItem} itemMap={itemMap}
@@ -1925,19 +1945,22 @@ function OrderBox({ order, lines, type, stockById, onRefill, wh, pend, onStock }
 
 // Ô chọn vị trí: mỗi vị trí hiện chỗ trống + mã hàng đang chứa (để dồn vị trí khi kho đầy), gõ mã hàng để tìm vị trí đang chứa mã đó.
 // item: mã hàng của dòng → chọn vị trí đang chứa mã khác thì hỏi lại; Cancel = bỏ chọn
-export function LocationSelect({ value, onChange, locations, exclude, wh, item }) {
+export function LocationSelect({ value, onChange, locations, exclude, wh, item, party }) {
   // Thêm nhanh vị trí: ghi vào Kho chung của kho (vị trí dùng chung cho các pháp nhân), kho riêng thì ghi vào chính kho
   const whCode = (wh && locWh(wh)) || locations[0]?.warehouse || '';
+  // Kho Mua nội địa (vị trí theo mã NCC / khách): chỉ hiện vị trí "Mã NCC - …" của NCC / khách trên phiếu
+  const byParty = party !== undefined && !!wh && locByParty(wh);
+  const pCode = String(party || '').trim();
+  const list = byParty ? locations.filter((x) => locOfParty(x, pCode) || x.code === value) : locations;
   const choose = (v) => {
     const other = otherItemsAt(locations.find((x) => x.code === v), item);
     if (other && !window.confirm(`${DIFF_ITEM_MSG}?\n\nVị trí ${v} đang chứa: ${other.join(', ')}\nMã hàng nhập: ${item}`)) return onChange('');
     onChange(v);
   };
-  return (
-    <WithAdd cat="locations" preset={whCode ? { warehouse: whCode } : undefined} onAdded={(id, r) => onChange(r?.code || String(id).split('__').pop())}>
-    <Select value={value} onChange={(e) => choose(e.target.value)} searchable={locations.length > 0}>
-      <option value="">-- Vị trí --</option>
-      {locations.filter((x) => x.code !== exclude).sort((a, b) => a.code.localeCompare(b.code)).map((x) => {
+  const sel = (
+    <Select value={value} onChange={(e) => choose(e.target.value)} searchable={list.length > 0}>
+      <option value="">{byParty ? (pCode ? `-- Vị trí của ${pCode} --` : '-- Chọn NCC / khách trước --') : '-- Vị trí --'}</option>
+      {list.filter((x) => x.code !== exclude).sort((a, b) => a.code.localeCompare(b.code)).map((x) => {
         const free = Math.max(0, num(x.capacity) - num(x.currentPallets));
         // Có hàng nhưng chưa quy đổi được pallet (mã hàng thiếu quy cách): không báo "trống" mà ghi số kg đang có
         const occ = num(x.currentPallets) > 0.001 || !(num(x.stockKg) > 0.001) ? '' : ` · đang có ${fmtNum(x.stockKg)} kg`;
@@ -1948,7 +1971,49 @@ export function LocationSelect({ value, onChange, locations, exclude, wh, item }
         return <option key={x.code} value={x.code} disabled={x.locked} data-search={its.join(' ')}>{x.blockStock ? '🚫 ' : ''}{x.code} · {room}{occ}{itTxt}{same}{x.locked ? ' (khóa)' : ''}{x.blockStock ? ' · khu hàng block' : ''}</option>;
       })}
     </Select>
+  );
+  if (byParty) return <div className="cell-add">{sel}<PartyLocAdd whCode={whCode} party={pCode} locations={locations} onAdded={onChange} /></div>;
+  return (
+    <WithAdd cat="locations" preset={whCode ? { warehouse: whCode } : undefined} onAdded={(id, r) => onChange(r?.code || String(id).split('__').pop())}>
+      {sel}
     </WithAdd>
+  );
+}
+
+// Thêm nhanh vị trí "Mã NCC - Vị trí" ngay trên phiếu nhập (Kho Mua nội địa): chỉ gõ phần vị trí, mã NCC / khách lấy từ phiếu
+function PartyLocAdd({ whCode, party, locations, onAdded }) {
+  const { email, hasRole } = useApp();
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  if (!hasRole('thu_kho', 'ke_toan')) return null;
+  const save = async () => {
+    const p = pos.trim().replace(/\s+/g, ' ');
+    if (!p) return setErr('Nhập tên vị trí');
+    if (/[/]/.test(p) || p.includes('__')) return setErr('Vị trí không được có dấu / hoặc __');
+    const code = partyLocCode(party, p);
+    if (locations.some((x) => x.code.toUpperCase() === code.toUpperCase())) { onAdded(locations.find((x) => x.code.toUpperCase() === code.toUpperCase()).code); setOpen(false); setPos(''); return null; }
+    setBusy(true); setErr('');
+    try {
+      const id = `${whCode}__${code}`;
+      const old = await getDoc(doc(db, 'locations', id));
+      if (!old.exists()) await setDoc(doc(db, 'locations', id), { warehouse: whCode, code, partner: party, currentPallets: 0, createdAt: serverTimestamp(), createdBy: email, updatedAt: serverTimestamp(), updatedBy: email });
+      onAdded(code); setOpen(false); setPos('');
+    } catch (e) { setErr(`Không thêm được vị trí: ${e.message}`); } finally { setBusy(false); }
+    return null;
+  };
+  if (!party) return null;
+  if (!open) return <button type="button" className="btn sm quick-add" title={`Thêm vị trí mới cho ${party}`} onClick={() => setOpen(true)}>+</button>;
+  return (
+    <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }} onClick={(e) => e.stopPropagation()}>
+      <b className="mono">{party}{PARTY_SEP}</b>
+      <input autoFocus value={pos} placeholder="Vị trí mới, VD KHO1" style={{ width: 130 }} onChange={(e) => setPos(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } }} />
+      <button type="button" className="btn sm primary" disabled={busy} onClick={save}>Thêm</button>
+      <button type="button" className="btn sm" onClick={() => { setOpen(false); setErr(''); }}>✕</button>
+      {err && <small className="small" style={{ color: 'var(--red)', width: '100%' }}>{err}</small>}
+    </span>
   );
 }
 
@@ -1969,7 +2034,7 @@ function QtyFields({ l, onKg, onPallets, onBags }) {
 // Bên nhận thế chấp mặc định cho hàng HTC: Techcombank (mã / tên có "Tech" hoặc "TCB") — quy tắc của người dùng
 export const defaultPledgee = (pledgees) => (pledgees || []).find((p) => /tech|\btcb\b/i.test(`${p.code} ${p.name}`))?.code || '';
 
-export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap, onSplit }) {
+export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap, onSplit, party }) {
   const it = itemMap.get(l.item);
   // Hàng HTC chưa chọn bên nhận thế chấp (đơn ghi HTC, hoặc đơn chưa ghi rồi chọn HTC khi nhập): tự điền Tech
   const techPl = defaultPledgee(pledgees);
@@ -1999,10 +2064,11 @@ export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap
         <Field label="NSX"><input type="date" value={l.mfgDate} onChange={(e) => set({ mfgDate: e.target.value })} /></Field>
         <Field label="HSD"><input type="date" value={l.expDate} onChange={(e) => set({ expDate: e.target.value })} /></Field>
       </>}
-      <Field label="Vị trí" required><LocationSelect value={l.location} onChange={(v) => set({ location: v })} locations={locations} wh={wh} item={l.item} />
+      <Field label="Vị trí" required><LocationSelect value={l.location} onChange={(v) => set({ location: v })} locations={locations} wh={wh} item={l.item} party={party} />
         {(() => { const o = otherItemsAt(locations.find((x) => x.code === l.location), l.item); return o && <small className="small" style={{ color: 'var(--amber)' }}>⚠ Vị trí {l.location} đang chứa mã khác: {o.join(', ')}</small>; })()}
         {/* Phiếu nhập ghi tồn ngay khi lưu: kho chưa chọn / kho chưa khai báo vị trí thì nói rõ cách làm */}
         {wh === '' && <small className="small" style={{ color: 'var(--amber)' }}>Chọn kho nhập ở ô Kho phía trên trước</small>}
+        {wh && party !== undefined && locByParty(wh) && <small className="small">Kho {locWh(wh)}: vị trí theo NCC / khách, dạng <b>{party || 'Mã NCC'}{PARTY_SEP}Vị trí</b>{party ? ' · bấm + để thêm vị trí mới' : ''}</small>}
         {wh && !locations.length && <small className="small" style={{ color: 'var(--amber)' }}>Kho {wh}{locWh(wh) !== wh ? ` (kho chung ${locWh(wh)})` : ''} chưa có vị trí nào: bấm + để thêm</small>}
         {l.toBlock && !locations.find((x) => x.code === l.location)?.blockStock && <small className="small" style={{ color: 'var(--amber)' }}>Hàng khách trả hư hỏng / cần kiểm tra: nên để ở vị trí 🚫 khu hàng block{locations.some((x) => x.blockStock) ? '' : ' (kho chưa có, tích "Khu hàng block" ở Vị trí lưu trữ)'}</small>}
         {locations.find((x) => x.code === l.location)?.blockStock && <small className="small" style={{ color: 'var(--red)' }}>🚫 Khu hàng block: không xuất bán được</small>}

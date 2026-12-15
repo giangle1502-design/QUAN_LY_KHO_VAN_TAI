@@ -1337,3 +1337,6 @@ td.cont-no { white-space: nowrap; }
 /* Mã hàng trên thẻ xe của thủ kho (ưu tiên mã gấp khi chỉ định cửa) */
 .trip-items { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
 .trip-item { background: #fff7e0; border: 1px solid #f0c96a; border-radius: 8px; padding: 3px 8px; font-size: 15px; }
+
+/* Phiếu xuất chuyển pháp nhân: canh giữa mọi ô */
+.legal-slip .print-lines th, .legal-slip .print-lines td { text-align: center; }

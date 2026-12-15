@@ -21,6 +21,8 @@ export const MVT = {
   642: { label: 'Hủy xuất chuyển kho', sign: 1 },
   201: { label: 'Xuất khác (không theo đơn)', sign: -1 },
   202: { label: 'Hủy xuất khác', sign: 1 },
+  411: { label: 'Chuyển pháp nhân (SO CPN, hàng giữ nguyên vị trí, đổi công ty chủ hàng)', sign: 0 },
+  412: { label: 'Hủy chuyển pháp nhân', sign: 0 },
   311: { label: 'Chuyển vị trí trong kho', sign: 0 },
   312: { label: 'Hủy chuyển vị trí', sign: 0 },
   343: { label: 'Giải chấp (HTC → KTC/DGC)', sign: 0 },
@@ -35,7 +37,7 @@ export const MVT = {
 export const MVT_GROUPS = [
   ['Nhập kho', [101, 102, 501, 502, 561, 562, 651, 652]],
   ['Xuất kho', [601, 602, 641, 642, 122, 121, 201, 202]],
-  ['Trong kho', [311, 312, 343, 344, 321, 322, 701, 702]],
+  ['Trong kho', [311, 312, 411, 412, 343, 344, 321, 322, 701, 702]],
 ];
 
 const n = (v) => Number(v) || 0;
@@ -52,6 +54,7 @@ export function lineCode(m, l) {
     return /tồn đầu kỳ/i.test(m.reason || '') ? 561 : 501;
   }
   if (m.type === 'out') {
+    if (m.toCompany) return 411;
     if (m.orderType === 'STO' || String(m.orderId || '').startsWith('STO')) return 641;
     if (m.orderType === 'RTV' || String(m.orderId || '').startsWith('RTV')) return 122;
     if (m.orderId) return 601;

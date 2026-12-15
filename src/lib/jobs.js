@@ -79,7 +79,8 @@ export async function leaveJob(t, user) {
   await updateDoc(doc(db, 'trips', t.id), { jobId: null, jobSeq: null, jobTrips: null, updatedAt: at, updatedBy: user.email,
     history: [...(t.history || []), { at, by: user.email, byName: user.name || user.email, action: `Tách khỏi Job ${t.jobId}` }] });
   // Job còn 1 Shipment thì giải tán
-  for (const id of rest) await updateDoc(doc(db, 'trips', id), rest.length > 1 ? { jobTrips: rest } : { jobId: null, jobSeq: null, jobTrips: null }).catch(() => {});
+  // Còn lại thì đánh lại số thứ tự điểm (1, 2, …) theo thứ tự cũ
+  for (const [i, id] of rest.entries()) await updateDoc(doc(db, 'trips', id), rest.length > 1 ? { jobTrips: rest, jobSeq: i + 1 } : { jobId: null, jobSeq: null, jobTrips: null }).catch(() => {});
   await updateDoc(doc(db, 'jobs', t.jobId), rest.length > 1 ? { tripIds: rest, updatedAt: at, updatedBy: user.email } : { tripIds: rest, status: 'cancelled', updatedAt: at, updatedBy: user.email }).catch(() => {});
 }
 

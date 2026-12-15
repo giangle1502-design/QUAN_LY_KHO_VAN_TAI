@@ -4,7 +4,7 @@ import { useScope } from '../../components/ScopeFilter';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { useMovesRange } from '../../lib/slips';
-import { crossLines, markMovementDone, setNoticeDone, useLegalNotices } from '../../lib/legalTransfer';
+import { crossLines, ltTo, markMovementDone, setNoticeDone, useLegalNotices } from '../../lib/legalTransfer';
 import { exportSheets } from '../../lib/excel';
 import { vnDate } from '../../lib/trips';
 import { fmtDate, fmtNum, norm, vnParts } from '../../lib/utils';
@@ -38,12 +38,12 @@ export default function LegalTransfer({ wh, co, q }) {
       if (state === 'open' && done) continue;
       if (state === 'done' && !done) continue;
       crossLines(m).forEach((l, i) => {
-        if (S.cos.length && !S.inCo(l.company) && !S.inCo(m.company)) return;
+        if (S.cos.length && !S.inCo(l.company) && !S.inCo(ltTo(m))) return;
         if (q && !norm([m.id, m.orderId, m.partyCode, m.partyName, l.item, l.itemName, l.lot].join(' ')).includes(q)) return;
         out.push({
           _k: `${m.id}|${i}`, m, first: i === 0, date: m.date, id: m.id, status: m.status === 'wait_release' ? 'Chờ giải chấp' : 'Đã xuất',
           orderId: m.orderId || '', party: m.partyName || m.partyCode || '', warehouse: m.warehouse, item: l.item, itemName: l.itemName || '',
-          lot: l.lot || '', goodsStatus: l.goodsStatus || '', kg: Math.abs(n(l.kg)), from: l.company, to: m.company,
+          lot: l.lot || '', goodsStatus: l.goodsStatus || '', kg: Math.abs(n(l.kg)), from: l.company, to: ltTo(m),
           done: done ? `✓ ${nt.doneByName || nt.doneBy}${nt.doneAt?.seconds ? ` ${fmtDate(vnParts(new Date(nt.doneAt.seconds * 1000))?.ymd)}` : ''}` : 'Chưa',
           isDone: done, notice: nt,
         });

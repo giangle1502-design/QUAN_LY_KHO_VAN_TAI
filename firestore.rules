@@ -232,6 +232,10 @@ service cloud.firestore {
         || (hasRole('tpl') && ownCarrierTrip() && myTrip3pl(id)
           && stepStatus(false) && noGuardStep()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(driverKeys()))
+        // Kế toán làm thay điều phối khi vận tải thiếu người (15/12/2026): ghép / tách Job, xếp thứ tự điểm, ghi xe của Job (chuyến chưa chạy)
+        || (hasRole('ke_toan') && resource.data.status == 'planned' && request.resource.data.status == 'planned'
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['jobId', 'jobSeq', 'jobTrips', 'plate', 'vehicleType', 'driverName', 'idCard', 'driverPhone', 'history', 'updatedAt', 'updatedBy']))
         // Kế toán hủy chuyến (15/12/2026): xe đã vào kho (chờ cửa / đang ở cửa) → chờ ra cổng kèm lý do; xe chưa vào kho → Đã hủy
         || (hasRole('ke_toan')
           && (st('waiting_gate', 'waiting_exit') || st('processing', 'waiting_exit')
@@ -434,6 +438,8 @@ service cloud.firestore {
         && (isAdmin() || (inMyWarehouse(request.resource.data.warehouse)
           && ((hasRole('thu_kho') && request.resource.data.type in ['in', 'out', 'move', 'adjust'])
             || (hasRole('ke_toan') && request.resource.data.type == 'status')
+            // Chuyển pháp nhân theo SO loại CPN: kế toán lập phiếu xuất đổi chủ hàng tại chỗ (toCompany)
+            || (hasRole('ke_toan') && request.resource.data.type == 'out' && request.resource.data.get('toCompany', '') != '')
             // Thủ kho xuất bán hàng HTC: phiếu TC giải chấp theo đề nghị
             || (hasRole('thu_kho') && request.resource.data.type == 'status' && request.resource.data.get('releaseId', '') != ''))));
       allow update: if isAdmin()
@@ -616,6 +622,9 @@ service cloud.firestore {
         && request.resource.data.carrier == profile().get('carrier', '') && (resource == null || resource.data.carrier == profile().get('carrier', ''));
       // Thêm nhanh lý do ngay trên phiếu kho / đơn hàng
       allow create, update: if coll == 'reasons' && (hasRole('thu_kho') || hasRole('kinh_doanh') || hasRole('ke_toan'));
+      // Kho Mua nội địa: kế toán kho thêm nhanh vị trí "Mã NCC - Vị trí" ngay trên phiếu nhập (LE 15/12/2026)
+      allow create: if coll == 'locations' && hasRole('ke_toan') && request.resource.data.get('partner', '') != ''
+        && inMyWarehouse(request.resource.data.warehouse) && request.resource.data.currentPallets in [0, null];
       allow create: if coll in ['locations', 'docks'] && hasRole('thu_kho')
         && inMyWarehouse(request.resource.data.warehouse)
         && (coll != 'locations' || request.resource.data.currentPallets in [0, null]);

@@ -1,6 +1,9 @@
 import { autoPoStatus } from '../../lib/muaImport';
 import { notifyOrder } from '../../lib/chat';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { createPlan } from '../../lib/shipPlans';
+import { groupCodes } from '../../lib/legalTransfer';
 import { useApp } from '../../context/AppContext';
 import { useCollection, useCollections, useMyWarehouses, useOpCompany } from '../../lib/hooks';
 import { allGroups, buysInto, buyWhText, companyOfWh, isPortWh, whsForCo, whsOfLocWh } from '../../lib/whGroups';
@@ -181,11 +184,16 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
   const colCls = (f) => (f.key === 'item' ? 'w-item' : ['warehouse', 'fromWarehouse', 'toWarehouse'].includes(f.key) ? 'w-wh' : f.key === 'shipCode' ? 'w-ship'
     : f.key === 'qtyKg' ? 'w-qty' : f.key === 'qtyT' ? 'w-t' : ['goodsStatus', 'packing'].includes(f.key) ? 'w-sm' : f.type === 'date' ? 'w-date'
       : ['currency', 'number', 'formula', 'percent'].includes(f.type) ? 'w-money' : f.type === 'textarea' ? 'w-long' : 'w-text');
-  const shownLine = orderedLine.filter((f) => (f.required || !hiddenCols.includes(f.key)) && f.key !== 'itemName');
+  const shownLine = orderedLine.filter((f) => (f.required || !hiddenCols.includes(f.key)) && f.key !== 'itemName' && !(h.orderKind === 'CPN' && type === 'SO' && ['shipCode', 'packing'].includes(f.key)));
   const myShips = shipto.filter((s) => s.customerCode === h.partyCode);
   // Loại hạt nhựa (SO): sale chỉ thấy khách mình được gán, chỉ chọn mã hàng loại mình phụ trách; mỗi SO một loại
   const isSO = type === 'SO';
-  const cust = isSO ? recOf.partyCode(h.partyCode) : null;
+  // SO chuyển pháp nhân (CPN): "Khách hàng" = công ty mua cùng chủ (VD PLA bán cho VAP); không sale, không mã giao, không vận tải
+  const legal = isSO && h.orderKind === 'CPN';
+  const grpCos = useMemo(() => groupCodes(companies), [companies]);
+  const buyerOpts = companies.filter((c) => grpCos.has(c.code) && c.code !== h.company && c.active !== false);
+  const navigate = useNavigate();
+  const cust = isSO && !legal ? recOf.partyCode(h.partyCode) : null;
   const partyOpts = isSO && salesOnly ? parties.filter((p) => saleSeesCustomer(p, email)) : parties;
   const itemOpts = isSO && salesOnly ? items.filter((x) => itemAllowed(x, cust, email)) : items;
   const activeItems = useMemo(() => itemOpts.filter((x) => x.active !== false), [itemOpts]);
@@ -194,7 +202,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
   // Đơn đã lập giữ nguyên sale cũ khi khách chuyển sang sale khác (doanh số đã tính cho sale trước)
   // Vừa chọn khách, chưa có mã hàng: khách chỉ có 1 sale (hoặc NS và TS cùng 1 người) → hiện luôn sale đó
   const custSales = isSO ? [...new Set(customerSales(cust))] : [];
-  const autoSale = !isSO || order ? '' : soTypes.length === 1 ? salesFor(cust, soTypes[0]) : !soTypes.length && custSales.length === 1 ? custSales[0] : '';
+  const autoSale = !isSO || order || legal ? '' : soTypes.length === 1 ? salesFor(cust, soTypes[0]) : !soTypes.length && custSales.length === 1 ? custSales[0] : '';
   const autoNote = soTypes.length === 1 ? `theo khách hàng, hạt nhựa ${soTypes[0]}` : 'theo khách hàng';
   const prevAuto = useRef('');
   useEffect(() => {
@@ -209,6 +217,13 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
   useEffect(() => { if (type === 'PO' && !order) setH((x) => ({ ...x, ...autoPoStatus(x) })); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const setHead = (k, v, rec) => setH((x) => {
     const p = { [k]: v };
+    // Đổi sang / khỏi loại CPN: mã khách hàng và công ty mua không dùng lẫn được
+    if (isSO && k === 'orderKind' && (v === 'CPN') !== (x.orderKind === 'CPN')) { p.partyCode = ''; p.partyName = ''; p.sales = ''; }
+    if (isSO && x.orderKind === 'CPN' && k === 'company' && x.partyCode === v) { p.partyCode = ''; p.partyName = ''; }
+    if (isSO && x.orderKind === 'CPN' && k === 'partyCode') {
+      p.partyName = companies.find((c) => c.code === v)?.name || '';
+      return { ...x, ...p };
+    }
     if (k === 'partyCode') {
       const c = rec || recOf.partyCode(v);
       p.partyName = c ? c.name : x.partyName;
@@ -294,10 +309,11 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
     if (!h.company) return setErr(sto ? 'Chọn công ty chủ hàng.' : 'Chọn công ty xuất.');
     // Mã công ty cũ (đã đổi mã / đã xóa) nhớ trên trình duyệt: bắt chọn lại, tránh đơn lưu mã không còn → không hiện trong danh sách
     if (companies.length && !companies.some((c) => c.code === h.company)) return setErr(`Công ty "${h.company}" không còn trong danh mục (có thể đã đổi mã). Chọn lại công ty.`);
-    if (!sto && !h.partyCode.trim()) return setErr(`Chọn ${cfg.partyLabel}.`);
+    if (!sto && !h.partyCode.trim()) return setErr(legal ? 'Chọn công ty mua.' : `Chọn ${cfg.partyLabel}.`);
+    if (legal && (h.partyCode === h.company || !grpCos.has(h.partyCode))) return setErr('SO chuyển pháp nhân: công ty mua phải là công ty cùng chủ khác công ty xuất.');
     if (usd && !(n(h.fxRate) > 0)) return setErr(`Đơn USD: nhập ${fxLabel}.`);
     if (finished && !editReason.trim()) return setErr('Nhập lý do sửa đơn (đơn đã hoàn tất / đã đóng).');
-    if (isSO && soTypes.length > 1) return setErr(`Mỗi SO chỉ một loại hạt nhựa: đơn đang có cả ${soTypes.join(' và ')}. Tách thành ${soTypes.length} SO.`);
+    if (isSO && !legal && soTypes.length > 1) return setErr(`Mỗi SO chỉ một loại hạt nhựa: đơn đang có cả ${soTypes.join(' và ')}. Tách thành ${soTypes.length} SO.`);
     if (isSO && salesOnly && cust && !saleSeesCustomer(cust, email)) return setErr(`Bạn không phụ trách khách hàng ${h.partyCode}.`);
     if (isSO && salesOnly && cust) {
       const bad = lines.find((l) => l.item && !itemAllowed(itemMap.get(l.item), cust, email));
@@ -323,7 +339,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
         if (l.fromWarehouse === l.toWarehouse) return setErr(no + 'kho nhập phải khác kho xuất.');
         if (!n(l.doneKg) && !fromOpts.some((w) => w.code === l.fromWarehouse)) return setErr(no + `bạn chỉ lập lệnh chuyển đi từ kho mình phụ trách (${fromOpts.map((w) => w.code).join(', ')}).`);
       }
-      if (!sto && l.shipCode && !myShips.some((s) => s.shipCode === l.shipCode)) return setErr(no + `mã giao ${l.shipCode} không thuộc khách hàng ${h.partyCode}.`);
+      if (!sto && !legal && l.shipCode && !myShips.some((s) => s.shipCode === l.shipCode)) return setErr(no + `mã giao ${l.shipCode} không thuộc khách hàng ${h.partyCode}.`);
       const custom = {};
       for (const f of lineFields.filter((x) => !BUILTIN_LINE.includes(x.key) && x.type !== 'formula')) {
         const v = cleanValue(f, l[f.key]);
@@ -347,15 +363,32 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
     const data = {
       ...sp.head, ...(type === 'PO' ? autoPoStatus(sp.head) : {}), type, company: h.company, date: h.date, ...(sto ? {} : { sales: autoSale || (salesOnly ? email : String(h.sales || '').trim().toLowerCase()) }),
       ...(sto ? { partyCode: sum.toWarehouses.join(', '), partyName: `Chuyển đến kho ${sum.toWarehouses.map(whName).join(', ')}` }
-        : { partyCode: h.partyCode.trim(), partyName: String(h.partyName || recOf.partyCode(h.partyCode.trim())?.name || '').trim() }),
+        : legal ? { partyCode: h.partyCode.trim(), partyName: companies.find((c) => c.code === h.partyCode.trim())?.name || h.partyCode.trim(), toCompany: h.partyCode.trim() }
+          : { partyCode: h.partyCode.trim(), partyName: String(h.partyName || recOf.partyCode(h.partyCode.trim())?.name || '').trim() }),
       refNo: type === 'PO' || !order ? String(h.refNo || '').trim() : order.refNo || '', ...(h.ecount ? { ecount: h.ecount } : {}), tolerancePct: h.tolerancePct === '' ? 0 : Number(h.tolerancePct), note: String(h.note || '').trim(),
-      lines: sp.lines, ...sum, transport,
+      lines: legal ? sp.lines.map((l) => ({ ...l, shipCode: '' })) : sp.lines, ...sum, transport: legal ? Object.fromEntries(TR_KEYS.map((k) => [k, ''])) : transport,
     };
     setBusy(true);
     try {
       const id = order ? (await saveOrder(order.id, data, { email, name }, sp.secrets, { reason: editReason, changes }), order.id) : await createOrder(data, { email, name }, sp.secrets);
       // Đơn mới: tin nhắn hệ thống theo cấu hình (không chờ, lỗi không ảnh hưởng việc lập đơn)
       if (!order) notifyOrder(id, data, { email, name });
+      // SO chuyển pháp nhân mới: lập luôn DO cho toàn bộ đơn rồi mở phiếu xuất (chuyển pháp nhân) ngay
+      if (!order && legal) {
+        let planId = '';
+        try {
+          planId = await createPlan({ orderId: id, orderRef: data.refNo || '', company: data.company, partyCode: data.partyCode, partyName: data.partyName, sales: data.sales || '', salesName: '',
+            date: data.date, note: data.note || '', carrier: '', kind: 'do', legal: true, confirmedAt: new Date().toISOString(), confirmedBy: email, confirmedByName: name || '',
+            lines: data.lines.map((l, i) => ({ orderLine: i + 1, item: l.item, itemName: l.itemName || '', qtyKg: l.qtyKg, shipCode: '', shipAddress: '', packing: '', warehouse: l.warehouse || '' })) }, { email, name });
+        } catch (e3) {
+          setErr(`Đã lập ${id} nhưng chưa lập được DO: ${e3.message}. Lập DO ở Danh sách DO.`);
+          setBusy(false);
+          return;
+        }
+        onClose(id);
+        if (isAdmin || hasRole('thu_kho', 'ke_toan')) navigate(`/kho/out?plan=${planId}`);
+        return;
+      }
       onClose(id);
     } catch (e2) {
       setErr(e2.code === 'permission-denied' ? 'Bạn không có quyền lập/sửa đơn.' : e2.message);
@@ -367,6 +400,17 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
     if (type === 'PO' && f.key === 'refNo' && !order) return <input value="" readOnly placeholder="Tự sinh = số PO khi lưu" title="Số CT tự sinh theo quy tắc mã số PO" />;
     if (f.key === 'date') return <input type="date" value={h.date} onChange={(e) => setHead('date', e.target.value)} />;
     if (f.key === 'company') return <CompanyPicker value={h.company} allowAll={false} required onChange={(v) => setHead('company', v)} />;
+    if (f.key === 'partyCode' && legal) return (
+      <div>
+        <Select value={h.partyCode} onChange={(e) => setHead('partyCode', e.target.value)}>
+          <option value="">-- Chọn công ty mua --</option>
+          {h.partyCode && !buyerOpts.some((c) => c.code === h.partyCode) && <option value={h.partyCode}>{h.partyCode}</option>}
+          {buyerOpts.map((c) => <option key={c.code} value={c.code}>{c.code} – {c.name}</option>)}
+        </Select>
+        <small className="small">Hàng giữ nguyên kho / vị trí; tồn chuyển từ {h.company || 'công ty xuất'} sang {h.partyCode || 'công ty mua'}</small>
+      </div>
+    );
+    if (f.key === 'sales' && legal) return <div className="readonly-val small">Không cần (chuyển pháp nhân nội bộ)</div>;
     if (f.key === 'partyCode') return (
       <>
         <div className="cell-add">
@@ -517,7 +561,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
           <div className="section-head"><span className="grow">Thông tin chung của đơn</span><AddFieldButton formKey={cfg.head} vias={HEAD_VIAS} /></div>
           <div className="form-grid">
             {shownHead.map((f) => (
-              <Field key={f.key} label={f.label} required={f.required} size={f} full={f.type === 'textarea' && !f.width}
+              <Field key={f.key} label={legal && f.key === 'partyCode' ? 'Công ty mua' : f.label} required={f.required} size={f} full={f.type === 'textarea' && !f.width}
                 help={f.link ? `Tự lấy theo ${viaLabel(HEAD_VIAS, f.link.via)}` : f.help}>
                 {headInput(f)}
               </Field>
@@ -525,7 +569,8 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
           </div>
         </div>
 
-        {type !== 'PO' && (
+        {legal && <p className="hint">🏛️ <b>SO chuyển pháp nhân</b>: lưu đơn là hệ thống lập luôn DO và mở phiếu xuất. Phiếu xuất không đưa hàng ra khỏi kho: trừ tồn {h.company || 'công ty xuất'}, cộng tồn {h.partyCode || 'công ty mua'} tại đúng kho, vị trí, lot (không vận tải, không chuyển hàng HTC). Kế toán nhận thông báo 🔔.</p>}
+        {type !== 'PO' && !legal && (
           <div className="so-section">
             <div className="section-head"><span className="grow">🚚 Vận tải <span className="small" style={{ fontWeight: 400 }}>· không bắt buộc: biết thì điền luôn, chưa biết để trống, sửa sau ({type === 'PO' ? 'phiếu nhập' : 'phiếu xuất'} lập theo đơn tự lấy sẵn{type === 'PO' ? ', in lên phiếu nhập để ký nhận' : ''})</span></span></div>
             <div style={{ display: 'grid', gridTemplateColumns: ['PO', 'STO'].includes(type) ? 'minmax(150px, 0.7fr) minmax(220px, 1fr) 3fr' : 'minmax(220px, 1fr) 3fr', gap: 8, alignItems: 'start' }}>
@@ -581,7 +626,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
           {fxMissing && <p className="small req">Công thức Thành tiền chưa nhân tỷ giá nên đang ra USD. Vào ✎ Sửa trường, sửa công thức thành vd. <b>[Số lượng (tấn)] * [Đơn giá] * [{fxLabel}]</b> (đơn VNĐ tỷ giá tự = 1). Báo cáo vẫn tự quy đổi ra VNĐ.</p>}
         </div>
         <ErrorBox error={err} />
-        <div className="form-actions"><button className="btn primary" disabled={busy}>{busy ? 'Đang lưu…' : order ? 'Lưu' : 'Lập đơn'}</button></div>
+        <div className="form-actions"><button className="btn primary" disabled={busy}>{busy ? 'Đang lưu…' : order ? 'Lưu' : legal ? '🏛️ Lập SO + DO, mở phiếu xuất' : 'Lập đơn'}</button></div>
         <datalist id="dl-so-party">{partyOpts.filter((p) => p.active !== false).map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}</datalist>
         {stockAt != null && lines[stockAt] && (() => {
           const l = lines[stockAt];

@@ -4,7 +4,7 @@ import CompanyBadge from '../../components/CompanyBadge';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { useCollection, useMyWarehouses, useOpCompany, useOpWarehouse, useStockMulti, useWaitingOut } from '../../lib/hooks';
-import { allGroups, locWh, locsOfWh, siblingsOf, whLabel, whsForCo } from '../../lib/whGroups';
+import { allGroups, locWh, locsOfWh, partyOfLoc, siblingsOf, whLabel, whsForCo } from '../../lib/whGroups';
 import MultiPick from '../../components/MultiPick';
 import { MV_FORM } from '../../catalogs';
 import { estPallets, postMovement } from '../../lib/stock';
@@ -325,7 +325,7 @@ export default function MoveTable() {
                     const cp = val ? capInfo.get(`${locWh(r.warehouse)}|${val}`) : null;
                     const ot = val ? otherItemsAt(locAt(r.warehouse, val), r.item) : null;
                     return <>
-                      <LocationSelect value={val} onChange={onChange} locations={locsOf(r.warehouse).list} exclude={r.location} wh={r.warehouse} item={r.item} />
+                      <LocationSelect value={val} onChange={onChange} locations={locsOf(r.warehouse).list} exclude={r.location} wh={r.warehouse} item={r.item} party={partyOfLoc(r.warehouse, locAt(r.warehouse, r.location))} />
                       {ot && <small className="small" style={{ color: 'var(--amber)', display: 'block' }}>⚠ {val} đang chứa mã khác: {ot.join(', ')}</small>}
                       {cp?.over && <small className="small" style={{ color: 'var(--red)', display: 'block' }}>⚠ Vượt sức chứa: {val} còn {fmtNum(cp.free, 2)}/{fmtNum(cp.capacity)} pallet, chuyển vào {fmtNum(cp.need, 2)}</small>}
                     </>;
@@ -383,7 +383,7 @@ export default function MoveTable() {
                     {shown.map((c) => {
                       if (c.key === 'qty') return <td key={c.key} className="num">{x ? <input type="number" step="any" min="0" value={x.kg} style={{ width: 100 }} onChange={(e) => setRow(r._id, { kg: e.target.value })} /> : ''}</td>;
                       if (c.key === 'to') return <td key={c.key} style={{ minWidth: 220 }}>{x ? <>
-                        <LocationSelect value={x.to} onChange={(v) => setRow(r._id, { to: v })} locations={locsOf(r.warehouse).list} exclude={r.location} wh={r.warehouse} item={r.item} />
+                        <LocationSelect value={x.to} onChange={(v) => setRow(r._id, { to: v })} locations={locsOf(r.warehouse).list} exclude={r.location} wh={r.warehouse} item={r.item} party={partyOfLoc(r.warehouse, locAt(r.warehouse, r.location))} />
                         {other && <small className="small" style={{ color: 'var(--amber)', display: 'block' }}>⚠ {x.to} đang chứa mã khác: {other.join(', ')}</small>}
                         {cap?.over && <small className="small" style={{ color: 'var(--red)', display: 'block' }}>⚠ Vượt sức chứa: {x.to} còn {fmtNum(cap.free, 2)}/{fmtNum(cap.capacity)} pallet, chuyển vào {fmtNum(cap.need, 2)}</small>}
                       </> : <span className="small">tick để chọn</span>}</td>;
