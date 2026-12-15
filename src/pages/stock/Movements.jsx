@@ -28,6 +28,7 @@ import EditSlip, { canEditSlip } from '../../components/EditSlip';
 import { ExtraView } from '../../components/ExtraFields';
 import { MV_FORM } from '../../catalogs';
 import Select from '../../components/Select';
+import { COST_SRC, useStockCost } from '../../lib/stockCost';
 import { carrierCodeOf } from '../../lib/carrierCode';
 
 // Số lượng có dấu (nhập +, xuất −); chuyển vị trí / đổi tình trạng không đổi tổng tồn → hiện ± số lượng
@@ -301,6 +302,11 @@ export function MovementDetail({ m, onClose }) {
   const { isAdmin, email, name, hasRole, inMyWarehouses } = useApp();
   const [editing, setEditing] = useState(false);
   const canEdit = canEditSlip(m, { isAdmin, hasRole, inMyWarehouses });
+  // Phiếu nhập: giá mua từ dòng PO (chỉ người được xem giá mua)
+  const sc = useStockCost();
+  const showCost = sc.canSee && m.type === 'in';
+  const lineCost = (l) => (showCost ? sc.moveLineCost(m, l) : null);
+  const costTotal = showCost ? m.lines.reduce((s, l) => s + (lineCost(l)?.price || 0) * (Number(l.kg) || 0), 0) : 0;
   const [reason, setReason] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -383,14 +389,17 @@ export function MovementDetail({ m, onClose }) {
       <div className="table-wrap" style={{ marginBottom: 12 }}>
         <table>
           <thead><tr><th>Mã hàng</th><th>Tên hàng</th><th>Lot</th><th>Vị trí</th>{m.type === 'move' && <th>Đến vị trí</th>}<th>Tình trạng</th>
-            {m.type === 'status' && <th>Tình trạng mới</th>}<th className="num">Số bao</th><th className="num">Pallet</th><th className="num">Kg</th></tr></thead>
+            {m.type === 'status' && <th>Tình trạng mới</th>}<th className="num">Số bao</th><th className="num">Pallet</th><th className="num">Kg</th>
+            {showCost && <><th className="num" title="Giá mua trên dòng PO, quy ra VNĐ (đơn USD × tỷ giá)">Giá mua (đ/kg)</th><th className="num">Thành tiền (VNĐ)</th></>}</tr></thead>
           <tbody>
             {m.lines.map((l, i) => (
               <tr key={i}><td>{l.item}</td><td>{l.itemName}</td><td>{l.lot}</td><td>{l.location}</td>{m.type === 'move' && <td>{l.toLocation}</td>}
                 <td>{l.goodsStatus}{l.pledgee ? ` (${l.pledgee})` : ''}</td>{m.type === 'status' && <td>{l.toStatus}{l.toPledgee ? ` (${l.toPledgee})` : ''}</td>}
-                <td className="num">{fmtNum(l.bags)}</td><td className="num">{fmtNum(l.pallets, 2)}</td><td className="num">{fmtNum(l.kg)}</td></tr>
+                <td className="num">{fmtNum(l.bags)}</td><td className="num">{fmtNum(l.pallets, 2)}</td><td className="num">{fmtNum(l.kg)}</td>
+                {showCost && (() => { const c = lineCost(l); return <><td className="num" title={c ? COST_SRC[c.src] : 'Dòng PO chưa có giá mua'}>{c ? fmtInt(Math.round(c.price)) : ''}</td><td className="num">{c ? fmtInt(Math.round(c.price * (Number(l.kg) || 0))) : ''}</td></>; })()}</tr>
             ))}
           </tbody>
+          {showCost && costTotal > 0 && <tfoot><tr><td colSpan={99} className="num"><b>Tổng tiền hàng theo giá mua: {fmtInt(Math.round(costTotal))} đ</b></td></tr></tfoot>}
         </table>
       </div>
       <div className="section-head">Lịch sử</div>

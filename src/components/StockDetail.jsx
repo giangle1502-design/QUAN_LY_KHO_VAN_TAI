@@ -6,6 +6,7 @@ import { exportSheets } from '../lib/excel';
 import { vnDate } from '../lib/trips';
 import { ReportTable, toSheet } from '../pages/reports/Reports';
 import { Modal } from './ui';
+import { costCols, sumCost, useStockCost } from '../lib/stockCost';
 
 // ============================================================================
 // 🔍 Xem chi tiết tồn: hàng đang nằm ở đâu (kho → vị trí → lot).
@@ -18,6 +19,7 @@ const kg = (v) => fmtNum(v, 0);
 export function StockDetailModal({ stock, filter, title, onClose }) {
   const locations = useCollection('locations').rows;
   const warehouses = useCollection('warehouses').rows;
+  const sc = useStockCost();
   const [mode, setMode] = useState('loc'); // loc = gộp theo vị trí, lot = từng lot / tình trạng
   const whName = useMemo(() => new Map(warehouses.map((w) => [w.code, w.name || w.code])), [warehouses]);
   const locMap = useMemo(() => new Map(locations.map((l) => [`${l.warehouse}__${l.code}`, l])), [locations]);
@@ -34,15 +36,16 @@ export function StockDetailModal({ stock, filter, title, onClose }) {
       const k = mode === 'loc' ? `${r.warehouse}__${r.location}__${r.item}` : r._id || `${r.warehouse}__${r.location}__${r.item}__${r.lot}__${r.goodsStatus}`;
       const loc = locOf(r);
       const x = m.get(k) || { _k: k, warehouse: r.warehouse, whName: whName.get(r.warehouse) || r.warehouse, location: r.location || '', place: loc?.invoiceInfo || loc?.address || '',
-        item: r.item, itemName: r.itemName, company: r.company || '', lots: new Set(), sts: new Set(), bags: 0, pallets: 0, kg: 0, inDate: '', locked: !!loc?.blockStock };
+        item: r.item, itemName: r.itemName, company: r.company || '', lots: new Set(), sts: new Set(), bags: 0, pallets: 0, kg: 0, inDate: '', locked: !!loc?.blockStock, rs: [] };
+      x.rs.push(r);
       if (r.lot) x.lots.add(r.lot); if (r.goodsStatus) x.sts.add(r.goodsStatus);
       x.bags += n(r.bags); x.pallets += n(r.pallets); x.kg += n(r.kg);
       if (r.inDate && (!x.inDate || r.inDate < x.inDate)) x.inDate = r.inDate;
       m.set(k, x);
     }
-    return [...m.values()].map((x) => ({ ...x, lots: [...x.lots].join(', '), status: [...x.sts].join(', '), pct: total ? Math.round((x.kg / total) * 1000) / 10 : 0 }))
+    return [...m.values()].map(({ rs, ...x }) => ({ ...x, ...(sc.canSee ? sumCost(rs, sc.costOf) : {}), lots: [...x.lots].join(', '), status: [...x.sts].join(', '), pct: total ? Math.round((x.kg / total) * 1000) / 10 : 0 }))
       .sort((a, b) => b.kg - a.kg);
-  }, [rows, mode, locMap, whName, total]);
+  }, [rows, mode, locMap, whName, total, sc]); // eslint-disable-line react-hooks/exhaustive-deps
   // Tóm tắt theo vị trí, vd. "Cảng Cát Lái 2,000 kg · VICT 30,000 kg"
   const byLoc = useMemo(() => {
     const m = new Map();
@@ -61,6 +64,7 @@ export function StockDetailModal({ stock, filter, title, onClose }) {
     { key: 'kg', label: 'Tồn (kg)', num: true, sum: true, style: () => ({ fontWeight: 700 }) },
     { key: 'pct', label: '% trong tổng', num: true, digits: 1 },
     { key: 'inDate', label: 'Nhập sớm nhất', date: true, nowrap: true },
+    ...costCols(sc),
   ];
   const excel = () => exportSheets(`Chi_tiet_ton_${filter.item || filter.warehouse || ''}_${vnDate()}`, { 'Chi tiết tồn': toSheet(cols, grouped) });
   return (

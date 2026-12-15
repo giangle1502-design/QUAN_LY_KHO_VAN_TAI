@@ -30,6 +30,7 @@ import HandlingReport from './HandlingReport';
 import TruckLog from './TruckLog';
 import { AsOfContext, futureOrderQty, useAsOf, useStockAsOf } from '../../lib/stockAsOf';
 import AsOfPicker from '../../components/AsOfPicker';
+import { costCols, sumCost, useStockCost } from '../../lib/stockCost';
 
 // ============================================================================
 // Báo cáo: mỗi báo cáo = bộ lọc + 1 hoặc nhiều bảng; bảng nào cũng xuất Excel và in được.
@@ -270,6 +271,7 @@ const DetailBtn = ({ onClick }) => <button type="button" className="btn sm" onCl
 function ByWarehouse({ wh, co, q }) {
   const { stock, error, warehouses } = useBase(wh, co);
   const companies = useCompanies();
+  const sc = useStockCost();
   const [detail, setDetail] = useState(null); // { item?, warehouse? } → bảng tồn theo vị trí
   const list = stock.filter((r) => matchItem(q, r.item, r.itemName));
 
@@ -283,10 +285,11 @@ function ByWarehouse({ wh, co, q }) {
       const c = coOf(r);
       x[`c_${c}`] = n(x[`c_${c}`]) + n(r.kg);
       x.total += n(r.kg);
+      (x.rs = x.rs || []).push(r);
       m.set(r.item, x);
     }
-    return [...m.values()].sort((a, b) => a.item.localeCompare(b.item));
-  }, [list]); // eslint-disable-line react-hooks/exhaustive-deps
+    return [...m.values()].map(({ rs, ...x }) => (sc.canSee ? { ...x, ...sumCost(rs, sc.costOf) } : x)).sort((a, b) => a.item.localeCompare(b.item));
+  }, [list, sc]); // eslint-disable-line react-hooks/exhaustive-deps
   // Cột tổng theo pháp nhân: chỉ pháp nhân đang có tồn trong phạm vi lọc
   const cos = useMemo(() => {
     const set = new Set(list.filter((r) => n(r.kg)).map(coOf));
@@ -301,6 +304,7 @@ function ByWarehouse({ wh, co, q }) {
       onClick: (r) => n(r[`w_${w.code}`]) && setDetail({ item: r.item, warehouse: w.code }), clickTitle: `Bấm để xem ${whFullName(w.code)} (${w.code}) đang để ở vị trí nào` })),
     ...cos.map((c) => ({ key: `c_${c}`, label: c ? `Tổng ${c}${coName(c) ? ` - ${coName(c)}` : ''}` : 'Tổng (chưa ghi pháp nhân)', ton: true, trim: true, sum: true, style: () => ({ background: '#f3f7fc', fontWeight: 600 }) })),
     { key: 'total', label: 'Tổng', ton: true, trim: true, sum: true, onClick: (r) => setDetail({ item: r.item }) },
+    ...costCols(sc).map((c) => (c.key === 'buyPrice' ? { ...c, label: 'Giá mua BQ (đ/kg)' } : c)),
     { key: 'detail', label: 'Chi tiết', noSort: true, noFilter: true, noExcel: true, render: (r) => <DetailBtn onClick={() => setDetail({ item: r.item })} /> }];
 
   const excel = () => exportSheets(`BC_ton_theo_kho_${vnDate()}`, { 'Mã hàng x kho': toSheet(pivotCols, pivot) });
@@ -321,6 +325,7 @@ function ByWarehouse({ wh, co, q }) {
 function ByLocation({ wh, co, q }) {
   const { stock, error, itemMap, inMyWarehouses, S } = useBase(wh, co);
   const locations = useCollection('locations').rows;
+  const sc = useStockCost();
   const [mode, setMode] = useState('used');
   const [detail, setDetail] = useState(null);
   const { rows, nLoc, nEmpty } = useMemo(() => {
@@ -351,6 +356,7 @@ function ByLocation({ wh, co, q }) {
           lots: uniq((r) => r.lot).join(', '), status: uniq((r) => r.goodsStatus).sort((a, b) => rankSt(a) - rankSt(b)).join(', '),
           bags: xs.reduce((s, r) => s + n(r.bags), 0), kg: xs.reduce((s, r) => s + n(r.kg), 0),
           oldest: xs.map((r) => r.inDate).filter(Boolean).sort()[0] || '',
+          ...(sc.canSee ? sumCost(xs, sc.costOf) : {}),
         });
       }
     };
@@ -375,7 +381,7 @@ function ByLocation({ wh, co, q }) {
       .filter((x) => !mode || (mode === 'used' && !x.empty) || (mode === 'empty' && x.empty && !x.locked) || (mode === 'locked' && x.locked))
       .sort((a, b) => a.warehouse.localeCompare(b.warehouse) || a.code.localeCompare(b.code, 'vi', { numeric: true }) || a.item.localeCompare(b.item));
     return { rows: list, nLoc: used, nEmpty: empty };
-  }, [stock, locations, inMyWarehouses, S, q, mode, itemMap]);
+  }, [stock, locations, inMyWarehouses, S, q, mode, itemMap, sc]);
   const cols = [
     { key: 'warehouse', label: 'Kho / Kho chung' },
     { key: 'code', label: 'Vị trí', nowrap: true, render: (r) => r.code || '(chưa có vị trí)', excel: (r) => r.code },
@@ -388,6 +394,7 @@ function ByLocation({ wh, co, q }) {
     { key: 'bags', label: 'Số bao', num: true },
     { key: 'kg', label: 'Tồn (kg)', ton: true },
     { key: 'oldest', label: 'Nhập sớm nhất', render: (r) => fmtDate(r.oldest), nowrap: true },
+    ...costCols(sc),
   ];
   const excel = () => exportSheets(`BC_ton_theo_vi_tri_${vnDate()}`, { 'Mã hàng theo vị trí': toSheet(cols, rows) });
   return (
