@@ -6,6 +6,7 @@ import { useApp } from '../../context/AppContext';
 import { useCollection, useOpWarehouse } from '../../lib/hooks';
 import {
   ACTIVE, ST, STAGES, STATUS_META, fmtDuration, fmtTime, matchesTrip, minutesBetween, nowISO, purposeLabel, vnDate,
+  tripContList,
 } from '../../lib/trips';
 import { exportSheets } from '../../lib/excel';
 import { fmtNum } from '../../lib/utils';
@@ -54,7 +55,7 @@ export default function Overview() {
     const out = [];
     list.forEach((t) => (t.lines || []).forEach((l) => out.push({
       'Mã chuyến': t.id, 'Mã lô': l.id, Kho: t.warehouse, 'Mục đích': purposeLabel(t.purpose),
-      'Biển số': t.plate, 'Đơn vị vận tải': carrierCodeOf(t), 'Tài xế': t.driverName, CCCD: t.idCard,
+      'Biển số': t.plate, 'Số cont': tripContList(t).join(', '), 'Đơn vị vận tải': carrierCodeOf(t), 'Tài xế': t.driverName, CCCD: t.idCard,
       'Mã KH/NCC': l.partyCode, 'Tên KH/NCC': l.partyName, 'Mã giao hàng': l.shipCode, 'Địa chỉ giao': l.address,
       'Khối lượng (tấn)': l.payload, Cửa: t.dock, 'Trạng thái': STATUS_META[t.status]?.label,
       'Đến kho': fmtTime(t.arrivalTime), 'Vào cổng': fmtTime(t.gateConfirmTime), 'Vào cửa': fmtTime(t.dockAssignTime),
@@ -111,7 +112,7 @@ export default function Overview() {
                   <td className="row-act"><RowOpen edit={false} onClick={() => setOpen(t.id)} /></td>
                   <td><Pipeline trip={t} /></td>
                   <td className="mono nowrap">{t.id}</td>
-                  <td className="nowrap"><span className="plate">{t.plate}</span></td>
+                  <td className="nowrap"><span className="plate">{t.plate}</span>{tripContList(t).length ? <div className="mono cont-no">📦 {tripContList(t).join(', ')}</div> : null}</td>
                   <td className="nowrap">{purposeLabel(t.purpose)}</td>
                   <td>{t.warehouse}{t.dock ? ` · cửa ${t.dock}` : ''}</td>
                   <td>{(t.lines || []).map((l) => l.partyName || l.partyCode).join(', ')}</td>
