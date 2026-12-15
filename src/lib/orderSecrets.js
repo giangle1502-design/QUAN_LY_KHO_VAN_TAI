@@ -43,7 +43,7 @@ export function useOrderSecrets(type) {
   const { isAdmin, email, role, allowed, salesOnly } = useApp();
   const [docs, setDocs] = useState({});
   useEffect(() => {
-    if (!allowed || !email) return undefined;
+    if (!allowed || !email || type === '__none__') { setDocs({}); return undefined; }
     const col = collection(db, 'orderSecrets');
     const sources = isAdmin
       ? [type ? query(col, where('orderType', '==', type)) : col]
