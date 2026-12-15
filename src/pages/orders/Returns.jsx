@@ -111,9 +111,9 @@ export function DrtCreate({ so, mv, onClose, onDone }) {
     <Modal title={`↩ Tạo đơn trả hàng (DRT) từ ${mv ? `phiếu xuất ${mv.id}${mv.planId ? ` · DO ${mv.planId}` : ''} · ` : ''}${so.id}`} onClose={onClose} wide>
       {done ? (
         <>
-          <div className="ok-box">Đã lập <b className="mono">{done}</b>. Đơn nằm ở <b>IB · Danh sách đơn chờ nhập</b>: kho lập phiếu nhập kho theo {done} (MVT 651), khi thủ kho nhận hàng thì tồn kho và phần "khách trả về" của {so.id} tự cập nhật.</div>
+          <div className="ok-box">Đã lập <b className="mono">{done}</b>. Đơn nằm ở <b>Danh sách hàng nhập</b>: kho lập phiếu nhập kho theo {done} (MVT 651), khi thủ kho nhận hàng thì tồn kho và phần "khách trả về" của {so.id} tự cập nhật.</div>
           <div className="form-actions">
-            <Link className="btn" to="/don-hang?tab=cho-nhap">📥 Mở danh sách chờ nhập</Link>
+            <Link className="btn" to="/don-hang?tab=cho-nhap">📥 Mở Danh sách hàng nhập</Link>
             <Link className="btn" to={`/don-hang?tab=DRT&q=${done}`}>Xem đơn trả hàng</Link>
             <button type="button" className="btn primary" onClick={onClose}>Đóng</button>
           </div>
@@ -194,7 +194,7 @@ export default function DrtList({ initialQ = '' }) {
 
   return (
     <div>
-      <p className="hint">Lập đơn trả hàng từ SO gốc: mở SO ở thẻ <b>SO đã tạo</b> → <b>↩ Tạo đơn trả hàng (DRT)</b>. Đơn trả hàng là 1 IB chờ nhập: kho lập phiếu nhập kho theo DRT (MVT 651).</p>
+      <p className="hint">Lập đơn trả hàng từ SO gốc: mở SO ở thẻ <b>SO đã tạo</b> → <b>↩ Tạo đơn trả hàng (DRT)</b>. Đơn trả hàng nằm ở Danh sách hàng nhập: kho lập phiếu nhập kho theo DRT (MVT 651).</p>
       <div className="toolbar">
         <input type="search" placeholder="Tìm số DRT, SO gốc, khách, mã hàng, lý do…" value={q} onChange={(e) => setQ(e.target.value)} />
         <Select value={fs} onChange={(e) => setFs(e.target.value)}>
