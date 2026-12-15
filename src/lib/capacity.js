@@ -60,7 +60,8 @@ export function chooseLocationAt(lines, i, location, locations, itemMap, ask) {
   if (!info?.over) return next;
   const line = next[i];
   const msg = `${OVER_LOC_ASK}\n\nVị trí ${location} còn trống ${r3(info.free)}/${info.capacity} pallet, dòng này ${r3(info.need)} pallet.\n\n`
-    + `OK = vẫn nhập hết vào ${location}\nCancel = nhập ${Math.floor(info.free + EPS)} pallet vào ${location}, phần còn lại sang dòng mới để chọn vị trí khác`;
+    + `OK = vẫn nhập hết vào ${location}\n`
+    + (Math.floor(info.free + EPS) > 0 ? `Cancel = nhập ${Math.floor(info.free + EPS)} pallet vào ${location}, phần còn lại sang dòng mới để chọn vị trí khác` : `Cancel = bỏ chọn ${location} (đã đầy), chọn vị trí khác`);
   if (ask(msg)) return next.map((l, j) => (j === i ? { ...l, overAck: overAckKey(line, info.need) } : l));
   return [...next.slice(0, i), ...fillToLocation(line, info), ...next.slice(i + 1)];
 }
