@@ -7,7 +7,7 @@ import { STATUS_META, fmtTime, inYard } from '../../lib/trips';
 import { TripQrButton } from '../../lib/qr';
 import { STEPS, nextStep, plateKey, stepBlocked, tripKg } from '../../lib/transport';
 import { usePref } from '../../lib/prefs';
-import { fmtDate, fmtNum } from '../../lib/utils';
+import { fmtDate, fmtNum, normPlate } from '../../lib/utils';
 import { Empty, ErrorBox } from '../../components/ui';
 import { StepModal } from '../../components/TripSteps';
 import { useCollection } from '../../lib/hooks';
@@ -55,7 +55,7 @@ export default function Driver() {
       <div className="page-head"><h1>🧑‍✈️ Chuyến của tôi</h1></div>
       {!myCarrier ? <div className="error-box">Tài khoản chưa gắn đơn vị vận tải. Báo điều phối vận tải.</div> : null}
       <label className="field" style={{ marginBottom: 10 }}><span>Số xe bạn đang chạy</span>
-        <input list="dl-my-plates" value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())} placeholder="VD: 51C-12345" style={{ fontSize: 18, padding: 10 }} /></label>
+        <input list="dl-my-plates" value={plate} onChange={(e) => setPlate(normPlate(e.target.value))} placeholder="VD: 51C12345 (viết liền)" style={{ fontSize: 18, padding: 10 }} /></label>
       <datalist id="dl-my-plates">{myVehicles.map((v) => <option key={v.plate} value={v.plate}>{v.vehicleType}</option>)}</datalist>
       <p className="small">Xin chào {name}{needsDriverId(myCar) && myIdCard ? ` (CCCD ${myIdCard})` : ''}. Bấm nút xanh theo thứ tự: Đến điểm nhận hàng → Nhận / lấy hàng xong → Đến điểm giao hàng → Hoàn thành (chụp phiếu giao).</p>
       <ErrorBox error={error} />

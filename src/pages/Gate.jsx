@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { gateKey, useQr, usePlateQr } from '../lib/qr';
 import { gateLookup } from '../lib/gate';
+import { normPlate } from '../lib/utils';
 
 // ============================================================================
 // QR chung dán ở cổng bảo vệ, dùng cho MỌI tài xế (có app hay tài xế 3PL không dùng app):
@@ -39,8 +40,8 @@ export default function GatePage() {
       {!shown ? (
         <>
           <p>Nhập <b>số xe</b> của bạn rồi bấm <b>Hiện mã QR</b>. Đưa mã cho bảo vệ quét.</p>
-          <input className="gate-input" autoFocus placeholder="Số xe, vd 51C-123.45" value={plate}
-            onChange={(e) => setPlate(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === 'Enter' && show()} />
+          <input className="gate-input" autoFocus placeholder="Số xe, vd 51C12345" value={plate}
+            onChange={(e) => setPlate(normPlate(e.target.value))} onKeyDown={(e) => e.key === 'Enter' && show()} />
           <button className="btn primary" style={big} disabled={!ok || busy} onClick={show}>{busy ? 'Đang tìm chuyến…' : '🔳 Tìm chuyến và hiện mã QR'}</button>
           {msg && <div className="gate-note" style={{ marginTop: 10 }}>❌ {msg}</div>}
         </>

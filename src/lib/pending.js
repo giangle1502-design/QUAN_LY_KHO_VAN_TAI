@@ -6,6 +6,7 @@ import { useMovesRange } from './slips';
 import { splitConts, leftKg, lineDue, lineFrom, lineShip, lineTo, lineWh, OPEN_STATUSES, stoRoute, transitKg } from './orders';
 import { ACTIVE, ST, vnDate } from './trips';
 import { groupOf, whRow } from './whGroups';
+import { normPlate } from './utils';
 
 // ============================================================================
 // Điều phối kho: gom mọi đơn CÒN PHẢI XUẤT / CÒN PHẢI NHẬP thành 1 dòng mỗi đơn (không phải mỗi phiếu).
@@ -127,7 +128,7 @@ export function usePendingData() {
         trips: ts, trip, plate: trip?.plate || '', late: !!due && due < today, ...extra,
       };
       // Số xe: xe của chuyến đang chạy trước, sau đó số xe ghi trên đơn (Vận tải trên SO/PO) và các chuyến khác
-      r.plates = uniq([trip?.plate, ...ts.map((t) => t.plate), o.transport?.plate, o.plate].map((x) => String(x || '').trim().toUpperCase()));
+      r.plates = uniq([trip?.plate, ...ts.map((t) => t.plate), o.transport?.plate, o.plate].map(normPlate));
       r.plate = r.plates.join(', ');
       // Số cont: theo dòng hàng (PO nhập từ file MUA) + số cont ghi trên đơn / phân bổ
       r.conts = splitConts([...(o.lines || []).filter((l) => lines.some((x) => x.no === l.no)).map((l) => l.contNo || l.container), o.transport?.contNo, o.contNo, o.container]);

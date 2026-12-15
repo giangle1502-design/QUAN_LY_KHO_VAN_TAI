@@ -8,7 +8,7 @@ import { useApp } from '../../context/AppContext';
 import { useCollection, useMyWarehouses, useOpWarehouse, useTrips } from '../../lib/hooks';
 import { ST, STATUS_META, afterExit, afterProcess, destPhase, fmtTime, inYard, isUnloading, matchesTrip, nowISO, tripContList, vnDate, waitingIn, yardWh } from '../../lib/trips';
 import { plateKey } from '../../lib/transport';
-import { fmtDate, fmtNum, norm } from '../../lib/utils';
+import { fmtDate, fmtNum, norm, normPlate } from '../../lib/utils';
 import { TripCard, WarehousePicker } from '../../components/TripBits';
 import { Empty, ErrorBox } from '../../components/ui';
 import Select from '../../components/Select';
@@ -86,19 +86,31 @@ export async function guardArrive(act, trips) {
 export async function guardExit(act, trips) {
   const at = nowISO();
   for (const t of trips) {
+    // Chuyến đã hủy khi xe còn trong kho (kế toán / quản trị hủy): ra cổng xong mới thành Đã hủy
+    if (t.cancelPending) { await act(t, { status: ST.CANCELLED, gateExitTime: at }, `Bảo vệ cho xe ra cổng (chuyến đã hủy: ${t.cancelReason || ''})`); continue; }
     const status = afterExit(t);
     await act(t, { status, gateExitTime: at, ...(status === ST.COMPLETED && !t.deliveryCompleteTime ? { deliveryCompleteTime: at } : {}) }, 'Bảo vệ xác nhận xe ra cổng');
+  }
+}
+// Hủy chuyến (LE 15/12/2026): xe đã đăng ký vào kho (đang chờ cửa / đang ở cửa) mà không nhập / xuất →
+// chuyến sang "Chờ ra cổng" kèm lý do, bảo vệ cho xe ra rồi mới thành Đã hủy. Xe chưa vào kho: hủy luôn.
+export const inYardNow = (t) => inYard(t) && [ST.WAITING_GATE, ST.PROCESSING].includes(t.status);
+export async function cancelTrips(act, trips, why) {
+  const at = nowISO();
+  for (const t of trips) {
+    if (inYardNow(t)) await act(t, { status: ST.WAITING_EXIT, cancelPending: true, cancelReason: why, cancelTime: at }, `Hủy chuyến (xe chờ ra cổng): ${why}`);
+    else await act(t, { status: ST.CANCELLED, cancelReason: why, cancelTime: at }, `Hủy chuyến: ${why}`);
   }
 }
 
 // Quản trị hủy chuyến (xe đã đăng ký nhưng không lấy hàng): chọn lý do trong danh mục Lý do (+ thêm nhanh)
 export function CancelTrip({ trips, act }) {
-  const { isAdmin } = useApp();
+  const { hasRole } = useApp();
   const reasons = useCollection('reasons').rows.filter((r) => r.appliesTo === 'Hủy chuyến');
   const [open, setOpen] = useState(false);
   const [why, setWhy] = useState('');
-  if (!isAdmin) return null;
-  if (!open) return <button className="btn ghost sm" title="Xe đã đăng ký nhưng không lấy hàng" onClick={() => setOpen(true)}>✕ Hủy chuyến</button>;
+  if (!hasRole('ke_toan')) return null;
+  if (!open) return <button className="btn ghost sm" title="Xe đã đăng ký nhưng không nhập / xuất: xe chuyển sang chờ ra cổng kèm lý do" onClick={() => setOpen(true)}>✕ Hủy chuyến</button>;
   return (
     <span className="cell-add" style={{ gap: 4 }}>
       <Select value={why} onChange={(e) => setWhy(e.target.value)}>
@@ -108,9 +120,8 @@ export function CancelTrip({ trips, act }) {
       </Select>
       <QuickAdd catKey="reasons" preset={{ appliesTo: 'Hủy chuyến' }} onAdded={(id, r) => setWhy(`${id} – ${r?.name || ''}`)} />
       <button className="btn danger sm" disabled={!why} onClick={async () => {
-        if (!window.confirm(`Hủy ${trips.length > 1 ? `${trips.length} chuyến của xe` : 'chuyến'} ${trips[0].plate || trips[0].id}?`)) return;
-        const at = nowISO();
-        for (const t of trips) await act(t, { status: ST.CANCELLED, cancelReason: why, cancelTime: at }, `Hủy chuyến: ${why}`);
+        if (!window.confirm(`Hủy ${trips.length > 1 ? `${trips.length} chuyến của xe` : 'chuyến'} ${trips[0].plate || trips[0].id}?${trips.some(inYardNow) ? '\nXe đang trong kho: chuyển sang chờ ra cổng, bảo vệ thấy lý do hủy.' : ''}`)) return;
+        await cancelTrips(act, trips, why);
         setOpen(false);
       }}>Hủy</button>
       <button className="btn ghost sm" onClick={() => setOpen(false)}>Thôi</button>
@@ -137,6 +148,7 @@ function GuardCard({ trips, stt, time, children, note }) {
         <div>🚚 Vận tải: <b>{t.carrierName || t.carrier || '—'}</b></div>
         {parties.length ? <div>🏢 {parties.join(', ')}</div> : null}
         {time ? <div className="small">🕒 {time}</div> : null}
+        {trips.some((x) => x.cancelPending) ? <div className="guard-note">⛔ Chuyến đã hủy, không nhập / xuất: <b>{trips.find((x) => x.cancelPending).cancelReason || '—'}</b>. Cho xe ra cổng.</div> : null}
         {note ? <div className="guard-note">{note}</div> : null}
       </div>
       <div className="guard-acts">{children}</div>
@@ -163,6 +175,12 @@ async function findByScan(raw, all) {
     return { codes: [tq.id], hits: [t] };
   }
   // QR trên phiếu in (dự phòng) hoặc gõ số phiếu / số chuyến
+  // Gõ / quét số xe (51C-123.45 hay 51C12345 đều được)
+  const pk = plateKey(raw);
+  if (pk.length >= 5 && /\d/.test(pk) && /[A-Z]/.test(pk)) {
+    const byPlate = all.filter((t) => plateKey(t.plate) === pk);
+    if (byPlate.length) return { codes: [pk], plate: pk, hits: byPlate, typed: true };
+  }
   const codes = parseScan(raw);
   if (!codes.length) return { codes, hits: [] };
   let hits = all.filter((t) => codes.includes(t.id) || (t.jobId && codes.includes(t.jobId)));
@@ -240,7 +258,6 @@ export function Guard() {
   const myWhs = useMyWarehouses();
   const [tab, setTab] = useState('in');
   const [q, setQ] = useState('');
-  const [scan, setScan] = useState('');
   const [cam, setCam] = useState(false);
   const [result, setResult] = useState(null); // { ok, text }
   const [picked, setPicked] = useState(null); // xe vừa quét QR ở tab Đăng ký xe
@@ -259,42 +276,54 @@ export function Guard() {
   const queue = groupByPlate(all.filter((t) => t.status === ST.WAITING_GATE))
     .sort((a, b) => minOf(a, 'gateConfirmTime').localeCompare(minOf(b, 'gateConfirmTime')));
   const outAll = all.filter((t) => t.status === ST.WAITING_EXIT);
-  const toOut = groupByPlate(outAll).sort((a, b) => minOf(a, 'processDoneTime').localeCompare(minOf(b, 'processDoneTime')));
+  const toOut = groupByPlate(outAll.filter(hit)).sort((a, b) => minOf(a, 'processDoneTime').localeCompare(minOf(b, 'processDoneTime')));
   const stillIn = (g) => all.filter((t) => plateKey(t.plate) && plateKey(t.plate) === plateKey(g[0].plate) && [ST.WAITING_GATE, ST.PROCESSING].includes(t.status)).length;
   const run = async (key, fn) => { setBusy(key); try { await fn(); setQ(''); } finally { setBusy(''); } };
   const focusScan = () => setTimeout(() => scanRef.current?.focus(), 50);
-  useEffect(() => { if (tab === 'out') focusScan(); }, [tab]);
+  useEffect(() => { focusScan(); }, [tab]);
 
-  // Quét QR (điện thoại tài xế / phiếu in):
-  //  • tab Đăng ký xe: hiện đúng xe đó để đối chiếu giấy tờ rồi bấm ĐĂNG KÝ
-  //  • tab Ra cổng: hợp lệ (thủ kho đã xong) thì xác nhận xe ra cổng luôn
+  // Quét QR (điện thoại tài xế / phiếu in) — 1 ô quét chung (LE 15/12/2026): app tự biết xe VÀO hay RA theo tình trạng chuyến,
+  // không cần chọn thẻ / tìm xe (xe xong trước chưa chắc ra trước):
+  //  • xe đã xuất / nhập xong (hoặc chuyến đã hủy) → xác nhận RA CỔNG luôn
+  //  • xe chờ đăng ký → hiện đúng xe đó để đối chiếu giấy tờ rồi bấm ĐĂNG KÝ
   const onScan = async (raw) => {
     const text = String(raw || '').trim();
-    setScan(''); setCam(false);
+    setCam(false);
     if (!text) return;
     setBusy('scan');
     try {
-      const { codes, hits, plate: qp, err: bad } = await findByScan(text, all);
+      const { codes, hits, plate: qp, err: bad, typed } = await findByScan(text, all);
       if (bad) return setResult({ ok: false, text: bad });
       if (!codes.length) return setResult({ ok: false, text: 'Không đọc được mã. Quét lại mã QR.' });
       if (qp && !hits.length) return setResult({ ok: false, text: `Xe ${qp} không có chuyến đang chờ ở kho này.`, sub: `${await plateWhy(qp, wh)} Đối chiếu giấy tờ rồi báo điều phối / đăng ký tay.` });
       if (!hits.length) return setResult({ ok: false, text: `Mã ${codes.join(' ')} không có xe đang chờ ở kho này (xe đã ra cổng, chuyến đã hủy, hoặc của kho khác).` });
       const t0 = hits[0];
-      if (tab === 'in') {
-        const wait = hits.filter(waitingIn);
-        if (!wait.length) {
-          const stt = queue.findIndex((g) => g.some((x) => hits.some((h) => h.id === x.id)));
-          return setResult({ ok: false, text: stt >= 0 ? `Xe ${t0.plate} đã đăng ký rồi, số thứ tự ${stt + 1}.` : `Xe ${t0.plate} không chờ đăng ký: ${STATUS_META[t0.status]?.label || t0.status}.` });
-        }
-        setPicked(wait.map((x) => x.id));
-        return setResult({ ok: true, text: `Mã QR đúng xe ${t0.plate}.`, sub: 'Đối chiếu tên tài xế, CCCD, đơn vị vận tải với giấy tờ rồi bấm ĐĂNG KÝ.' });
+      const pk = plateKey(t0.plate);
+      const samePlate = (t) => hits.some((h) => h.id === t.id) || (pk && plateKey(t.plate) === pk);
+      const ready = all.filter((t) => t.status === ST.WAITING_EXIT && samePlate(t));
+      const inside = all.filter((t) => [ST.WAITING_GATE, ST.PROCESSING].includes(t.status) && samePlate(t));
+      const wait = hits.filter(waitingIn);
+      // RA CỔNG: xe đã xong hết việc trong kho
+      if (ready.length && !inside.length) {
+        setTab('out');
+        // Gõ tay số xe (không quét QR): hỏi lại trước khi cho ra
+        if (typed && !window.confirm(`Cho xe ${t0.plate} ra cổng?`)) return setResult(null);
+        await guardExit(act, ready);
+        const cx = ready.find((t) => t.cancelPending);
+        return setResult({ ok: true, text: `🚪 Xe ${t0.plate} đã ra cổng lúc ${fmtTime(nowISO())}.`, sub: cx ? `Chuyến đã hủy: ${cx.cancelReason || ''}` : `Mã ${codes.join(' ')} hợp lệ` });
       }
-      const ready = hits.filter((t) => t.status === ST.WAITING_EXIT);
-      if (!ready.length) return setResult({ ok: false, text: `Xe ${t0.plate} CHƯA được ra: ${STATUS_META[t0.status]?.label || t0.status}. Chờ thủ kho xác nhận xuất/nhập xong.` });
-      // Cùng xe (Job / nhiều Shipment): ra cổng cùng lúc
-      const group = outAll.filter((t) => ready.some((r) => r.id === t.id) || (plateKey(t.plate) && plateKey(t.plate) === plateKey(ready[0].plate)));
-      await guardExit(act, group);
-      setResult({ ok: true, text: `Xe ${ready[0].plate} đã ra cổng lúc ${fmtTime(nowISO())}.`, sub: `Mã ${codes.join(' ')} hợp lệ` });
+      // ĐĂNG KÝ VÀO: xe đang chờ bảo vệ xác nhận
+      if (wait.length) {
+        setTab('in'); setQ('');
+        setPicked(wait.map((x) => x.id));
+        return setResult({ ok: true, text: `📝 Xe ${t0.plate} chờ VÀO kho.`, sub: 'Đối chiếu tên tài xế, CCCD, đơn vị vận tải với giấy tờ rồi bấm ĐĂNG KÝ.' });
+      }
+      if (inside.length) {
+        const stt = queue.findIndex((g) => g.some((x) => samePlate(x)));
+        const busyAt = inside.find((t) => t.status === ST.PROCESSING);
+        return setResult({ ok: false, text: `Xe ${t0.plate} CHƯA được ra: ${busyAt ? `đang làm hàng ở cửa ${busyAt.dock || ''}` : `đã đăng ký, chờ vào cửa${stt >= 0 ? ` (số thứ tự ${stt + 1})` : ''}`}.`, sub: 'Chờ thủ kho xác nhận xuất / nhập xong.' });
+      }
+      return setResult({ ok: false, text: `Xe ${t0.plate}: ${STATUS_META[t0.status]?.label || t0.status}.` });
     } finally { setBusy(''); focusScan(); }
   };
   // Ô quét: máy scan cầm tay gõ mã + Enter; gõ tay số xe thì lọc danh sách (tab Đăng ký xe)
@@ -302,13 +331,12 @@ export function Guard() {
     <div className="guard-scan">
       {!cam && <button className="btn guard-btn blue" onClick={() => { setResult(null); setCam(true); }}>📷 Quét mã QR trên điện thoại tài xế</button>}
       {cam && <CameraScan onCode={onScan} onClose={() => { setCam(false); focusScan(); }} />}
-      <input ref={scanRef} className="guard-search" type="search" placeholder={tab === 'in' ? '🔍 hoặc nhập số xe (vd 51C12345)' : 'Máy scan: bấm vào đây rồi quét'}
-        value={tab === 'in' ? q : scan} disabled={busy === 'scan'}
-        onChange={(e) => { setResult(null); setPicked(null); if (tab === 'in') setQ(e.target.value); else setScan(e.target.value); }}
+      <input ref={scanRef} className="guard-search" type="search" placeholder="Máy scan: bấm vào đây rồi quét · hoặc gõ số xe (vd 51C12345) rồi Enter"
+        value={q} disabled={busy === 'scan'}
+        onChange={(e) => { setResult(null); setPicked(null); setQ(/^KVT/i.test(e.target.value) ? e.target.value : normPlate(e.target.value)); }}
         onKeyDown={(e) => {
-          if (e.key !== 'Enter') return;
-          const v = tab === 'in' ? q : scan;
-          if (tab === 'out' || /^KVT/i.test(v.trim())) { e.preventDefault(); if (tab === 'in') setQ(''); onScan(v); }
+          if (e.key !== 'Enter' || !q.trim()) return;
+          e.preventDefault(); const v = q; setQ(''); onScan(v);
         }} />
       {busy === 'scan' && <div className="guard-result">Đang kiểm tra…</div>}
       {result && (
@@ -323,6 +351,8 @@ export function Guard() {
   return (
     <div className="guard-page">
       {(isAdmin || myWhs.length > 1) && <div style={{ marginBottom: 8, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><WarehousePicker value={wh} onChange={setWh} />{isAdmin && <Link className="btn sm" to="/xe/qr-cong">🔳 In QR dán cổng</Link>}</div>}
+      {/* 1 ô quét chung cho cả xe vào và xe ra: app tự biết theo tình trạng chuyến */}
+      {scanBox}
       <div className="guard-tabs">
         <button className={tab === 'in' ? 'on' : ''} onClick={() => { setTab('in'); setResult(null); setPicked(null); setCam(false); }}>📝 Đăng ký xe <span className="count">{toIn.length}</span></button>
         <button className={tab === 'out' ? 'on' : ''} onClick={() => { setTab('out'); setResult(null); setCam(false); }}>🚪 Xác nhận xe ra cổng <span className="count">{toOut.length}</span></button>
@@ -330,7 +360,6 @@ export function Guard() {
       <ErrorBox error={error || err} />
       {tab === 'in' ? (
         <>
-          {scanBox}
           {picked && <button className="btn ghost" style={{ marginBottom: 8 }} onClick={() => { setPicked(null); setResult(null); }}>← Xem tất cả xe chờ đăng ký</button>}
           {toIn.length ? toIn.map((g) => (
             <GuardCard key={g[0].id} trips={g}
@@ -352,17 +381,16 @@ export function Guard() {
         </>
       ) : (
         <>
-          {scanBox}
           <div className="section-head" style={{ marginTop: 16 }}>Xe đã xuất/nhập xong, chờ ra cổng <span className="count">{toOut.length}</span></div>
           {toOut.length ? toOut.map((g) => {
             const left = stillIn(g);
             return (
-              <GuardCard key={g[0].id} trips={g} time={`Thủ kho báo xong lúc ${fmtTime(minOf(g, 'processDoneTime'))}${g[0].dock ? ` · cửa ${g[0].dock}` : ''}`}
+              <GuardCard key={g[0].id} trips={g} time={g.every((x) => x.cancelPending) ? `Hủy lúc ${fmtTime(minOf(g, 'cancelTime'))}` : `Thủ kho báo xong lúc ${fmtTime(minOf(g, 'processDoneTime'))}${g[0].dock ? ` · cửa ${g[0].dock}` : ''}`}
                 note={left ? `⚠ Xe này còn ${left} chuyến chưa xuất/nhập xong` : ''}>
-                {/* Bảo vệ phải quét QR; quản trị (làm thay) bấm được */}
-                {isAdmin && <button className="btn guard-btn" disabled={!!busy} onClick={() => window.confirm(`Cho xe ${g[0].plate} ra cổng (không quét QR)?`) && run(g[0].id, () => guardExit(act, g))}>
+                {/* Quét QR là nhanh nhất; không quét được thì bảo vệ / quản trị bấm nút (LE 15/12/2026: bảo vệ phải thấy nút) */}
+                <button className="btn guard-btn" disabled={!!busy || !!left} title={left ? 'Xe còn chuyến chưa xuất / nhập xong' : ''} onClick={() => window.confirm(`Cho xe ${g[0].plate} ra cổng?`) && run(g[0].id, () => guardExit(act, g))}>
                   {busy === g[0].id ? 'Đang lưu…' : '🚪 XÁC NHẬN XE RA CỔNG'}
-                </button>}
+                </button>
               </GuardCard>
             );
           }) : <Empty text="Không có xe chờ ra cổng." />}
@@ -562,7 +590,10 @@ export function Dock() {
           })}
           <Section title="Đã xong, chờ ra cổng (giờ xong đã ghi)" count={finished.length}>
             {finished.length ? finished.map((t) => (
-              <TripCard key={t.id} trip={t} timeLabel={isUnloading(t) ? 'Nhập xong' : 'Xuất xong'} timeValue={t.processDoneTime}><TripItems trip={t} /></TripCard>
+              <TripCard key={t.id} trip={t} timeLabel={t.cancelPending ? 'Hủy' : isUnloading(t) ? 'Nhập xong' : 'Xuất xong'} timeValue={t.cancelPending ? t.cancelTime : t.processDoneTime}>
+                <TripItems trip={t} />
+                {t.cancelPending && <span className="badge red">⛔ Đã hủy, chờ ra cổng: {t.cancelReason}</span>}
+              </TripCard>
             )) : <Empty text="Chưa có xe nào xong đang chờ ra cổng." />}
           </Section>
         </>

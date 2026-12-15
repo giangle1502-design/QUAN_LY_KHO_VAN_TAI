@@ -146,7 +146,7 @@ function fakeData(docType) {
     { item: 'HDPE-5502', itemName: 'Hạt nhựa HDPE 5502', lot: 'H2409', location: 'C-01-04', toLocation: 'C-02-01', goodsStatus: 'HTC', pledgee: 'TCB', kg: 16500, pallets: 12, bags: 660 },
   ];
   const m = { id: `${out ? 'PX' : type === 'in' ? 'PN' : 'CV'}000123`, type, date: today(), warehouse: 'K1', company: 'VAP', partyCode: 'KH001', partyName: 'Công ty TNHH Khách Hàng Mẫu',
-    shipCode: 'KH001-01', orderId: out ? 'SO000045' : 'PO000012', orderRef: 'EC-1234', plate: '51C-123.45', driverName: 'Nguyễn Văn A', idCard: '079123456789', driverPhone: '0901 234 567',
+    shipCode: 'KH001-01', orderId: out ? 'SO000045' : 'PO000012', orderRef: 'EC-1234', plate: '51C12345', driverName: 'Nguyễn Văn A', idCard: '079123456789', driverPhone: '0901 234 567',
     carrierName: 'Vận tải Mẫu', note: 'Giao giờ hành chính', reason: '', createdByName: 'Người lập phiếu', lines };
   const co = { code: 'VAP', name: 'CÔNG TY TNHH VIỆT AN PHA', address: '123 Đường Mẫu, TP. Hồ Chí Minh', taxCode: '0312345678', phone: '028 1234 5678', place: 'HCM', representative: 'Nguyễn Văn B', repTitle: 'Giám đốc' };
   if (docType === 'giaichap') {

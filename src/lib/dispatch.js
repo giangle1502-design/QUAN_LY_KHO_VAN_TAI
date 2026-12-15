@@ -1,6 +1,7 @@
 import { locOfWh } from './whGroups';
 import { OPEN_STATUSES, isLegalSO, leftKg, lineDue, lineShip, lineTo, lineWh, splitConts } from './orders';
 import { OPEN_PLAN } from './shipPlans';
+import { normPlate } from './utils';
 
 // ============================================================================
 // 4 loại đơn vị vận tải (danh mục Đơn vị vận tải → Loại):
@@ -190,7 +191,7 @@ export function pendingDispatch({ orders: all, plans, allocs, moves, trips, ship
   // để bảo vệ / QR cổng tìm được xe theo đúng số xe đã đăng ký trên đơn
   const vehicleOf = (r) => {
     const tr = oMap.get(r.orderId)?.transport;
-    const plate = String(tr?.plate || '').trim();
+    const plate = normPlate(tr?.plate);
     if (!plate || (tr.carrier && r.carrier && tr.carrier !== r.carrier)) return null;
     return { plate, vehicleType: tr.vehicleType || '', driverName: tr.driverName || '', idCard: tr.idCard || '', driverPhone: tr.driverPhone || '' };
   };

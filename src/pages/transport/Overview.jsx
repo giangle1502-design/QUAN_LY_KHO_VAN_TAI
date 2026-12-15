@@ -9,10 +9,10 @@ import {
   tripContList,
 } from '../../lib/trips';
 import { exportSheets } from '../../lib/excel';
-import { fmtNum } from '../../lib/utils';
+import { fmtNum, normPlate } from '../../lib/utils';
 import { Pipeline, StatusBadge, WarehousePicker, totalPayload } from '../../components/TripBits';
 import { Empty, ErrorBox, Field, Modal, RowOpen } from '../../components/ui';
-import { useTripAction } from './Ops';
+import { cancelTrips, inYardNow, useTripAction } from './Ops';
 import { QuickAdd } from '../../components/FormTools';
 import Select from '../../components/Select';
 import { carrierCodeOf } from '../../lib/carrierCode';
@@ -134,7 +134,7 @@ export default function Overview() {
 
 // Chi tiết chuyến xe: mốc thời gian, lịch sử; quản trị được sửa, hủy, xóa
 export function TripDetail({ trip: t, onClose }) {
-  const { isAdmin, isSuper, email, name } = useApp();
+  const { isAdmin, isSuper, email, name, hasRole } = useApp();
   const reasons = useCollection('reasons').rows.filter((r) => r.appliesTo === 'Hủy chuyến');
   const [act, err] = useTripAction();
   const [edit, setEdit] = useState(null);
@@ -144,9 +144,19 @@ export function TripDetail({ trip: t, onClose }) {
     ['Xuất/nhập xong', t.processDoneTime], ['Ra cổng', t.gateExitTime], ['Hoàn thành', t.deliveryCompleteTime],
   ];
 
+  const cancelBox = (ACTIVE.includes(t.status) || t.status === ST.PLANNED) && !t.cancelPending ? (
+    <>
+      <span className="cell-add"><Select value={cancelReason} onChange={(e) => setCancelReason(e.target.value)}>
+        <option value="">-- Lý do hủy --</option>
+        {reasons.map((r) => <option key={r.code} value={`${r.code} – ${r.name}`}>{r.name}</option>)}
+        <option value="Khác">Khác</option>
+      </Select><QuickAdd catKey="reasons" value={cancelReason === 'Khác' ? '' : String(cancelReason || '').split(' – ')[0]} preset={{ appliesTo: 'Hủy chuyến' }} onAdded={(id, r) => setCancelReason(`${id} – ${r?.name || ''}`)} /></span>
+      <button className="btn danger" disabled={!cancelReason} onClick={() => window.confirm(`Hủy chuyến ${t.id}?${inYardNow(t) ? '\nXe đang trong kho: chuyển sang chờ ra cổng, bảo vệ thấy lý do hủy.' : ''}`) && cancelTrips(act, [t], cancelReason)}>Hủy chuyến</button>
+    </>
+  ) : null;
   const saveEdit = async () => {
     await act(t, {
-      plate: edit.plate.trim().toUpperCase(), driverName: edit.driverName.trim(), idCard: edit.idCard.trim(),
+      plate: normPlate(edit.plate), driverName: edit.driverName.trim(), idCard: edit.idCard.trim(),
       driverPhone: edit.driverPhone.trim(), carrierName: edit.carrierName.trim(), note: edit.note.trim(),
       lines: t.lines.map((l, i) => ({ ...l, partyName: edit.lines[i].partyName, payload: edit.lines[i].payload === '' ? null : Number(edit.lines[i].payload) })),
     }, 'Sửa thông tin');
@@ -165,7 +175,7 @@ export function TripDetail({ trip: t, onClose }) {
           </div>
           <p>{t.driverName} · CCCD {t.idCard}{t.driverPhone ? ` · ${t.driverPhone}` : ''}{t.carrierName ? ` · ${t.carrierName}` : ''}</p>
           {t.note && <p className="small">Ghi chú: {t.note}</p>}
-          {t.cancelReason && <div className="error-box">Đã hủy: {t.cancelReason}</div>}
+          {t.cancelReason && <div className="error-box">{t.cancelPending ? 'Đã hủy, xe chờ ra cổng' : 'Đã hủy'}: {t.cancelReason}</div>}
           <div className="table-wrap" style={{ marginBottom: 12 }}>
             <table>
               <thead><tr><th>Mã lô</th><th>Khách / NCC</th><th>Giao đến</th><th className="num">Tấn</th><th>Giao xong</th></tr></thead>
@@ -187,6 +197,8 @@ export function TripDetail({ trip: t, onClose }) {
               <table><tbody>{(t.history || []).map((h, i) => <tr key={i}><td className="nowrap">{fmtTime(h.at)}</td><td>{h.action}</td><td className="small">{h.byName || h.by}</td></tr>)}</tbody></table>
             </div>
           </div>
+          {/* Hủy chuyến: quản trị, kế toán (LE 15/12/2026). Xe đã vào kho → chờ ra cổng kèm lý do, bảo vệ cho ra rồi mới Đã hủy */}
+          {!isAdmin && hasRole('ke_toan') && cancelBox && <div className="form-actions">{cancelBox}</div>}
           {isAdmin && (
             <div className="form-actions">
               <button className="btn danger" style={{ marginRight: 'auto' }} onClick={async () => {
@@ -197,16 +209,7 @@ export function TripDetail({ trip: t, onClose }) {
                 if (r === 'requested') window.alert('Đã gửi yêu cầu xóa, chờ quản trị gốc duyệt.');
                 onClose();
               }}>{isSuper ? 'Xóa' : 'Đề nghị xóa'}</button>
-              {(ACTIVE.includes(t.status) || t.status === ST.PLANNED) && (
-                <>
-                  <span className="cell-add"><Select value={cancelReason} onChange={(e) => setCancelReason(e.target.value)}>
-                    <option value="">-- Lý do hủy --</option>
-                    {reasons.map((r) => <option key={r.code} value={`${r.code} – ${r.name}`}>{r.name}</option>)}
-                    <option value="Khác">Khác</option>
-                  </Select><QuickAdd catKey="reasons" value={cancelReason === 'Khác' ? '' : String(cancelReason || '').split(' – ')[0]} preset={{ appliesTo: 'Hủy chuyến' }} onAdded={(id, r) => setCancelReason(`${id} – ${r?.name || ''}`)} /></span>
-                  <button className="btn danger" disabled={!cancelReason} onClick={() => act(t, { status: ST.CANCELLED, cancelReason, cancelTime: nowISO() }, `Hủy chuyến: ${cancelReason}`)}>Hủy chuyến</button>
-                </>
-              )}
+              {cancelBox}
               <button className="btn" onClick={() => setEdit({ ...t, lines: t.lines.map((l) => ({ partyName: l.partyName || '', payload: l.payload ?? '' })) })}>Sửa</button>
             </div>
           )}
@@ -215,7 +218,7 @@ export function TripDetail({ trip: t, onClose }) {
         <>
           <div className="form-grid">
             {[['plate', 'Biển số'], ['carrierName', 'Đơn vị vận tải'], ['driverName', 'Tài xế'], ['idCard', 'CCCD'], ['driverPhone', 'Điện thoại']].map(([k, l]) => (
-              <Field key={k} label={l}><input value={edit[k] || ''} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} /></Field>
+              <Field key={k} label={l}><input value={edit[k] || ''} onChange={(e) => setEdit({ ...edit, [k]: k === 'plate' ? normPlate(e.target.value) : e.target.value })} /></Field>
             ))}
             <Field label="Ghi chú" full><textarea value={edit.note || ''} onChange={(e) => setEdit({ ...edit, note: e.target.value })} /></Field>
             {t.lines.map((l, i) => (

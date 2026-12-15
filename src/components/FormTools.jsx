@@ -9,7 +9,7 @@ import { CHOICE_TYPES, DATE_DEFAULTS, HEIGHT_OPTS, WIDTH_OPTS, badChoices, clear
 import { dragHeadProps, orderCols } from '../lib/colOrder';
 
 const REF_TARGETS = CATALOGS.filter((c) => !['codeRules', 'users'].includes(c.key));
-import { norm } from '../lib/utils';
+import { norm, normPlate } from '../lib/utils';
 import { locWh } from '../lib/whGroups';
 import { EditForm } from '../pages/CatalogPage';
 import { ErrorBox, Field, Modal } from './ui';
@@ -30,7 +30,7 @@ export function QuickAdd({ catKey, preset, onAdded, value }) {
     try {
       // Lý do lưu dạng "mã – tên": lấy phần mã
       const c0 = code.split(' – ')[0].trim();
-      const id = cat.upperId ? c0.toUpperCase() : cat.lowerId ? c0.toLowerCase() : c0;
+      const id = cat.plateId ? normPlate(c0) : cat.upperId ? c0.toUpperCase() : cat.lowerId ? c0.toLowerCase() : c0;
       // Vị trí / cửa kho: mã bản ghi = kho (hoặc kho chung) + mã → cần kho đang chọn trên form (preset.warehouse)
       const wh = preset?.warehouse;
       const ids = cat.idOf ? (wh ? [...new Set([cat.idOf({ warehouse: locWh(wh), code: c0 }), cat.idOf({ warehouse: wh, code: c0 })])] : []) : [id];

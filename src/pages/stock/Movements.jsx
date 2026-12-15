@@ -19,7 +19,7 @@ import { MVT, MVT_GROUPS, moveCodes, signedTotal, stepOf, wasPosted } from '../.
 import { fmtTime } from '../../lib/trips';
 import { exportSheets } from '../../lib/excel';
 import { shownColsSheet } from '../../components/TableTools';
-import { fmtDate, fmtInt, fmtNum } from '../../lib/utils';
+import { fmtDate, fmtInt, fmtNum, normPlate } from '../../lib/utils';
 import { Empty, ErrorBox, Modal, RowOpen } from '../../components/ui';
 import { ColumnPicker, WithAdd } from '../../components/FormTools';
 import { dragHeadProps, orderCols } from '../../lib/colOrder';
@@ -427,7 +427,7 @@ function TransportBox({ m }) {
   const pickPlate = (v) => {
     const f = vehicleFill(v, vehicles, drivers, carriers);
     // Xe thuê ngoài có thể trùng số với xe của đơn vị vận tải khác: chỉ điền đơn vị vận tải khi còn trống; tài xế thường chạy của xe tự điền
-    setH((x) => ({ ...x, plate: v.toUpperCase(), ...(f && !x.carrier ? { carrier: f.carrier, carrierName: f.carrierName || x.carrierName } : {}), ...(f?.driver || {}) }));
+    setH((x) => ({ ...x, plate: normPlate(v), ...(f && !x.carrier ? { carrier: f.carrier, carrierName: f.carrierName || x.carrierName } : {}), ...(f?.driver || {}) }));
   };
   const pickCarrier = (v) => { const c = carriers.find((x) => x.code === v); setH((x) => ({ ...x, carrier: v, carrierName: c ? c.name : x.carrierName })); };
   const pickDriver = (v) => { const d = drivers.find((x) => x.idCard === v); setH((x) => ({ ...x, idCard: v, ...(d ? { driverName: d.name || '', driverPhone: d.phone || '' } : {}) })); };
@@ -461,7 +461,7 @@ function TransportBox({ m }) {
         <>
           <div className="form-grid">
             {m.type === 'in' && <label className="field"><span>Số cont</span><input value={h.contNo} onChange={(e) => set('contNo', e.target.value.toUpperCase())} /></label>}
-            <label className="field"><span>Số xe</span><WithAdd cat="vehicles" preset={{ plate: h.plate, carrier: h.carrier }} onAdded={(id, r) => pickPlate(r?.plate || id)}><input list="dl-tb-plate" value={h.plate} onChange={(e) => pickPlate(e.target.value)} placeholder="VD: 51C-12345" /></WithAdd></label>
+            <label className="field"><span>Số xe</span><WithAdd cat="vehicles" preset={{ plate: h.plate, carrier: h.carrier }} onAdded={(id, r) => pickPlate(r?.plate || id)}><input list="dl-tb-plate" value={h.plate} onChange={(e) => pickPlate(e.target.value)} placeholder="VD: 51C12345 (viết liền)" /></WithAdd></label>
             <label className="field"><span>Đơn vị vận tải</span><WithAdd cat="carriers" onAdded={(id, r) => { pickCarrier(id); if (r?.name) set('carrierName', r.name); }}><input list="dl-tb-carrier" value={h.carrier} placeholder="Mã" onChange={(e) => pickCarrier(e.target.value)} /></WithAdd>
               <input value={h.carrierName} placeholder="Tên đơn vị" style={{ marginTop: 4 }} onChange={(e) => set('carrierName', e.target.value)} /></label>
             <label className="field"><span>Tài xế</span><WithAdd cat="drivers" preset={{ idCard: h.idCard, name: h.driverName, phone: h.driverPhone, carrier: h.carrier }} onAdded={(id, r) => { pickDriver(r?.idCard || id); if (r?.name) set('driverName', r.name); if (r?.phone) set('driverPhone', r.phone); }}><input list="dl-tb-driver" value={h.idCard} placeholder="Số CCCD" onChange={(e) => pickDriver(e.target.value)} /></WithAdd>
