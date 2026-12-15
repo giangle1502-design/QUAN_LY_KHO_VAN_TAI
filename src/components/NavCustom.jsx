@@ -202,7 +202,7 @@ export function BarEditor({ view, api, onClose }) {
   const add = () => { save([...bar, { key: `c:${Date.now().toString(36)}`, title: name.trim() || '📁 Danh mục mới', items: [] }]); setName(''); };
   return (
     <Modal title="🧰 Danh mục công cụ của tôi (thanh trên cùng)" onClose={onClose} wide>
-      <p className="small" style={{ marginTop: 0 }}>Tạo danh mục theo công việc của bạn, VD <b>Bán hàng</b>: Lập SO, DO… · <b>Mua hàng</b>: Lập PO, Danh sách chờ nhập… Bấm tên danh mục trên thanh trên cùng sẽ mở ra các công cụ bên trong. Danh sách công cụ chỉ gồm những gì tài khoản của bạn được phép dùng. Áp dụng cho tài khoản của bạn trên trình duyệt này.</p>
+      <p className="small" style={{ marginTop: 0 }}>Tạo danh mục theo công việc của bạn, VD <b>Bán hàng</b>: Lập SO, DO… · <b>Mua hàng</b>: Lập PO, Danh sách hàng nhập… Bấm tên danh mục trên thanh trên cùng sẽ mở ra các công cụ bên trong. Danh sách công cụ chỉ gồm những gì tài khoản của bạn được phép dùng. Áp dụng cho tài khoản của bạn trên trình duyệt này.</p>
       <div className="filters">
         <input placeholder="Tên danh mục mới, VD: 🧾 Bán hàng" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
         <button type="button" className="btn primary" onClick={add}>+ Danh mục mới</button>

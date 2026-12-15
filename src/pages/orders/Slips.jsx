@@ -23,6 +23,9 @@ import { dragHeadProps, orderCols } from '../../lib/colOrder';
 import { ViewPresets, useTableTools, shownColsSheet } from '../../components/TableTools';
 import Select from '../../components/Select';
 import { carrierCodeOf } from '../../lib/carrierCode';
+import { stoPlaces, whPlace } from '../../lib/pending';
+import { lineCont } from '../../lib/dispatch';
+import { isPortWh, locByParty } from '../../lib/whGroups';
 
 const n = (v) => Number(v) || 0;
 const kgOf = (m) => (m.lines || []).reduce((a, l) => a + n(l.kg), 0);
@@ -34,7 +37,7 @@ const lineDueOf = (o, l) => l.dueDate || o.dueDate || '';
 const bucketOf = (r) => (r.virtual ? 'doing' : r.m.status === 'cancelled' ? 'cancelled' : ['pending', 'wait_release'].includes(r.m.status) ? 'doing' : 'done');
 
 // kind 'DO': mọi phiếu xuất theo SO / STO (lập trực tiếp, từ Dự kiến xuất kho, từ đơn của Kế hoạch phân bổ, theo chuyến xe)
-// kind 'IN': Danh sách đơn chờ nhập — phiếu nhập đã lập theo PO / STO và STO đã xuất, đang đi đường chưa lập phiếu nhập
+// kind 'IN': Danh sách hàng nhập (trước là IB · Danh sách đơn chờ nhập) — phiếu nhập đã lập theo PO / STO và STO đã xuất, đang đi đường chưa lập phiếu nhập
 export default function SlipList({ kind, loai = '' }) {
   const isDO = kind === 'DO';
   const { inMyWarehouses, salesOnly, isAdmin, hasRole } = useApp();
@@ -74,12 +77,12 @@ export default function SlipList({ kind, loai = '' }) {
       for (const o of orders) {
         if (o.type !== 'STO' || o.status === 'cancelled') continue;
         const left = (o.lines || []).reduce((a, l) => a + Math.max(0, transitKg(l) - (pendIn.get(o.id)?.byLine?.[l.no] || 0)), 0);
-        if (left > 0.001) out.push({ key: 'v:' + o.id, virtual: true, o, type: 'STO', left, m: { id: '', orderId: o.id, date: o.lastShipDate || o.date, warehouse: uniq((o.lines || []).filter((l) => transitKg(l) > 0).map((l) => lineTo(o, l))).join(', '), lines: (o.lines || []).filter((l) => transitKg(l) > 0).map((l) => ({ item: l.item, kg: transitKg(l) })) } });
+        if (left > 0.001) out.push({ key: 'v:' + o.id, virtual: true, o, type: 'STO', left, m: { id: '', orderId: o.id, date: o.lastShipDate || o.date, warehouse: uniq((o.lines || []).filter((l) => transitKg(l) > 0).map((l) => lineTo(o, l))).join(', '), lines: (o.lines || []).filter((l) => transitKg(l) > 0).map((l) => ({ item: l.item, kg: transitKg(l), orderLine: l.no, goodsStatus: l.goodsStatus || '' })) } });
       }
       // SO trả hàng (DRT) chưa lập đủ phiếu nhập: dòng "chờ lập phiếu nhập" (IB trả về)
       for (const o of orders) {
         if (o.type !== 'DRT' || !OPEN_STATUSES.includes(o.status)) continue;
-        const ls = (o.lines || []).map((l) => ({ item: l.item, itemName: l.itemName, kg: Math.max(0, leftKg(l) - (pendIn.get(o.id)?.byLine?.[l.no] || 0)) })).filter((l) => l.kg > 0.001);
+        const ls = (o.lines || []).map((l) => ({ item: l.item, itemName: l.itemName, orderLine: l.no, goodsStatus: l.goodsStatus || '', kg: Math.max(0, leftKg(l) - (pendIn.get(o.id)?.byLine?.[l.no] || 0)) })).filter((l) => l.kg > 0.001);
         if (ls.length) out.push({ key: 'v:' + o.id, virtual: true, o, type: 'DRT', left: ls.reduce((a, l) => a + l.kg, 0), m: { id: '', orderId: o.id, date: o.date, warehouse: o.warehouse || '', lines: ls } });
       }
     }
@@ -157,6 +160,19 @@ export default function SlipList({ kind, loai = '' }) {
     return out;
   }, [slips, orders, orderMap, pendIn, waitOut, plans, allocs, isDO]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const ln = (m) => m.lines || [];
+  // Số cont: ghi trên phiếu, không có thì lấy theo dòng đơn (PO từ file MUA, STO)
+  const contOf = (r) => uniq([r.m.contNo, ...ln(r.m).map((l) => l.contNo), ...(r.m.contNo ? [] : ln(r.m).map((l) => lineCont(r.o, (r.o?.lines || []).find((x) => x.no === l.orderLine) || (!l.orderLine && (r.o?.lines || []).length === 1 ? r.o.lines[0] : null))))].flatMap((x) => String(x || '').split(/\s*,\s*/))).join(', ');
+  // Tuyến đường (Danh sách hàng nhập, LE 15/12/2026): Điểm nhận → Kho nhận, như tuyến của chuyến xe:
+  //  kho Cảng / kho Mua nội địa lấy vị trí (Cát Lái, OPEC - A1…), kho khác lấy tên kho. STO: nơi kho đi; PO: NCC; DRT: khách
+  const placeOf = (wh, locs) => { const ls = uniq(locs); return (isPortWh(wh) || locByParty(wh)) && ls.length ? ls.join(', ') : whPlace(wh); };
+  const routeOf = (r) => {
+    if (isDO) return '';
+    const to = uniq(String(r.m.warehouse || '').split(', ').map((w) => placeOf(w, ln(r.m).filter((l) => !l.warehouse || l.warehouse === w).map((l) => l.location)))).join(', ');
+    const from = r.type === 'STO' && r.o ? String(stoPlaces(r.o, orderMap)).split(' → ')[0] : r.o?.partyName || r.m.partyName || r.o?.partyCode || r.m.partyCode || '';
+    return [from, to].filter(Boolean).join(' → ');
+  };
+  const statusOf = (r) => uniq(ln(r.m).map((l) => l.goodsStatus)).join(', ');
   const list = useMemo(() => {
     const f = norm(q);
     return rows
@@ -168,10 +184,10 @@ export default function SlipList({ kind, loai = '' }) {
       .filter((r) => !oType || r.type === oType)
       .filter((r) => !fStep || bucketOf(r) === fStep)
       .filter((r) => !fSrc || r.src?.key === fSrc)
-      .filter((r) => !f || norm([r.m.id, r.m.orderId, r.o?.refNo, r.o?.partyCode, r.o?.partyName, r.m.partyName, r.m.plate, r.m.driverName, r.m.carrierName, r.m.shipCode, r.m.planId, r.m.warehouse, ...(r.m.lines || []).flatMap((l) => [l.item, l.itemName, l.lot])].join(' ')).includes(f))
+      .filter((r) => !f || norm([r.m.id, r.m.orderId, r.o?.refNo, r.o?.partyCode, r.o?.partyName, r.m.partyName, r.m.plate, r.m.driverName, r.m.carrierName, r.m.shipCode, r.m.planId, r.m.warehouse, r.m.contNo, ...(isDO ? [] : [contOf(r), routeOf(r)]), ...(r.m.lines || []).flatMap((l) => [l.item, l.itemName, l.lot, l.goodsStatus, l.contNo])].join(' ')).includes(f))
       // Đang chờ lên đầu, rồi mới nhất trước
       .sort((a, b) => (bucketOf(b) === 'doing') - (bucketOf(a) === 'doing') || String(b.m.date).localeCompare(String(a.m.date)) || String(b.m.createdAt || '').localeCompare(String(a.m.createdAt || '')));
-  }, [rows, q, scope, oType, fStep, fSrc, inMyWarehouses, salesOnly]);
+  }, [rows, q, scope, oType, fStep, fSrc, inMyWarehouses, salesOnly, orderMap]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sum = list.reduce((s, r) => ({ n: s.n + 1, kg: s.kg + (r.virtual ? r.left : r.m.status === 'cancelled' ? 0 : kgOf(r.m)), doing: s.doing + (bucketOf(r) === 'doing' ? 1 : 0), done: s.done + (bucketOf(r) === 'done' ? 1 : 0) }), { n: 0, kg: 0, doing: 0, done: 0 });
   const current = open && slips.find((m) => m.id === open);
@@ -225,7 +241,6 @@ export default function SlipList({ kind, loai = '' }) {
 
   // Cột bảng: mỗi người tự chọn cột hiển thị và kéo thứ tự (⚙ Cột hiển thị, lưu trên trình duyệt)
   const shipName = (code) => { const x = shiptoMap.get(code); return x?.address || ''; };
-  const ln = (m) => m.lines || [];
   const cols = [
     { key: 'id', label: isDO ? 'Số phiếu xuất' : 'Số phiếu nhập', locked: true, cls: 'mono nowrap', render: (r) => <>{r.m.id || <span className="small">{isDO ? '(chưa có phiếu xuất)' : '(chưa lập)'}</span>}{r.m.editedAt ? <span className="badge" title="Phiếu đã được sửa, xem lịch sử trong chi tiết" style={{ marginLeft: 4 }}>đã sửa</span> : null}</> },
     { key: 'date', label: 'Ngày', cls: 'nowrap', render: (r) => fmtDate(r.m.date) },
@@ -239,6 +254,11 @@ export default function SlipList({ kind, loai = '' }) {
       { key: 'ship', label: 'Mã giao', cls: 'small', render: (r) => r.m.shipCode || '' },
       { key: 'shipAddr', label: 'Địa chỉ giao', hideDefault: true, cls: 'small', render: (r) => String(r.m.shipCode || '').split(', ').map(shipName).filter(Boolean).join('; ') },
       { key: 'sales', label: 'Sale phụ trách', hideDefault: true, cls: 'small', render: (r) => r.o?.sales || r.plan?.salesName || '' },
+    ] : []),
+    ...(!isDO ? [
+      { key: 'cont', label: 'Số cont', cls: 'nowrap', sortVal: contOf, excel: contOf, render: (r) => { const c = contOf(r); return c ? <b className="cont-no mono">{c}</b> : ''; } },
+      { key: 'route', label: 'Tuyến đường', cls: 'small', sortVal: routeOf, excel: routeOf, title: 'Điểm nhận → Kho nhận (kho Cảng / Mua nội địa: vị trí; kho khác: tên kho)', render: routeOf },
+      { key: 'goodsStatus', label: 'TTHH', cls: 'nowrap', sortVal: statusOf, excel: statusOf, title: 'Tình trạng hàng hóa: KTC / HTC / DGC…', render: (r) => uniq(ln(r.m).map((l) => l.goodsStatus)).map((x) => <span key={x} className={'badge' + (x === 'HTC' ? ' amber' : '')} style={{ marginRight: 2 }}>{x}</span>) },
     ] : []),
     { key: 'warehouse', label: isDO ? 'Kho xuất' : 'Kho nhập', sortVal: (r) => r.m.warehouse || '', excel: (r) => whFullName(r.m.warehouse), render: (r) => <WhBadge code={r.m.warehouse} /> },
     { key: 'items', label: 'Mã hàng', render: (r) => uniq(ln(r.m).map((l) => l.item)).join(', ') },
@@ -273,8 +293,8 @@ export default function SlipList({ kind, loai = '' }) {
 
   // ⬇ Xuất Excel: đúng các cột đang hiện, đúng thứ tự cột, đúng dòng đang lọc / sắp xếp (mỗi phiếu 1 dòng)
   const exportShown = () => {
-    const out = shownColsSheet(shown, view, (c, r) => (c.key === 'date' ? r.m.date : c.key === 'left' ? orderLeft(r) ?? '' : c.key === 'kg' ? (r.virtual ? r.left : kgOf(r.m)) : c.render(r)));
-    exportSheets(`${isDO ? 'Phieu_xuat_DO' : 'Don_cho_nhap'}_${range.from}_${range.to}`, { [isDO ? 'DO' : 'Đơn chờ nhập']: out.length ? out : [{ Ngày: '' }] });
+    const out = shownColsSheet(shown, view, (c, r) => (c.key === 'date' ? r.m.date : c.key === 'left' ? orderLeft(r) ?? '' : c.key === 'kg' ? (r.virtual ? r.left : kgOf(r.m)) : c.excel ? c.excel(r) : c.render(r)));
+    exportSheets(`${isDO ? 'Phieu_xuat_DO' : 'Danh_sach_hang_nhap'}_${range.from}_${range.to}`, { [isDO ? 'DO' : 'Danh sách hàng nhập']: out.length ? out : [{ Ngày: '' }] });
   };
   // ⬇ Xuất đầy đủ: mỗi dòng hàng 1 dòng, đủ mọi thông tin
   const exportExcel = () => {
@@ -282,20 +302,20 @@ export default function SlipList({ kind, loai = '' }) {
     view.forEach((r) => (r.m.lines || []).forEach((l) => out.push({
       [isDO ? 'Số phiếu xuất' : 'Số phiếu nhập']: r.m.id || '(chưa lập)', Ngày: r.m.date, 'Loại đơn': r.type === 'NONE' ? 'Không theo đơn' : r.type, 'Số đơn': r.m.orderId, 'Số Ecount': r.o?.refNo || '',
       ...(isDO ? { Nguồn: r.src?.label.replace(/^\S+\s/, '') || '', 'Số dự kiến / PO phân bổ / chuyến': r.src?.ref || '', 'Mã giao': r.m.shipCode || '' } : {}),
-      [isDO ? 'Khách / tuyến' : 'NCC / tuyến']: party(r), Kho: r.m.warehouse, 'Công ty': r.o?.company || r.m.company || '',
+      [isDO ? 'Khách / tuyến' : 'NCC / tuyến']: party(r), ...(!isDO ? { 'Số cont': l.contNo || contOf(r), 'Tuyến đường': routeOf(r), TTHH: l.goodsStatus || '' } : {}), Kho: r.m.warehouse, 'Công ty': r.o?.company || r.m.company || '',
       'Mã hàng': l.item, 'Tên hàng': l.itemName || '', Lot: l.lot || '', 'Vị trí': l.location || '', 'Số kg': n(l.kg), 'Pallet': n(l.pallets), 'Số bao': n(l.bags),
       'Số xe': r.m.plate || '', 'Đơn vị vận tải': carrierCodeOf(r.m) || carrierCodeOf(r.alloc), 'Tài xế': r.m.driverName || '',
       'Tình trạng': r.virtual === 'order' ? (r.type === 'SO' ? 'SO chưa có DO · chờ lập DO' : 'Chờ lập phiếu xuất') : r.virtual === 'sale' ? 'Dự kiến của Sale · chờ xác nhận DO' : r.virtual === 'plan' ? 'Chờ lập phiếu xuất (DO)' : r.virtual === 'alloc' ? (r.notIn ? `Chờ hàng về (${r.alloc.poId})` : 'Chờ lập DO (kế hoạch phân bổ)') : r.virtual ? 'Đang đi đường · chưa lập phiếu nhập' : stepOf(r.m).label.replace(/^\S+\s/, ''),
       [isDO ? 'Đơn còn phải xuất (kg)' : 'Đơn còn phải nhập (kg)']: orderLeft(r) ?? '',
     })));
-    exportSheets(`${isDO ? 'Phieu_xuat_DO_day_du' : 'Don_cho_nhap_day_du'}_${range.from}_${range.to}`, { [isDO ? 'DO' : 'Đơn chờ nhập']: out.length ? out : [{ Ngày: '' }] });
+    exportSheets(`${isDO ? 'Phieu_xuat_DO_day_du' : 'Danh_sach_hang_nhap_day_du'}_${range.from}_${range.to}`, { [isDO ? 'DO' : 'Danh sách hàng nhập']: out.length ? out : [{ Ngày: '' }] });
   };
 
   return (
     <div>
       <p className="small" style={{ marginTop: 0 }}>
         {isDO ? <>Mọi SO phải qua DO rồi mới lập phiếu xuất. SO chưa có DO: kế toán kho bấm <b>📝 Lập DO</b> (chọn dòng, số lượng, mã giao, kho xuất, vận tải). Dự kiến của Sale (<Link to="/du-kien-xuat">Dự kiến xuất kho</Link>): kế toán kho bấm <b>✔ Xác nhận DO</b> để chọn kho, vận tải. DO đã có: kho bấm <b>📤 Lập phiếu xuất</b> ngay trên dòng. Phiếu xuất đã lập nằm ở đây với đủ tình trạng; khách trả hàng thì bấm <b>↩ Trả hàng</b> ở dòng phiếu xuất. STO vẫn lập phiếu xuất thẳng.</>
-          : <>IB (inbound delivery): PO / STO / SO trả hàng (DRT) đã lập phiếu nhập kho (chờ thủ kho nhận hoặc đã nhập), STO kho đi đã xuất nhưng chưa lập phiếu nhập, và DRT chưa lập phiếu nhập. Sửa / hủy phiếu thì số đã nhận, còn phải nhập của đơn cập nhật lại.</>}
+          : <>Danh sách hàng nhập: PO / STO / SO trả hàng (DRT) đã lập phiếu nhập kho (chờ thủ kho nhận hoặc đã nhập), STO kho đi đã xuất nhưng chưa lập phiếu nhập, và DRT chưa lập phiếu nhập. Sửa / hủy phiếu thì số đã nhận, còn phải nhập của đơn cập nhật lại.</>}
       </p>
       <div className="stats">
         <div className="stat"><div className="stat-label">Số dòng đang hiển thị</div><div className="stat-value">{sum.n}</div></div>
@@ -335,7 +355,7 @@ export default function SlipList({ kind, loai = '' }) {
       {tools.popup}
       <ErrorBox error={error} />
       <div className="table-wrap">
-        {!list.length ? <Empty text={isDO ? 'Chưa có DO trong khoảng ngày này' : 'Không có đơn chờ nhập'} /> : (
+        {!list.length ? <Empty text={isDO ? 'Chưa có DO trong khoảng ngày này' : 'Không có hàng nhập'} /> : (
           <table>
             <thead><tr>
               <th className="row-act"></th>{shown.map((c) => <th key={c.key} className={c.num ? 'num' : undefined} title={c.title} {...dragHeadProps(c.key, colKeys, setColOrder)} {...tools.headProps(c)}>{c.label}{tools.headMark(c)}</th>)}<th></th>
