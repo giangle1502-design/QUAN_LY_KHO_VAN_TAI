@@ -1345,3 +1345,20 @@ td.cont-no { white-space: nowrap; }
 .customs-info { margin-top: 4px; padding: 6px 8px; background: #f3f8ff; border: 1px solid #d6e4f7; border-radius: 6px; font-size: 13px; }
 .customs-info > div + div { margin-top: 4px; }
 .cont-share { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+
+/* Chi phí chuyến xe: chia khung Cước / Chi hộ / Bốc xếp / Phí khác (LE 15/12/2026) */
+.cost-route { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 6px 16px; background: #eef5ff; border: 1px solid #b9d3f3; border-radius: 8px; padding: 8px 12px; margin: 4px 0 10px; }
+.cost-route > div { display: flex; flex-direction: column; gap: 2px; }
+.cost-route b { font-size: 14px; }
+.cost-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 12px; align-items: end; }
+.cost-boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 12px; }
+.cost-box { border: 1px solid #c9d6e6; border-radius: 8px; padding: 8px 12px 10px; background: #fbfcfe; }
+.cost-box h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 14px; color: #0b3d75; border-bottom: 1px solid #dde6f0; padding-bottom: 6px; }
+.cost-box h4 .no { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; border-radius: 99px; background: #0b3d75; color: #fff; font-size: 12px; }
+.cost-box h4 .sum { margin-left: auto; font-weight: 700; color: #111; }
+.cost-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 10px; }
+.cost-fields .field.wide { grid-column: 1 / -1; }
+.cost-chiho { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+.cost-formula { margin: 8px 0 0; font-size: 13px; }
+.cost-total { margin: 12px 0 4px; font-size: 15px; padding: 8px 12px; background: #fff8e6; border: 1px solid #f0d58a; border-radius: 8px; }
+@media (max-width: 640px) { .cost-boxes { grid-template-columns: 1fr; } }

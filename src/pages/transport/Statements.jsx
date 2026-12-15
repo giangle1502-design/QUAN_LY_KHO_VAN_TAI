@@ -6,9 +6,9 @@ import { useApp } from '../../context/AppContext';
 import { useCollection, useCompanies } from '../../lib/hooks';
 import { costTotal, tripKg } from '../../lib/transport';
 import { nowISO } from '../../lib/trips';
-import { freightTotalOf, useCostFields } from '../../lib/tripCosts';
+import { chihoInvLines, freightTotalOf, useCostFields } from '../../lib/tripCosts';
 import { exportSheets } from '../../lib/excel';
-import { tripInvoice } from '../../lib/invoiceInfo';
+import { tripInvoice, tripItems, tripRoute } from '../../lib/invoiceInfo';
 import { fmtDate, fmtNum, matchQ, today } from '../../lib/utils';
 import { Empty, ErrorBox } from '../../components/ui';
 import Select from '../../components/Select';
@@ -65,8 +65,12 @@ export default function Statements({ trips, priv }) {
   const costFields = useCostFields();
   const parts = (c) => { const ft = freightTotalOf(c); return { ft, sur: ft - n(c.freight), fees: costTotal(c) - ft }; };
   const picked = list.filter((t) => !off[t.id]);
-  // Mỗi khoản phí / chi hộ có số là 1 cột riêng
-  const feeCols = costFields.filter((x) => ['fee', 'chiho'].includes(x.group) && list.some((t) => n(costOf(t)?.[x.key])));
+  // Mỗi khoản chi hộ / bốc xếp / phí khác có số là 1 cột riêng (theo thứ tự khung: chi hộ → bốc xếp → phí khác)
+  const feeCols = costFields.filter((x) => ['chiho', 'boc', 'fee'].includes(x.group) && list.some((t) => n(costOf(t)?.[x.key])));
+  // Cột "Hóa đơn chi hộ": Số hóa đơn hạ / nâng / cược của chuyến
+  const invOf = (t) => chihoInvLines(costOf(t), costFields);
+  const hasInv = list.some((t) => invOf(t).length);
+  const reasonOf = (t, x) => (x.key === 'other' ? String(costOf(t)?.otherReason || '').trim() : '');
   const feeSum = (k) => picked.reduce((s, t) => s + n(costOf(t)?.[k]), 0);
   const sum = picked.reduce((s, t) => { const c = costOf(t) || {}; const x = parts(c); return { kg: s.kg + tripKg(t), freight: s.freight + n(c.freight), sur: s.sur + x.sur, ft: s.ft + x.ft, fees: s.fees + x.fees, total: s.total + costTotal(c) }; },
     { kg: 0, freight: 0, sur: 0, ft: 0, fees: 0, total: 0 });
@@ -76,7 +80,9 @@ export default function Statements({ trips, priv }) {
   const invCats = { pickupPoints: useCollection('pickupPoints').rows, soldto: useCollection('soldto').rows, shipto: useCollection('shipto').rows,
     warehouses: useCollection('warehouses').rows, locations: useCollection('locations').rows };
   const inv = (t) => tripInvoice(t, invCats);
-  const route = (t) => `${t.pickupName || t.warehouse} → ${[...new Set(t.lines.map((l) => l.partyName || l.partyCode))].join(', ')}`;
+  // Tuyến: Điểm nhận → Điểm giao → Điểm hạ rỗng (kho Cảng / Mua nội địa theo vị trí); Hàng: số tấn theo mã hàng
+  const route = (t) => tripRoute(t, invCats).text;
+  const itemsOf = (t) => tripItems(t).items;
   const title = `BẢNG KÊ CƯỚC VẬN CHUYỂN${is3 ? ' 3PL' : ''}`;
   const sub = `${is3 ? '3PL' : 'Đơn vị vận tải'}: ${party ? `${party} – ${partyName}` : 'tất cả'}${f.company ? ` · Công ty: ${f.company}` : ''} · Từ ${fmtDate(open?.from || f.from)} đến ${fmtDate(open?.to || f.to)}`;
 
@@ -84,21 +90,23 @@ export default function Statements({ trips, priv }) {
     const w = window.open('', '_blank');
     if (!w) return setErr('Trình duyệt chặn cửa sổ in. Cho phép pop-up rồi bấm lại.');
     const rows = picked.map((t, i) => { const c = costOf(t) || {}; return `<tr><td>${i + 1}</td><td>${esc(fmtDate(t.plannedDate))}</td><td>${esc(t.id)}</td><td>${esc(t.plate)}</td><td>${esc(t.driverName)}</td><td>${esc(route(t))}</td><td>${esc(inv(t).text)}</td>
-      <td>${esc(t.lines.map((l) => l.item).join(', '))}</td><td class="n">${t3(tripKg(t))}</td><td class="n">${vnd(c.freight)}</td><td class="n">${vnd(parts(c).sur)}</td><td class="n">${vnd(parts(c).ft)}</td>${feeCols.map((x) => `<td class="n">${vnd(c[x.key])}</td>`).join('')}<td class="n"><b>${vnd(costTotal(c))}</b></td></tr>`; }).join('');
+      <td>${esc(itemsOf(t))}</td><td class="n">${t3(tripKg(t))}</td><td class="n">${vnd(c.freight)}</td><td class="n">${vnd(parts(c).sur)}</td><td class="n">${vnd(parts(c).ft)}</td>${feeCols.map((x) => `<td class="n">${vnd(c[x.key])}${reasonOf(t, x) ? `<div class="r">${esc(reasonOf(t, x))}</div>` : ''}</td>`).join('')}${hasInv ? `<td>${invOf(t).map(esc).join('<br/>')}</td>` : ''}<td class="n"><b>${vnd(costTotal(c))}</b></td></tr>`; }).join('');
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font-family:Arial,sans-serif;font-size:12px;margin:16px}h2{text-align:center;margin:0}p{text-align:center;margin:4px 0 12px}
-      table{border-collapse:collapse;width:100%}td,th{border:1px solid #333;padding:4px}th{background:#eee}.n{text-align:right}.sign{display:flex;justify-content:space-around;margin-top:30px;text-align:center}@page{size:A4 landscape;margin:10mm}</style></head><body>
+      table{border-collapse:collapse;width:100%}td,th{border:1px solid #333;padding:4px;vertical-align:middle}th{background:#000;color:#fff;font-weight:bold;text-align:center}.n{text-align:right}.r{font-size:10px;font-style:italic;text-align:left}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.sign{display:flex;justify-content:space-around;margin-top:30px;text-align:center}@page{size:A4 landscape;margin:10mm}</style></head><body>
       <h2>${esc(title)}</h2><p>${esc(sub)}${open ? ` · Số: ${esc(open.id)}` : ''}</p>
-      <table><thead><tr><th>#</th><th>Ngày</th><th>Chuyến</th><th>Số xe</th><th>Tài xế</th><th>Tuyến</th><th>Thông tin xuất hóa đơn</th><th>Hàng</th><th>Tấn</th><th>Cước</th><th>Dầu + phụ thu</th><th>Tổng cước VC</th>${feeCols.map((x) => `<th>${esc(x.label)}</th>`).join('')}<th>Thành tiền</th></tr></thead>
-      <tbody>${rows}</tbody><tfoot><tr><th colspan="8">Cộng ${picked.length} chuyến</th><th class="n">${t3(sum.kg)}</th><th class="n">${vnd(sum.freight)}</th><th class="n">${vnd(sum.sur)}</th><th class="n">${vnd(sum.ft)}</th>${feeCols.map((x) => `<th class="n">${vnd(feeSum(x.key))}</th>`).join('')}<th class="n">${vnd(sum.total)}</th></tr></tfoot></table>
+      <table><thead><tr><th>#</th><th>Ngày</th><th>Chuyến</th><th>Số xe</th><th>Tài xế</th><th>Tuyến</th><th>Thông tin xuất hóa đơn</th><th>Hàng</th><th>Tấn</th><th>Đơn giá</th><th>Dầu + phụ thu</th><th>Cước vận chuyển</th>${feeCols.map((x) => `<th>${esc(x.label)}</th>`).join('')}${hasInv ? '<th>Hóa đơn chi hộ</th>' : ''}<th>Thành tiền</th></tr></thead>
+      <tbody>${rows}</tbody><tfoot><tr><th colspan="8">Cộng ${picked.length} chuyến</th><th class="n">${t3(sum.kg)}</th><th class="n">${vnd(sum.freight)}</th><th class="n">${vnd(sum.sur)}</th><th class="n">${vnd(sum.ft)}</th>${feeCols.map((x) => `<th class="n">${vnd(feeSum(x.key))}</th>`).join('')}${hasInv ? '<th></th>' : ''}<th class="n">${vnd(sum.total)}</th></tr></tfoot></table>
       <div class="sign"><div><b>${is3 ? 'GHA' : 'Bên thuê vận chuyển'}</b><br/><i>(ký, ghi rõ họ tên)</i></div><div><b>${is3 ? '3PL' : 'Đơn vị vận tải'}</b><br/><i>(ký, ghi rõ họ tên)</i></div></div>
       <script>window.onload=()=>window.print()</script></body></html>`);
     w.document.close();
   };
   const excel = () => exportSheets(`Bang_ke_${is3 ? '3PL' : 'van_tai'}_${party || 'all'}_${f.from}_${f.to}`, {
     'Bảng kê': picked.map((t, i) => { const c = costOf(t) || {}; return { '#': i + 1, 'Ngày': t.plannedDate, 'Chuyến': t.id, 'Số xe': t.plate || '', 'Tài xế': t.driverName || '', 'Tuyến': route(t), 'Thông tin xuất hóa đơn': inv(t).text,
-      'Hàng': t.lines.map((l) => l.item).join(', '), 'Đơn': (t.orderIds || []).join(', '), 'Công ty': t.company || '', 'Tấn': +(tripKg(t) / 1000).toFixed(3),
-      'Điểm nhận': t.pickupName || t.warehouseName || t.warehouse, 'Cước': n(c.freight), '% hỗ trợ dầu': n(c.fuelPct), 'Dầu + phụ thu': parts(c).sur, 'Tổng cước vận chuyển': parts(c).ft,
-      ...Object.fromEntries(costFields.filter((x) => !['base', 'pct'].includes(x.group) && list.some((y) => n(costOf(y)?.[x.key]))).map((x) => [x.label, n(c[x.key])])), 'Thành tiền': costTotal(c), 'Ghi chú': c.note || '' }; }),
+      'Hàng': itemsOf(t), 'Đơn': (t.orderIds || []).join(', '), 'Công ty': t.company || '', 'Tấn': +(tripKg(t) / 1000).toFixed(3),
+      'Điểm nhận': t.pickupName || t.warehouseName || t.warehouse, 'Điểm hạ rỗng': c.emptyReturnName || '', 'Đơn giá': n(c.freight), '% hỗ trợ dầu': n(c.fuelPct), 'Dầu + phụ thu': parts(c).sur,
+      ...Object.fromEntries(costFields.filter((x) => x.group === 'surcharge' && list.some((y) => n(costOf(y)?.[x.key]))).map((x) => [x.label, n(c[x.key])])), 'Cước vận chuyển': parts(c).ft,
+      ...Object.fromEntries(feeCols.map((x) => [x.label, n(c[x.key])])), ...(hasInv ? { 'Hóa đơn chi hộ': invOf(t).join('; ') } : {}), 'Lý do phí khác': c.otherReason || '',
+      'Thành tiền': costTotal(c), 'Số HĐ cước': c.invoiceNo || '', 'Ghi chú': c.note || '' }; }),
   });
   const save = async () => {
     setErr(''); setMsg('');
@@ -143,17 +151,17 @@ export default function Statements({ trips, priv }) {
         {!list.length ? <Empty text="Không có chuyến hoàn thành nào khớp bộ lọc." /> : (
           <table>
             <thead><tr><th><input type="checkbox" checked={!picked.length ? false : picked.length === list.length} onChange={(e) => setOff(e.target.checked ? {} : Object.fromEntries(list.map((t) => [t.id, true])))} /></th>
-              <th>Ngày</th><th>Chuyến</th><th>Số xe · tài xế</th><th>Tuyến</th><th>Thông tin xuất hóa đơn</th>{!is3 && <th>Công ty</th>}<th className="num">Tấn</th><th className="num">Cước</th><th className="num">Dầu + phụ thu</th><th className="num">Tổng cước VC</th>{feeCols.map((x) => <th key={x.key} className="num">{x.label}</th>)}<th className="num">Thành tiền</th></tr></thead>
+              <th>Ngày</th><th>Chuyến</th><th>Số xe · tài xế</th><th>Tuyến</th><th>Thông tin xuất hóa đơn</th>{!is3 && <th>Công ty</th>}<th className="num">Tấn</th><th className="num">Đơn giá</th><th className="num">Dầu + phụ thu</th><th className="num">Cước vận chuyển</th>{feeCols.map((x) => <th key={x.key} className="num">{x.label}</th>)}{hasInv && <th>Hóa đơn chi hộ</th>}<th className="num">Thành tiền</th></tr></thead>
             <tbody>{list.map((t) => { const c = costOf(t); return (
               <tr key={t.id} className={off[t.id] ? '' : 'picked'} style={off[t.id] ? { opacity: 0.45 } : undefined}>
                 <td><input type="checkbox" checked={!off[t.id]} onChange={() => setOff((m) => ({ ...m, [t.id]: !m[t.id] }))} /></td>
                 <td className="nowrap">{fmtDate(t.plannedDate)}</td><td className="mono">{t.id}</td><td>{t.plate}<div className="small">{t.driverName}</div></td><td className="small">{route(t)}</td><td className="small" style={{ minWidth: 220 }}>{inv(t).text}{inv(t).missing.length ? <div style={{ color: 'var(--amber)' }} title="Điền Thông tin xuất hóa đơn ở Danh mục kho / vị trí (tích Cần thông tin xuất hóa đơn) / khách hàng">⚠ chưa có thông tin xuất hóa đơn {inv(t).missing.join(', ')}</div> : null}</td>{!is3 && <td>{t.company}</td>}
                 <td className="num">{t3(tripKg(t))}</td>
-                {c ? <><td className="num">{vnd(c.freight)}</td><td className="num">{vnd(parts(c).sur)}</td><td className="num">{vnd(parts(c).ft)}</td>{feeCols.map((x) => <td key={x.key} className="num">{vnd(c[x.key])}</td>)}<td className="num"><b>{vnd(costTotal(c))}</b></td></>
-                  : <td colSpan={4 + feeCols.length} className="small" style={{ color: 'var(--amber)' }}>chưa nhập cước</td>}
+                {c ? <><td className="num">{vnd(c.freight)}</td><td className="num">{vnd(parts(c).sur)}</td><td className="num">{vnd(parts(c).ft)}</td>{feeCols.map((x) => <td key={x.key} className="num">{vnd(c[x.key])}{reasonOf(t, x) ? <div className="small">{reasonOf(t, x)}</div> : null}</td>)}{hasInv && <td className="small nowrap">{invOf(t).map((y) => <div key={y}>{y}</div>)}</td>}<td className="num"><b>{vnd(costTotal(c))}</b></td></>
+                  : <td colSpan={4 + feeCols.length + (hasInv ? 1 : 0)} className="small" style={{ color: 'var(--amber)' }}>chưa nhập cước</td>}
               </tr>); })}</tbody>
             <tfoot><tr><td colSpan={is3 ? 6 : 7}><b>Cộng {picked.length}/{list.length} chuyến đã chọn</b>{missing ? <span className="small" style={{ color: 'var(--amber)' }}> · {missing} chuyến chưa nhập cước</span> : null}</td>
-              <td className="num"><b>{t3(sum.kg)}</b></td><td className="num">{vnd(sum.freight)}</td><td className="num">{vnd(sum.sur)}</td><td className="num">{vnd(sum.ft)}</td>{feeCols.map((x) => <td key={x.key} className="num">{vnd(feeSum(x.key))}</td>)}<td className="num"><b>{vnd(sum.total)}</b></td></tr></tfoot>
+              <td className="num"><b>{t3(sum.kg)}</b></td><td className="num">{vnd(sum.freight)}</td><td className="num">{vnd(sum.sur)}</td><td className="num">{vnd(sum.ft)}</td>{feeCols.map((x) => <td key={x.key} className="num">{vnd(feeSum(x.key))}</td>)}{hasInv && <td />}<td className="num"><b>{vnd(sum.total)}</b></td></tr></tfoot>
           </table>
         )}
       </div>
