@@ -230,6 +230,10 @@ service cloud.firestore {
         || (hasRole('tpl') && ownCarrierTrip() && myTrip3pl(id)
           && stepStatus(false) && noGuardStep()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(driverKeys()))
+        // Kế toán làm thay điều phối khi vận tải thiếu người (15/12/2026): ghép / tách Job, xếp thứ tự điểm, ghi xe của Job (chuyến chưa chạy)
+        || (hasRole('ke_toan') && resource.data.status == 'planned' && request.resource.data.status == 'planned'
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['jobId', 'jobSeq', 'jobTrips', 'plate', 'vehicleType', 'driverName', 'idCard', 'driverPhone', 'history', 'updatedAt', 'updatedBy']))
         // Kế toán nhập / sửa / chốt chi phí chuyến (xe nội bộ cập nhật cước sau)
         || (hasRole('ke_toan') && request.resource.data.get('costStatus', '') in ['entered', 'approved']
           && request.resource.data.diff(resource.data).affectedKeys()

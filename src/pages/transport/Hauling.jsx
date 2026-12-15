@@ -218,7 +218,8 @@ function TripList({ trips, priv, orders = [] }) {
   const [cut, setCut] = useState(null);
   const [err, setErr] = useState('');
   // Ghép Job: tick nhiều Shipment chưa chạy của cùng 1 đơn vị vận tải
-  const canJob = isAdmin || isCarrier;
+  // Kế toán làm thay điều phối khi vận tải thiếu người
+  const canJob = isAdmin || isCarrier || hasRole('ke_toan');
   const [pick, setPick] = useState({});
   const [jobM, setJobM] = useState(null);
   const [jobC, setJobC] = useState(null);
