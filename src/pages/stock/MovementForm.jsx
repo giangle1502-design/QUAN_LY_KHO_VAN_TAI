@@ -117,7 +117,8 @@ function Form({ type }) {
   // Tình trạng hàng HTC sau khi giải chấp ở kho này (DGC; cảng: KTC)
   const relTo = releaseStatusOfWh(wh);
   const items = useCollection('items').rows;
-  const whLocations = locsOfWh(useCollection('locations').rows, whCode);
+  const allLocRows = useCollection('locations').rows;
+  const whLocations = locsOfWh(allLocRows, whCode);
   const statusRows = useCollection('goodsStatus').rows;
   const statuses = useMemo(() => statusChoices(statusRows), [statusRows]);
   const pledgees = useCollection('pledgees').rows;
@@ -365,8 +366,17 @@ function Form({ type }) {
     // SO trả hàng: hàng hư hỏng / cần kiểm tra → gợi ý vị trí khu hàng block (TTHH giữ nguyên)
     const toBlock = o.type === 'DRT' && l.condition === RETURN_CONDITIONS[1];
     const blockLoc = toBlock ? locations.find((x) => x.blockStock && !x.locked)?.code || '' : '';
-    return { ...newLine(), item: l.item, orderLine: l.no, bags, pallets: suggestPallets(it, bags), kg, ...(l.goodsStatus ? { goodsStatus: l.goodsStatus } : {}), ...(toBlock ? { toBlock: true, location: blockLoc } : {}) };
+    // PO: Cảng nhập trên dòng PO = vị trí nhận ở kho cảng (LE 15/12/2026)
+    const portLoc = o.type === 'PO' && l.port ? portLocOf(l.port, tw || whCode) : '';
+    return { ...newLine(), item: l.item, orderLine: l.no, bags, pallets: suggestPallets(it, bags), kg, ...(l.goodsStatus ? { goodsStatus: l.goodsStatus } : {}),
+      ...(portLoc ? { location: portLoc } : {}), ...(toBlock ? { toBlock: true, location: blockLoc } : {}) };
   });
+  // Vị trí của kho wh có mã = cảng nhập (không phân biệt hoa thường)
+  const portLocOf = (port, wh) => {
+    const k = String(port || '').trim().toUpperCase();
+    if (!k || !wh) return '';
+    return locsOfWh(allLocRows, wh).find((x) => String(x.code).toUpperCase() === k && !x.locked)?.code || '';
+  };
   // Kế hoạch phân bổ đã ghi vị trí nhận (kho cảng, kho mua nội địa): chia dòng theo vị trí, điền sẵn vị trí
   const splitAlloc = async (o, next, tw) => {
     const snap = await getDocs(query(collection(db, 'allocations'), where('poId', '==', o.id)));
@@ -669,7 +679,12 @@ function Form({ type }) {
     setFillNote('');
     if (type === 'in') {
       if (order && order.type === 'STO') { setLines([newLine()]); if (code) fillFromTransfer(order, code); return; }
-      if (lines.some((l) => l.item)) { setLines((ls) => ls.map((l) => ({ ...l, location: '' }))); return; }
+      if (lines.some((l) => l.item)) {
+        // Đổi kho: bỏ vị trí cũ; dòng PO có Cảng nhập thì lấy lại vị trí cảng của kho mới
+        const po = order?.type === 'PO' ? order : null;
+        setLines((ls) => ls.map((l) => ({ ...l, location: po ? portLocOf(po.lines.find((x) => x.no === l.orderLine)?.port, code) : '' })));
+        return;
+      }
       if (order && code) { pickOrder(order.id, { wh: code, force: true }); return; }
       setLines([newLine()]);
       return;
@@ -1916,7 +1931,7 @@ function OrderBox({ order, lines, type, stockById, onRefill, wh, pend, onStock }
   const perLine = sto || order.lines.some((l) => l.warehouse || l.shipCode || l.goodsStatus || l.dueDate);
   return (
     <div className="card" style={{ marginBottom: 12 }}>
-      <div className="section-head">{meta.label} {order.id}{order.refNo ? ` · Ecount ${order.refNo}` : ''}{order.dueDate ? ` · ${meta.due} ${fmtDate(order.dueDate)}` : ''}
+      <div className="section-head">{meta.label} {order.id}{order.refNo ? ` · ${order.type === 'PO' ? 'Số CT' : 'Ecount'} ${order.refNo}` : ''}{order.dueDate ? ` · ${meta.due} ${fmtDate(order.dueDate)}` : ''}
         {onRefill && <button type="button" className="btn sm" style={{ marginLeft: 10 }} onClick={onRefill}>↻ Điền lại hàng từ phiếu xuất</button>}</div>
       {pend?.ids?.length ? <div className="hint" style={{ color: 'var(--amber)' }}>Đơn đã có phiếu nhập chờ thủ kho nhận: {pend.ids.map((id, i) => <span key={id}>{i ? ', ' : ''}<Link className="mono" to={`/kho/phieu/${id}/in`} target="_blank">{id}</Link></span>)}. Cột còn lại đã trừ phần này.</div> : null}
       <table>
