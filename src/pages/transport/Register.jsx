@@ -5,7 +5,7 @@ import { db } from '../../firebase';
 import { useApp } from '../../context/AppContext';
 import { useCollection, useMyWarehouses, useOpWarehouse, useOrders } from '../../lib/hooks';
 import { OPEN_STATUSES, ORDER_FOR_MOVE, lineFrom, lineTo, lineWh, openKg, orderInWarehouse, stoRoute } from '../../lib/orders';
-import { fmtNum } from '../../lib/utils';
+import { fmtNum, normPlate } from '../../lib/utils';
 import { hasKeeper } from '../../lib/whGroups';
 import { gateSync } from '../../lib/gate';
 import { PURPOSES, firstStatus, nowISO, reserveCodes, vnDate, STATUS_META } from '../../lib/trips';
@@ -64,7 +64,7 @@ export default function Register() {
   const setLine = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
   const pickPlate = (v) => {
-    const plate = v.toUpperCase();
+    const plate = normPlate(v);
     const vf = vehicleFill(plate, vehicles, drivers, carriers);
     setForm((f) => ({ ...f, plate, ...(vf ? { carrier: vf.carrier, carrierName: vf.carrierName || f.carrierName, vehicleType: vf.vehicleType, ...(vf.driver || {}) } : {}) }));
   };
@@ -110,7 +110,7 @@ export default function Register() {
       const trip = {
         warehouse: wh.code, warehouseName: wh.name, hasGuard: hasKeeper(wh.code),
         purpose: form.purpose,
-        plate: form.plate.trim().toUpperCase(), vehicleType: form.vehicleType,
+        plate: normPlate(form.plate), vehicleType: form.vehicleType,
         carrier: form.carrier.trim(), carrierName: form.carrierName.trim(),
         idCard: form.idCard.trim(), driverName: form.driverName.trim(), driverPhone: form.driverPhone.trim(),
         note: form.note.trim(), ...ex.values(),
@@ -178,7 +178,7 @@ export default function Register() {
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="section-head">Xe và tài xế</div>
         <div className="form-grid">
-          <Field label="Biển số xe" required help={vehicles.some((v) => v.plate === form.plate) ? 'Đã có trong danh mục Xe' : ''}>
+          <Field label="Biển số xe" required help={vehicles.some((v) => normPlate(v.plate) === normPlate(form.plate)) ? 'Đã có trong danh mục Xe' : ''}>
             <WithAdd cat="vehicles" preset={{ plate: form.plate, carrier: form.carrier }} onAdded={(id, r) => pickPlate(r?.plate || id)}><input list="dl-plate" value={form.plate} onChange={(e) => pickPlate(e.target.value)} /></WithAdd>
           </Field>
           <Field label="Đơn vị vận tải">

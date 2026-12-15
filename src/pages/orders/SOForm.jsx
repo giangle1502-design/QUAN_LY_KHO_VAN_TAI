@@ -18,7 +18,7 @@ import { headFxKey, isUSD, mirrorHeadFx, moneyUnit, usesFx, withFx } from '../..
 import { splitSecrets } from '../../lib/orderSecrets';
 import { usePref } from '../../lib/prefs';
 import { vnDate } from '../../lib/trips';
-import { fmtNum, norm } from '../../lib/utils';
+import { fmtNum, norm, normPlate } from '../../lib/utils';
 import Select from '../../components/Select';
 import PlateDriver from '../../components/PlateDriver';
 import { PLASTIC_TYPES, customerSales, isSaleUser, itemAllowed, saleSeesCustomer, saleTypes, salesFor, typesOf } from '../../lib/plasticSales';
@@ -42,7 +42,7 @@ const TR_LABEL = { contNo: 'Số cont', carrier: 'Đơn vị vận tải', carri
 const ecountTr = (ec, type) => {
   const v = String(ec.plate || '').trim();
   const isCont = /^[A-Z]{4}\d{6,7}$/.test(v.replace(/[\s.-]/g, ''));
-  return { ...(v ? (isCont ? { contNo: type === 'PO' ? v : '' } : { plate: v }) : {}), ...(ec.carrier ? { carrier: ec.carrier, carrierName: ec.carrierName || '' } : {}),
+  return { ...(v ? (isCont ? { contNo: type === 'PO' ? v : '' } : { plate: normPlate(v) }) : {}), ...(ec.carrier ? { carrier: ec.carrier, carrierName: ec.carrierName || '' } : {}),
     ...(ec.driverName ? { driverName: ec.driverName } : {}), ...(ec.idCard ? { idCard: ec.idCard } : {}) };
 };
 const BUILTIN_HEAD = ['date', 'company', 'partyCode', 'sales', 'tolerancePct', 'note'];

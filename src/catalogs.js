@@ -455,9 +455,9 @@ export const CATALOGS = [
   },
   {
     key: 'vehicles', group: 'Vận tải', icon: '🚚', title: 'Xe của đơn vị vận tải (khai trước để tìm nhanh)', short: 'Xe vận tải',
-    help: 'Mỗi đơn vị vận tải tự khai trước các xe thường chạy (số xe, tải trọng, tài xế, CCCD): gõ số xe ở Shipment / link tài xế là tự hiện. Xe 3PL / xe thuê thỉnh thoảng mới chạy không cần khai: gõ số xe khi chạy, hệ thống tự lưu lịch sử. Nhập cả tài xế lẫn xe từ 1 file: 📄 Mẫu DS tài xế & xe → ⬆ Nhập DS tài xế & xe.', idField: 'plate', upperId: true, editRoles: ['van_tai'], carrierField: 'carrier',
+    help: 'Mỗi đơn vị vận tải tự khai trước các xe thường chạy (số xe, tải trọng, tài xế, CCCD): gõ số xe ở Shipment / link tài xế là tự hiện. Xe 3PL / xe thuê thỉnh thoảng mới chạy không cần khai: gõ số xe khi chạy, hệ thống tự lưu lịch sử. Nhập cả tài xế lẫn xe từ 1 file: 📄 Mẫu DS tài xế & xe → ⬆ Nhập DS tài xế & xe.', idField: 'plate', upperId: true, plateId: true, editRoles: ['van_tai'], carrierField: 'carrier',
     fields: [
-      { key: 'plate', label: 'Biển số xe', type: 'text', required: true },
+      { key: 'plate', label: 'Biển số xe', type: 'text', required: true, plate: true, help: 'Viết liền, không dấu gạch / chấm / khoảng trắng (gõ 51C-123.45 tự thành 51C12345)' },
       { key: 'carrier', label: 'Đơn vị vận tải', type: 'ref', ref: 'carriers', required: true },
       { key: 'vehicleType', label: 'Loại xe', type: 'select', options: ['Xe tải', 'Container 20', 'Container 40', 'Đầu kéo + mooc'] },
       { key: 'payload', label: 'Tải trọng (tấn)', type: 'number' },

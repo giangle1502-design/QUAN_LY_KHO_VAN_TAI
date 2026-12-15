@@ -2,6 +2,7 @@ import { useId, useMemo } from 'react';
 import { useCollection } from '../lib/hooks';
 import { findPlate, plateKey, plateOptions, usePlateHistory, vehicleFill } from '../lib/plates';
 import { WithAdd } from './FormTools';
+import { normPlate } from '../lib/utils';
 
 // Ô Số xe + Tài xế + CCCD + điện thoại dùng chung (Shipment, đăng ký xe, chia xe):
 // gõ số xe → tìm trong danh sách xe đơn vị đã khai, rồi lịch sử → tự điền loại xe, tải trọng, tài xế chạy gần nhất.
@@ -17,7 +18,7 @@ export default function PlateDriver({ carrier, value, onChange, showDriver = tru
   const drvOpts = useMemo(() => [...new Map([...(cur?.drivers || []), ...drivers.filter((d) => !carrier || d.carrier === carrier).map((d) => ({ name: d.name, idCard: d.idCard, phone: d.phone }))]
     .filter((d) => d.name || d.idCard).map((d) => [d.idCard || d.name, d])).values()], [cur, drivers, carrier]);
   const pickPlate = (v) => {
-    const p = v.toUpperCase();
+    const p = normPlate(v);
     const o = findPlate(opts, p);
     // Xe đã khai: tài xế thường chạy của xe (họ tên / ĐT theo danh mục Tài xế); xe đã chạy trước: tài xế chạy gần nhất.
     // Đổi sang xe khác là điền lại tài xế của xe đó (tài xế khác thì chọn lại ở ô Tên tài xế / CCCD).
@@ -39,7 +40,7 @@ export default function PlateDriver({ carrier, value, onChange, showDriver = tru
     <div style={st}>
       <label className="field"><span>Số xe{required ? ' *' : ''}</span>
         <WithAdd cat="vehicles" preset={{ plate: value.plate, carrier, vehicleType: value.vehicleType || '', driverName: value.driverName || '', idCard: value.idCard || '' }} onAdded={(x, r) => pickPlate(r?.plate || x)}>
-          <input list={`pl-${id}`} value={value.plate || ''} onChange={(e) => pickPlate(e.target.value)} placeholder="VD: 51C-12345" /></WithAdd>
+          <input list={`pl-${id}`} value={value.plate || ''} onChange={(e) => pickPlate(e.target.value)} placeholder="VD: 51C12345 (viết liền)" /></WithAdd>
         <span className="small">{cur ? `${cur.listed ? '✓ xe đã khai' : '↺ đã chạy trước'}${cur.vehicleType ? ` · ${cur.vehicleType}` : ''}${cur.payload ? ` · ${cur.payload} tấn` : ''}` : value.plate ? 'xe mới: tự lưu lịch sử' : ''}</span></label>
       {showDriver && <>
         <label className="field"><span>Tên tài xế</span><input list={`dr-${id}`} value={value.driverName || ''} onChange={(e) => pickName(e.target.value)} /></label>

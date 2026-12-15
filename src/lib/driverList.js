@@ -3,7 +3,7 @@ import { db } from '../firebase';
 import { catalogByKey } from '../catalogs';
 import { docIdOf } from './fields';
 import { exportTemplate, readFirstSheet, toNumber } from './excel';
-import { norm, today } from './utils';
+import { norm, normPlate, today } from './utils';
 
 // ============================================================================
 // Danh sách tài xế & xe thường chạy do đơn vị vận tải gửi (LE 07/12/2026)
@@ -12,7 +12,7 @@ import { norm, today } from './utils';
 // Xe khác (3PL, xe thuê thỉnh thoảng) KHÔNG cần có trong danh sách: vẫn gõ số xe tự do trên Shipment / link tài xế.
 // ============================================================================
 
-const plateKey = (p) => String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const plateKey = normPlate;
 const VEH_TYPES = catalogByKey('vehicles')?.fields.find((f) => f.key === 'vehicleType')?.options || [];
 
 // Cột của file: [khóa, tiêu đề, ghi chú]
@@ -22,7 +22,7 @@ export const DL_COLS = [
   ['idCard', 'Số CCCD', 'Kiểu: Chữ (giữ số 0 đầu, nên định dạng ô là Text). Mã nhận diện tài xế: trùng CCCD đã có thì cập nhật tài xế đó.\nThiếu CCCD: chỉ nhập xe (kèm tên, SĐT tài xế trên xe), không tạo tài xế.\nVD: 079123456789'],
   ['phone', 'Số điện thoại', 'Kiểu: Chữ. Không bắt buộc.\nVD: 0909123456'],
   ['license', 'Số GPLX', 'Kiểu: Chữ. Số giấy phép lái xe. Không bắt buộc.\nVD: 790123456789'],
-  ['plates', 'Số xe thường chạy', 'Kiểu: Chữ. Biển số các xe tài xế này thường chạy, nhiều xe cách nhau dấu phẩy hoặc chấm phẩy.\nGõ 51C-123.45 hay 51C12345 đều được. Trùng biển số đã có thì cập nhật xe đó.\nXe 3PL / xe thuê thỉnh thoảng mới chạy: KHÔNG cần ghi, khi chạy gõ số xe tự do.\nVD: 51C-123.45, 51D-678.90'],
+  ['plates', 'Số xe thường chạy', 'Kiểu: Chữ. Biển số các xe tài xế này thường chạy, nhiều xe cách nhau dấu phẩy hoặc chấm phẩy.\nGõ 51C-123.45 hay 51C12345 đều được, app tự lưu viết liền 51C12345. Trùng biển số đã có thì cập nhật xe đó.\nXe 3PL / xe thuê thỉnh thoảng mới chạy: KHÔNG cần ghi, khi chạy gõ số xe tự do.\nVD: 51C-123.45, 51D-678.90'],
   ['vehicleType', 'Loại xe', `Kiểu: Danh sách. Không bắt buộc. Áp cho mọi xe trên dòng.\nGõ một trong: ${VEH_TYPES.filter(Boolean).join(' | ')} (gõ loại khác vẫn nhận).`],
   ['payload', 'Tải trọng (tấn)', 'Kiểu: Số. Không bắt buộc. Áp cho mọi xe trên dòng. Dấu chấm thập phân.\nVD: 15'],
   ['note', 'Ghi chú', 'Kiểu: Chữ. Không bắt buộc. Ghi vào xe.'],
@@ -87,7 +87,7 @@ export async function importDriverList(file, app) {
     const name = txt(cells, 'name');
     const phone = txt(cells, 'phone');
     const license = txt(cells, 'license');
-    const plates = txt(cells, 'plates').split(/[,;\n]+/).map((p) => p.trim().toUpperCase()).filter(Boolean);
+    const plates = txt(cells, 'plates').split(/[,;\n]+/).map(normPlate).filter(Boolean);
     if (!idCard && !plates.length) return skipped.push(`Dòng ${line}: thiếu cả Số CCCD và Số xe (cần ít nhất 1)`);
     const miss = [];
     if (!name) miss.push('họ tên');
@@ -111,7 +111,7 @@ export async function importDriverList(file, app) {
         skipped.push(`Dòng ${line}: xe ${plate} đã có trong danh sách của đơn vị ${old.carrier}, không ghi đè`);
         continue;
       }
-      const keepPlate = old?.plate || plate;
+      const keepPlate = plate; // luôn lưu số xe viết liền
       vWrites.set(plateKey(plate), { id: old?._id || docIdOf(catalogByKey('vehicles'), { plate }), isNew: !old, data: {
         plate: keepPlate, carrier,
         ...(idCard ? { idCard } : {}), ...(name ? { driverName: name } : {}), ...(phone ? { driverPhone: phone } : {}),

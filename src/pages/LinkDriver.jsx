@@ -5,7 +5,7 @@ import { txFirebase } from '../firebase';
 import { STATUS_META, fmtTime, inYard } from '../lib/trips';
 import { TripQrButton } from '../lib/qr';
 import { STEPS, compressImage, doStep, nextStep, plateKey, stepBlocked, tripKg } from '../lib/transport';
-import { fmtDate, fmtNum } from '../lib/utils';
+import { fmtDate, fmtNum, normPlate } from '../lib/utils';
 import { navUrl } from '../lib/dispatch';
 import { histId } from '../lib/plates';
 import { dropKey } from '../lib/jobs';
@@ -191,7 +191,7 @@ export default function LinkDriver() {
     <div style={{ maxWidth: 560, margin: '0 auto', padding: 12 }}>
       <h2 style={{ margin: '4px 0' }}>🧑‍✈️ Tài xế · {carrierName}</h2>
       <label className="field" style={{ marginBottom: 8 }}><span>Số xe bạn đang chạy</span>
-        <input list="dl-tx-plates" value={plate} onChange={(e) => { setPlate(e.target.value.toUpperCase()); setOpen(null); }} onBlur={() => keep({ plate })} placeholder="VD: 51C-12345" style={{ fontSize: 20, padding: 12 }} /></label>
+        <input list="dl-tx-plates" value={plate} onChange={(e) => { setPlate(normPlate(e.target.value)); setOpen(null); }} onBlur={() => keep({ plate })} placeholder="VD: 51C12345 (viết liền)" style={{ fontSize: 20, padding: 12 }} /></label>
       <datalist id="dl-tx-plates">{vehicles.map((v) => <option key={v.plate} value={v.plate}>{v.vehicleType}</option>)}</datalist>
       {vehicles.length > 0 && !vehicles.some((v) => plateKey(v.plate) === pk) && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
         <span className="small" style={{ width: '100%' }}>Xe của nhóm (bấm để chọn):</span>

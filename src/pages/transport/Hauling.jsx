@@ -17,7 +17,7 @@ import { guardArrive, guardExit, useTripAction } from './Ops';
 import { gateBackfill, gateSync } from '../../lib/gate';
 import { STEPS, costTotal, createPlannedTrips, nextStep, plateKey, splitLoads, stepBlocked, suggestFreight, tripKg } from '../../lib/transport';
 import { exportSheets } from '../../lib/excel';
-import { fmtDate, fmtNum, today } from '../../lib/utils';
+import { fmtDate, fmtNum, normPlate, today } from '../../lib/utils';
 import { Empty, ErrorBox, Modal } from '../../components/ui';
 import { DriverLinkBox, PhotoModal, StepModal } from '../../components/TripSteps';
 import { ColumnPicker, WithAdd } from '../../components/FormTools';
@@ -129,7 +129,7 @@ function SplitModal({ rows, carrier, onClose, action = 'Chia xe' }) {
   const ex = useExtraFields('tripPlan');
   const setLoad = (i, p) => setLoads((ls) => ls.map((l, j) => (j === i ? { ...l, ...p } : l)));
   const setQ = (i, key, tons) => setLoads((ls) => ls.map((l, j) => (j === i ? { ...l, q: { ...l.q, [key]: Math.round(n(tons) * 1000) } } : l)));
-  const pickPlate = (i, v) => { const veh = vehicles.find((x) => x.plate === v.trim().toUpperCase()); setLoad(i, { plate: v.toUpperCase(), ...(veh ? { vehicleType: veh.vehicleType || '', cap: n(veh.payload) || loads[i].cap } : {}) }); };
+  const pickPlate = (i, v) => { const veh = vehicles.find((x) => normPlate(x.plate) === normPlate(v)); setLoad(i, { plate: normPlate(v), ...(veh ? { vehicleType: veh.vehicleType || '', cap: n(veh.payload) || loads[i].cap } : {}) }); };
   const pickDriver = (i, v) => { const d = drivers.find((x) => x.idCard === v); setLoad(i, { idCard: v, ...(d ? { driverName: d.name || '', driverPhone: d.phone || '' } : {}) }); };
   const rowKg = (l) => rows.reduce((s, r) => s + n(l.q[r.key]), 0);
   const colKg = (r) => loads.reduce((s, l) => s + n(l.q[r.key]), 0);
@@ -437,7 +437,7 @@ function CutModal({ t, p3, onClose }) {
       <table><thead><tr><th>Hàng</th><th className="num">Trên chuyến (tấn)</th><th className="num">Chuyển sang chuyến mới (tấn)</th></tr></thead>
         <tbody>{t.lines.map((l) => <tr key={l.id}><td>{l.orderId} · {l.item}<div className="small">{l.partyName}</div></td><td className="num">{t3(l.plannedKg)}</td>
           <td className="num"><input type="number" step="0.001" value={q[l.id]} onChange={(e) => setQ((m) => ({ ...m, [l.id]: e.target.value }))} style={{ width: 100 }} /></td></tr>)}</tbody></table>
-      <label className="field" style={{ marginTop: 8 }}><span>Số xe chuyến mới (nếu biết)</span><input value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())} /></label>
+      <label className="field" style={{ marginTop: 8 }}><span>Số xe chuyến mới (nếu biết)</span><input value={plate} onChange={(e) => setPlate(normPlate(e.target.value))} /></label>
       <ErrorBox error={err} />
       <div className="form-actions"><button className="btn" onClick={onClose}>Thôi</button><button className="btn primary" disabled={busy} onClick={save}>{busy ? 'Đang tách…' : 'Tách chuyến'}</button></div>
     </Modal>

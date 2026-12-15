@@ -1,4 +1,7 @@
 // Bỏ dấu tiếng Việt, chữ thường — dùng để so khớp tìm kiếm và tiêu đề cột Excel
+// Số xe chuẩn (LE 15/12/2026): viết liền, chữ hoa, bỏ khoảng trắng / gạch / chấm / ký tự đặc biệt: "50E-205.96" → "50E20596"
+export const normPlate = (p) => String(p ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
 export function norm(s) {
   return String(s ?? '')
     .normalize('NFD').replace(/[̀-ͯ]/g, '')

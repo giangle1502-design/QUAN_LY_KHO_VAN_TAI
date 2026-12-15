@@ -86,7 +86,9 @@ service cloud.firestore {
       // Bảo vệ tìm theo số xe: xe kế hoạch (tài xế chưa bấm Đến) hoặc tài xế đã báo đến → xếp tài
       // Xe giao hàng vào kho có bảo vệ (đang đi giao): bảo vệ kho nhận xác nhận xe đến
       return st('arrived', 'waiting_gate') || st('planned', 'waiting_gate') || st('waiting_delivery', 'waiting_gate')
-        || st('waiting_exit', 'waiting_delivery') || st('waiting_exit', 'completed');
+        || st('waiting_exit', 'waiting_delivery') || st('waiting_exit', 'completed')
+        // Chuyến đã hủy khi xe còn trong kho (15/12/2026): bảo vệ cho xe ra → Đã hủy
+        || (st('waiting_exit', 'cancelled') && resource.data.get('cancelPending', false) == true);
     }
     function dockStep() {
       return st('waiting_gate', 'processing')
@@ -230,6 +232,14 @@ service cloud.firestore {
         || (hasRole('tpl') && ownCarrierTrip() && myTrip3pl(id)
           && stepStatus(false) && noGuardStep()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(driverKeys()))
+        // Kế toán hủy chuyến (15/12/2026): xe đã vào kho (chờ cửa / đang ở cửa) → chờ ra cổng kèm lý do; xe chưa vào kho → Đã hủy
+        || (hasRole('ke_toan')
+          && (st('waiting_gate', 'waiting_exit') || st('processing', 'waiting_exit')
+            || st('planned', 'cancelled') || st('arrived', 'cancelled') || st('waiting_gate', 'cancelled') || st('processing', 'cancelled') || st('waiting_delivery', 'cancelled'))
+          && (request.resource.data.status == 'cancelled' || request.resource.data.get('cancelPending', false) == true)
+          && request.resource.data.get('cancelReason', '') != ''
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'cancelPending', 'cancelReason', 'cancelTime', 'history', 'updatedAt', 'updatedBy']))
         // Kế toán nhập / sửa / chốt chi phí chuyến (xe nội bộ cập nhật cước sau)
         || (hasRole('ke_toan') && request.resource.data.get('costStatus', '') in ['entered', 'approved']
           && request.resource.data.diff(resource.data).affectedKeys()

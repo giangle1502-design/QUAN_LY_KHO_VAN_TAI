@@ -28,6 +28,7 @@ import { RenameCodeButton } from './admin/RenameCode';
 import { mergeIntoGroup } from '../lib/mergeGroup';
 import { applyGuardToTrips } from '../lib/gate';
 import { downloadDriverListTemplate, exportDriverList, importDriverList } from '../lib/driverList';
+import { fixStoredPlates } from '../lib/plateFix';
 import { AddRoleButton, PartnerFixedFilters, PartnerForm, PartnerNotices, usePartnerRows } from './Partners';
 
 // Bố cục thẻ tìm kiếm gợi ý cho Đối tác (giống MISA); người dùng tự chỉnh lại được
@@ -299,6 +300,16 @@ function DriverListButtons({ app, onMsg }) {
       <button className="btn" disabled={busy} onClick={() => ref.current.click()} title="1 file Excel đơn vị vận tải gửi: mỗi dòng 1 tài xế (Họ tên, CCCD, SĐT, GPLX) + các số xe thường chạy. Ghi cả danh mục Tài xế và Xe vận tải. Xe 3PL / xe thuê không cần có trong danh sách">⬆ Nhập DS tài xế & xe</button>
       <button className="btn ghost" onClick={exportNow} title="Tải danh sách tài xế & xe hiện có theo đúng mẫu (sửa rồi nhập lại được)">⬇ Xuất DS tài xế & xe</button>
       <button className="btn ghost" onClick={downloadDriverListTemplate} title="File mẫu danh sách tài xế & xe, mỗi cột có ghi chú hướng dẫn và sheet Huong dan">📄 Mẫu DS tài xế & xe</button>
+      {app.isSuper && <button className="btn ghost" disabled={busy} title="Số xe đã lưu có khoảng trắng / gạch / chấm (51C-123.45) → viết liền 51C12345: danh mục Xe, chuyến xe, phiếu kho, đơn, DO, Job. Chạy lại được." onClick={async () => {
+        if (!window.confirm('Chuẩn hóa mọi số xe đã lưu thành viết liền (VD 50E-205.96 → 50E20596)?')) return;
+        setBusy(true);
+        try {
+          const r = await fixStoredPlates({ onProgress: (t) => onMsg(`Đang chuẩn hóa số xe… ${t}`) });
+          const docs = Object.entries(r.docs).filter(([, n]) => n).map(([c, n]) => `${c} ${n}`).join(', ');
+          onMsg(`Đã chuẩn hóa số xe: danh mục Xe ${r.vehicles}${docs ? `; ${docs}` : ''}.`, r.errors.join('\n'));
+        } catch (e) { onMsg('', e.message); }
+        setBusy(false);
+      }}>🧹 Chuẩn hóa số xe cũ</button>}
       <input ref={ref} type="file" accept=".xlsx,.xls,.csv" hidden onChange={(e) => e.target.files[0] && run(e.target.files[0])} />
     </span>
   );

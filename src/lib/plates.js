@@ -2,13 +2,14 @@ import { useMemo } from 'react';
 import { collection, doc, getDoc, setDoc } from 'firebase/firestore';
 import { db as mainDb } from '../firebase';
 import { useShared } from './live';
+import { normPlate } from './utils';
 
 // ============================================================================
 // Số xe → tài xế: mọi đơn vị vận tải tự khai trước danh sách xe (danh mục Xe: số xe, loại, tải trọng, tài xế thường chạy, CCCD);
 // xe 3PL / xe thuê thỉnh thoảng mới chạy thì gõ số xe khi cần. Mỗi lần nhập số xe + tài xế (Shipment, đăng ký xe, link tài xế)
 // đều ghi lịch sử plateHistory/{đơn vị}__{số xe}: lần sau gõ số xe là tự hiện tài xế, CCCD; tài xế đổi xe thì chọn lại / thêm mới.
 // ============================================================================
-export const plateKey = (p) => String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+export const plateKey = normPlate;
 export const histId = (carrier, plate) => `${String(carrier || '-').replace(/\//g, '_')}__${plateKey(plate)}`;
 const clean = (v) => String(v || '').trim();
 
@@ -23,7 +24,7 @@ export async function savePlateHistory({ carrier, plate, vehicleType = '', paylo
     const same = (x) => (d.idCard && x.idCard === d.idCard) || (!d.idCard && d.name && x.name.toLowerCase() === d.name.toLowerCase());
     const old = (cur?.drivers || []).filter((x) => !same(x));
     const drivers = d.name || d.idCard ? [{ ...((cur?.drivers || []).find(same) || {}), ...Object.fromEntries(Object.entries(d).filter(([, v]) => v)), lastAt: at }, ...old].slice(0, 12) : cur?.drivers || [];
-    await setDoc(ref, { carrier, plate: String(plate).trim().toUpperCase(), plateKey: plateKey(plate), vehicleType: vehicleType || cur?.vehicleType || '',
+    await setDoc(ref, { carrier, plate: normPlate(plate), plateKey: plateKey(plate), vehicleType: vehicleType || cur?.vehicleType || '',
       payload: payload || cur?.payload || '', drivers, lastAt: at, trips: (cur?.trips || 0) + 1 });
   } catch { /* lịch sử chỉ để gợi ý */ }
 }

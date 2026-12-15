@@ -21,7 +21,7 @@ import { ST, vnDate } from '../../lib/trips';
 import { createPlannedTrips } from '../../lib/transport';
 import { SHIP_PICKUP, pickupFrom } from '../../lib/dispatch';
 import { MVT } from '../../lib/moveCodes';
-import { fmtDate, fmtNum, matchQ } from '../../lib/utils';
+import { fmtDate, fmtNum, matchQ, normPlate } from '../../lib/utils';
 import { usePref } from '../../lib/prefs';
 import { ColumnPicker } from '../../components/FormTools';
 import { dragHeadProps, orderCols } from '../../lib/colOrder';
@@ -213,7 +213,7 @@ function Form({ type }) {
     if (!t) return;
     if (t.warehouse !== opWh) setOpWh(t.warehouse);
     // Xe xuất hàng: lấy luôn đơn vị vận tải, số xe, tài xế từ chuyến xe đã đăng ký ở cổng
-    if (type === 'out') setHead((h) => ({ ...h, plate: t.plate || '', carrier: t.carrier || h.carrier, carrierName: t.carrier ? t.carrierName || '' : h.carrierName, idCard: t.idCard || '', driverName: t.driverName || '', driverPhone: t.driverPhone || '' }));
+    if (type === 'out') setHead((h) => ({ ...h, plate: normPlate(t.plate), carrier: t.carrier || h.carrier, carrierName: t.carrier ? t.carrierName || '' : h.carrierName, idCard: t.idCard || '', driverName: t.driverName || '', driverPhone: t.driverPhone || '' }));
     const l = t.lines?.find((x) => x.orderId) || t.lines?.[0];
     if (l && l.orderId && !head.orderId) pickOrder(l.orderId);
     else if (l && !head.partyCode) setHead((h) => ({ ...h, partyCode: l.partyCode, partyName: l.partyName, shipCode: l.shipCode || '' }));
@@ -314,7 +314,7 @@ function Form({ type }) {
         // Số xe / cont đọc từ phiếu Ecount: dạng cont (4 chữ + 7 số) ghi vào Số cont, còn lại là số xe
         ...(ec.plate ? (/^[A-Z]{4}\d{6,7}$/.test(String(ec.plate).replace(/[\s.-]/g, '')) ? { contNo: h.contNo || ec.plate } : { plate: h.plate || ec.plate }) : {}),
         ...((!h.carrier || h.carrierAuto) && (ec.carrier || ec.carrierName) ? { carrier: ec.carrier || '', carrierName: ec.carrierName || '', carrierAuto: false } : {}) }));
-      else setHead((h) => ({ ...h, plate: h.plate || ec.plate || '', idCard: h.idCard || ec.idCard || '', driverName: h.driverName || ec.driverName || '', refNo: h.refNo || ec.slipNo || '',
+      else setHead((h) => ({ ...h, plate: h.plate || normPlate(ec.plate), idCard: h.idCard || ec.idCard || '', driverName: h.driverName || ec.driverName || '', refNo: h.refNo || ec.slipNo || '',
         ...((!h.carrier || h.carrierAuto) && (ec.carrier || ec.carrierName) ? { carrier: ec.carrier || '', carrierName: ec.carrierName || '', carrierAuto: false } : {}) }));
     }
     // Vận tải ghi trên SO / STO (đơn vị vận tải, số xe, tài xế, CCCD): điền sẵn vào phiếu xuất, ô nào phiếu đã ghi thì giữ
@@ -326,7 +326,7 @@ function Form({ type }) {
       setHead((h) => ({ ...h, contNo: h.contNo || cn || '' }));
     }
     if (tr && ['in', 'out'].includes(type) && Object.values(tr).some(Boolean)) {
-      setHead((h) => ({ ...h, plate: h.plate || tr.plate || '', idCard: h.idCard || tr.idCard || '', driverName: h.driverName || tr.driverName || '', driverPhone: h.driverPhone || tr.driverPhone || '',
+      setHead((h) => ({ ...h, plate: h.plate || normPlate(tr.plate), idCard: h.idCard || tr.idCard || '', driverName: h.driverName || tr.driverName || '', driverPhone: h.driverPhone || tr.driverPhone || '',
         ...((!h.carrier || h.carrierAuto) && (tr.carrier || tr.carrierName) ? { carrier: tr.carrier || '', carrierName: tr.carrierName || '', carrierAuto: false } : {}) }));
     }
     // SO trả hàng: ghi chú sẵn SO gốc, lý do, tình trạng hàng để thủ kho kiểm khi nhận
@@ -843,7 +843,7 @@ function Form({ type }) {
     // Xe đã khai trong danh mục Xe: tự điền tài xế thường chạy (họ tên, CCCD, ĐT); tài xế khác thì sửa lại sau
     const f = vehicleFill(v, vehicles, drivers, carriers);
     // Xe thuê ngoài có thể trùng số với xe của đơn vị khác: chỉ điền đơn vị vận tải khi còn trống
-    setHead((h) => ({ ...h, plate: v.toUpperCase(), ...(f && !h.carrier ? { carrier: f.carrier, carrierName: f.carrierName || h.carrierName } : {}), ...(f?.driver || {}) }));
+    setHead((h) => ({ ...h, plate: normPlate(v), ...(f && !h.carrier ? { carrier: f.carrier, carrierName: f.carrierName || h.carrierName } : {}), ...(f?.driver || {}) }));
   };
   const pickCarrier = (v) => { const c = carriers.find((x) => x.code === v); setHead((h) => ({ ...h, carrier: v, carrierName: c ? c.name : h.carrierName, carrierAuto: false })); };
   // Đơn vị vận tải tự lấy từ đơn khi danh mục chưa tải xong: điền tên khi có
@@ -1292,7 +1292,7 @@ function Form({ type }) {
           </div>
           {head.carrierName && <small className="small">{head.carrierName}</small>}
         </Field>
-        <Field label="Số xe"><WithAdd cat="vehicles" preset={{ plate: head.plate, carrier: head.carrier }} onAdded={(id, r) => pickPlate(r?.plate || id)}><input list="dl-mv-plate2" value={head.plate} onChange={(e) => pickPlate(e.target.value)} placeholder="VD: 51C-12345" /></WithAdd></Field>
+        <Field label="Số xe"><WithAdd cat="vehicles" preset={{ plate: head.plate, carrier: head.carrier }} onAdded={(id, r) => pickPlate(r?.plate || id)}><input list="dl-mv-plate2" value={head.plate} onChange={(e) => pickPlate(e.target.value)} placeholder="VD: 51C12345 (viết liền)" /></WithAdd></Field>
         <Field label="Tên tài xế"><input value={head.driverName} onChange={(e) => setH('driverName', e.target.value)} /></Field>
         <Field label="CCCD tài xế">
           <div className="cell-add">
@@ -1326,7 +1326,7 @@ function Form({ type }) {
                 {tripOpts.map((t) => <option key={t.id} value={t.id}>{t.id} · {t.plate} · cửa {t.dock}</option>)}
               </Select>
             </Field>
-            <Field label="Số xe"><WithAdd cat="vehicles" preset={{ plate: head.plate, carrier: head.carrier }} onAdded={(id, r) => pickPlate(r?.plate || id)}><input list="dl-mv-plate" value={head.plate} onChange={(e) => pickPlate(e.target.value)} placeholder="VD: 51C-12345" /></WithAdd></Field>
+            <Field label="Số xe"><WithAdd cat="vehicles" preset={{ plate: head.plate, carrier: head.carrier }} onAdded={(id, r) => pickPlate(r?.plate || id)}><input list="dl-mv-plate" value={head.plate} onChange={(e) => pickPlate(e.target.value)} placeholder="VD: 51C12345 (viết liền)" /></WithAdd></Field>
             <Field label="Đơn vị vận tải">
               <div className="cell-add pair">
                 <input list="dl-mv-carrier" value={head.carrier} placeholder="Mã" className="code" onChange={(e) => pickCarrier(e.target.value)} />
@@ -1650,7 +1650,7 @@ function Form({ type }) {
                     </WithAdd>
                   </Field>
                   <Field label="Ngày đi lấy"><input type="date" value={ret.date || head.date} onChange={(e) => setRet((r) => ({ ...r, date: e.target.value }))} /></Field>
-                  <Field label="Số xe (nếu biết)"><input value={ret.plate} onChange={(e) => setRet((r) => ({ ...r, plate: e.target.value.toUpperCase() }))} /></Field>
+                  <Field label="Số xe (nếu biết)"><input value={ret.plate} onChange={(e) => setRet((r) => ({ ...r, plate: normPlate(e.target.value) }))} /></Field>
                 </>}
               </div>
             </div>
@@ -1677,7 +1677,7 @@ function Form({ type }) {
               </div>
               {head.carrierName && <small className="small">{head.carrierName}</small>}
             </Field>
-            <Field label="Số xe"><WithAdd cat="vehicles" preset={{ plate: head.plate, carrier: head.carrier }} onAdded={(id, r) => pickPlate(r?.plate || id)}><input list="dl-mv-plate3" value={head.plate} onChange={(e) => pickPlate(e.target.value)} placeholder="VD: 51C-12345" /></WithAdd></Field>
+            <Field label="Số xe"><WithAdd cat="vehicles" preset={{ plate: head.plate, carrier: head.carrier }} onAdded={(id, r) => pickPlate(r?.plate || id)}><input list="dl-mv-plate3" value={head.plate} onChange={(e) => pickPlate(e.target.value)} placeholder="VD: 51C12345 (viết liền)" /></WithAdd></Field>
             <Field label="Tên tài xế"><input value={head.driverName} onChange={(e) => setH('driverName', e.target.value)} /></Field>
             <Field label="CCCD tài xế">
               <div className="cell-add">

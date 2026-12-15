@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext';
 import { useCollection } from '../lib/hooks';
 import { catalogByKey, refLabel, refValue } from '../catalogs';
 import { QuickAdd } from './FormTools';
-import { fmtClock, fmtDate, fmtNum } from '../lib/utils';
+import { fmtClock, fmtDate, fmtNum, normPlate } from '../lib/utils';
 import Select from './Select';
 import { addChoice, canChoose, editChoice } from '../lib/fields';
 import { locWh, whFullName } from '../lib/whGroups';
@@ -50,7 +50,7 @@ export default function FieldInput({ field: f, value, onChange, disabled, onPick
       placeholder={f.type === 'url' ? 'https://…' : undefined}
       step="any"
       value={value ?? ''}
-      onChange={(e) => onChange(e.target.value)}
+      onChange={(e) => onChange(f.plate ? normPlate(e.target.value) : e.target.value)}
       disabled={disabled}
     />
   );

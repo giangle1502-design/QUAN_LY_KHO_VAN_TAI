@@ -3,7 +3,7 @@ import { db } from '../firebase';
 import { savePlateHistory } from './plates';
 import { gateSync } from './gate';
 import { calcFreight, matchRate } from './freight';
-import { fmtNum } from './utils';
+import { fmtNum, normPlate } from './utils';
 
 // ============================================================================
 // Job = 1 xe chạy nhiều Shipment (nhiều điểm lấy và / hoặc nhiều điểm giao).
@@ -52,7 +52,7 @@ export async function createJob({ trips, carrier, vehicle = {}, cap = '', note =
   if (trips.some((t) => t.carrier !== trips[0].carrier)) throw new Error('Các Shipment phải cùng 1 đơn vị vận tải.');
   if (trips.some((t) => t.jobId)) throw new Error(`${trips.find((t) => t.jobId).id} đã nằm trong Job ${trips.find((t) => t.jobId).jobId}: tách ra trước.`);
   if (trips.some((t) => t.status !== 'planned')) throw new Error('Chỉ ghép Shipment chưa chạy (đã giao vận tải, chờ xe đến).');
-  const plates = [...new Set([vehicle.plate, ...trips.map((t) => t.plate)].map((p) => String(p || '').trim().toUpperCase()).filter(Boolean))];
+  const plates = [...new Set([vehicle.plate, ...trips.map((t) => t.plate)].map(normPlate).filter(Boolean))];
   if (plates.length > 1) throw new Error(`Các Shipment đang ghi khác xe (${plates.join(', ')}): 1 Job chỉ 1 xe.`);
   lastT = Math.max(Date.now(), lastT + 1);
   const id = `JB${lastT.toString(36).toUpperCase()}`;

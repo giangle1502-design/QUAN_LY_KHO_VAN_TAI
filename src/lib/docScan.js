@@ -4,7 +4,7 @@
 //  - Phần chữ (ngày, số phiếu, công ty, xe…) đọc theo nhãn "Ngày giao:", "Số phiếu:"…
 //  - Cũng nhận chữ dán vào (copy từ trang in của Ecount).
 // Kết quả chỉ là bản nháp: người dùng luôn kiểm tra, sửa trên form đơn trước khi lưu.
-import { norm } from './utils';
+import { norm, normPlate } from './utils';
 
 const TV = '5.1.1';
 const CDN = 'https://cdn.jsdelivr.net/npm';
@@ -325,9 +325,8 @@ function fieldsFromText(text) {
     delete out.driver;
   }
   if (out.plate) {
-    out.plate = out.plate.replace(/[|_~]+/g, ' ').replace(/\s*-\s*$/, '').trim().toUpperCase();
-    // Biển số dính liền "36K61512" → "36K 61512"
-    out.plate = out.plate.replace(/^(\d{2}[A-Z]{1,2}\d?)[\s.-]*(\d{3}\.?\d{2})$/, '$1 $2');
+    // Số xe viết liền (LE 15/12/2026): "36K 615.12" → "36K61512"
+    out.plate = normPlate(out.plate);
   }
   if (out.carrier) out.carrier = out.carrier.replace(/[|]+/g, ' ').trim();
   out.date = parseDate(out.date);

@@ -5,7 +5,7 @@ import { splitConts } from './orders';
 import { db } from '../firebase';
 import { ST, firstStatus, noYard, nowISO, reserveCodes, vnDate } from './trips';
 import { calcFreight, matchRate } from './freight';
-import { fmtNum } from './utils';
+import { fmtNum, normPlate } from './utils';
 import { savePlateHistory } from './plates';
 import { shareVehicle } from './jobs';
 import { gateSync } from './gate';
@@ -20,7 +20,7 @@ const num = (v) => (v === '' || v == null ? 0 : Number(v) || 0);
 export const tripKg = (t) => (t.lines || []).reduce((s, l) => s + num(l.plannedKg ?? num(l.payload) * 1000), 0);
 
 // So khớp số xe không phân biệt khoảng trắng, dấu chấm, gạch (51C-123.45 = 51C12345)
-export const plateKey = (p) => String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+export const plateKey = normPlate;
 
 export const STEPS = {
   reg: 'Nhập số xe',
@@ -74,7 +74,7 @@ export async function doStep(t, step, user, data = {}, database = db) {
   const at = nowISO();
   let upd = {};
   if (step === 'reg') {
-    upd = { plate: String(data.plate || '').trim().toUpperCase(), vehicleType: data.vehicleType || t.vehicleType || '', idCard: String(data.idCard || '').trim(),
+    upd = { plate: normPlate(data.plate), vehicleType: data.vehicleType || t.vehicleType || '', idCard: String(data.idCard || '').trim(),
       driverName: String(data.driverName || '').trim(), driverPhone: String(data.driverPhone || '').trim(), driverRegAt: at };
     if (!upd.plate) throw new Error('Nhập số xe.');
     if (t.plate && plateKey(t.plate) !== plateKey(upd.plate)) throw new Error(`Chuyến này điều phối đã chỉ định xe ${t.plate}.`);
@@ -162,7 +162,7 @@ export async function createPlannedTrips({ wh, carrier, trips }, user, action = 
       source: 'plan', purpose: 'export', warehouse: wh.code, warehouseName: wh.name || '', warehouseAddress: wh.address || '', warehouseMap: wh.mapLink || '',
       ...(t.pickup ? { pickup: t.pickup.code, pickupName: t.pickup.name || '', pickupAddress: t.pickup.address || '', pickupMap: t.pickup.mapLink || '' } : {}), hasGuard: hasKeeper(wh.code), ...(guardArrival(wh.code) ? { guardArrival: true } : {}),
       ...(locCodes.length ? { pickupLocation: locCodes.join(', '), pickupLocAddress: locRec?.address || '', pickupLocMap: locRec?.mapLink || '' } : {}),
-      carrier: carrier.code, carrierName: carrier.name || '', plate: (t.plate || '').trim().toUpperCase(), vehicleType: t.vehicleType || '',
+      carrier: carrier.code, carrierName: carrier.name || '', plate: normPlate(t.plate), vehicleType: t.vehicleType || '',
       idCard: (t.idCard || '').trim(), driverName: (t.driverName || '').trim(), driverPhone: (t.driverPhone || '').trim(),
       plannedDate: t.date, arrivalDate: t.date, arrivalTime: null, note: t.note || '',
       lines: t.lines.map((l) => ({ id: sids[k++], orderId: l.orderId, orderLine: l.no, item: l.item, itemName: l.itemName || '', partyCode: l.partyCode || '', partyName: l.partyName || '',

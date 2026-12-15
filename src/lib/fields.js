@@ -1,6 +1,6 @@
 import { catalogByKey, PO_HEAD_DROP_LABELS } from '../catalogs';
 import { computeFormulas, fieldResolver, parseFormula, refsOf } from './formula';
-import { norm } from './utils';
+import { norm, normPlate } from './utils';
 
 // "Hình thức giao hàng" (trường tự thêm ở dòng đơn) trùng nghĩa với trường có sẵn Kiện / Xá (packing): gộp làm một.
 // Trường tự thêm đó bị bỏ khỏi form / bảng / Excel; giá trị đã nhập được đọc sang Kiện / Xá (packOf).
@@ -113,6 +113,7 @@ export function safeId(s) {
 export function docIdOf(cat, row) {
   let id = cat.idOf ? cat.idOf(row) : row[cat.idField];
   id = String(id ?? '').trim();
+  if (cat.plateId) id = normPlate(id);
   if (cat.upperId) id = id.toUpperCase();
   if (cat.lowerId) id = id.toLowerCase();
   return safeId(id);
@@ -125,6 +126,7 @@ export function cleanValue(f, v) {
   if (f.type === 'checkbox') return !!v;
   if (f.type === 'multiref') return Array.isArray(v) ? v : String(v || '').split(/[,;]/).map((x) => x.trim()).filter(Boolean);
   if (f.type === 'email') return String(v ?? '').trim().toLowerCase();
+  if (f.plate) return normPlate(v);
   if (typeof v === 'string') return v.trim();
   return v ?? '';
 }
