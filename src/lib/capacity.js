@@ -11,25 +11,64 @@ export const OVER_CAP_CONFIRM = 'Xác nhận nhập vượt giới hạn';
 
 // Mỗi dòng → { location, capacity, free (còn trống cho dòng này, đã trừ các dòng phía trên cùng vị trí), need, over }
 // Kho / kho chung tích "Không cần sức chứa" (cảng, mua nội địa, 3PL): không kiểm tra
-export function capacityCheck(lines, locations) {
+// itemMap (tùy chọn): dòng chưa ghi pallet thì quy đổi từ kg / bao theo quy cách mã hàng.
+// Dòng người dùng đã trả lời "Có" ở câu hỏi vượt vị trí (overAck = vị trí|số pallet lúc hỏi): không tính là vượt.
+export const overAckKey = (l, need) => `${l.location}|${r3(need)}`;
+export function capacityCheck(lines, locations, itemMap) {
   if (locations.length && noCapacity(locations[0].warehouse)) return lines.map(() => null);
   const byCode = new Map(locations.map((x) => [x.code, x]));
   const used = new Map();
   return lines.map((l) => {
     const loc = l.location && byCode.get(l.location);
-    const need = n(l.pallets);
+    const need = itemMap ? estPallets(itemMap.get(l.item), l) : n(l.pallets);
     if (!loc || !n(loc.capacity) || need <= 0) return null;
     const before = used.get(loc.code) || 0;
     used.set(loc.code, before + need);
     const free = Math.max(0, r3(n(loc.capacity) - n(loc.currentPallets) - before));
-    return { location: loc.code, capacity: n(loc.capacity), free, need, over: need > free + EPS };
+    const over = need > free + EPS;
+    const acked = over && l.overAck === overAckKey(l, need);
+    return { location: loc.code, capacity: n(loc.capacity), free, need, over: over && !acked, acked };
   });
+}
+
+export const OVER_LOC_ASK = 'Vượt quá vị trí, bạn có tiếp tục nhập không?';
+
+// Trả lời "Không": vị trí đã chọn nhận đúng số pallet còn trống (làm tròn xuống), phần còn lại sang 1 dòng mới
+// để trống vị trí cho người dùng chọn tiếp (chọn vị trí dòng mới lại hỏi như trên, đến khi hết số lượng).
+// Vị trí không còn chỗ cho 1 pallet: bỏ chọn vị trí, giữ nguyên dòng.
+export function fillToLocation(line, info) {
+  const total = n(info?.need);
+  const first = Math.floor(n(info?.free) + EPS);
+  if (!info || total <= 0) return [line];
+  const { overAck, ...base } = line; // eslint-disable-line no-unused-vars
+  if (first <= 0) return [{ ...base, location: '' }];
+  const kg = n(line.kg), bags = n(line.bags);
+  const k = first / total;
+  const pk = r3(kg * k), pb = r3(bags * k);
+  const { plannedKg, kgTxt, ...rest } = base; // eslint-disable-line no-unused-vars
+  const head = { ...rest, ...(plannedKg != null ? { plannedKg } : {}), pallets: first,
+    kg: line.kg === '' ? '' : pk, bags: line.bags === '' ? '' : pb };
+  const tail = { ...rest, location: '', pallets: r3(total - first),
+    kg: line.kg === '' ? '' : r3(kg - pk), bags: line.bags === '' ? '' : r3(bags - pb) };
+  return [head, tail];
+}
+
+// Chọn vị trí cho dòng i: vượt chỗ trống thì hỏi OVER_LOC_ASK. ask(msg) → true (Có: giữ nguyên) / false (Không: tự chia dòng)
+export function chooseLocationAt(lines, i, location, locations, itemMap, ask) {
+  const next = lines.map((l, j) => (j === i ? { ...l, location } : l));
+  const info = location ? capacityCheck(next, locations, itemMap)[i] : null;
+  if (!info?.over) return next;
+  const line = next[i];
+  const msg = `${OVER_LOC_ASK}\n\nVị trí ${location} còn trống ${r3(info.free)}/${info.capacity} pallet, dòng này ${r3(info.need)} pallet.\n\n`
+    + `OK = vẫn nhập hết vào ${location}\nCancel = nhập ${Math.floor(info.free + EPS)} pallet vào ${location}, phần còn lại sang dòng mới để chọn vị trí khác`;
+  if (ask(msg)) return next.map((l, j) => (j === i ? { ...l, overAck: overAckKey(line, info.need) } : l));
+  return [...next.slice(0, i), ...fillToLocation(line, info), ...next.slice(i + 1)];
 }
 
 // Chia dòng: dòng đầu giữ vị trí đã chọn với số pallet còn trống, phần còn lại chia thành
 // các dòng ≤ sức chứa vị trí, để trống vị trí cho nhân viên chọn. Kg, số bao chia theo tỷ lệ pallet.
 export function splitByCapacity(line, info) {
-  const total = n(line.pallets);
+  const total = n(info?.need) || n(line.pallets);
   if (!info || !info.over || total <= 0 || info.capacity <= 0) return [line];
   const parts = [];
   const first = Math.floor(info.free + EPS);

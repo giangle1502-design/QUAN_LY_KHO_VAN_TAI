@@ -11,7 +11,7 @@ import { confirmIn, estPallets } from '../../lib/stock';
 import { fmtDate, fmtNum } from '../../lib/utils';
 import { CloseButton, Empty, ErrorBox, useDirty } from '../../components/ui';
 import { InLine, OverCapConfirm, newLine, splitLineAt } from './MovementForm';
-import { OVER_CAP_CONFIRM, OVER_CAP_MSG, capacityCheck, hasCapacity, withStockOccupancy } from '../../lib/capacity';
+import { OVER_CAP_CONFIRM, OVER_CAP_MSG, capacityCheck, chooseLocationAt, hasCapacity, withStockOccupancy } from '../../lib/capacity';
 import PalletChoice from '../../components/PalletChoice';
 import { ExtraView } from '../../components/ExtraFields';
 import { PRINTED_KEY, clearLabelState, draftPids, labelSig, readLabelDraft, readLabelsPrinted, saveLabelDraft } from '../../lib/labelDraft';
@@ -156,7 +156,7 @@ function ReceiveForm({ id }) {
   const locations = withStockOccupancy(locsOfWh(allLocations, mv.warehouse), whStock, itemMap);
   const setLine = (i, p) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...p } : l)));
   // Sức chứa vị trí: dòng vượt chỗ trống phải chia dòng hoặc tích xác nhận nhập vượt
-  const caps = capacityCheck(lines, locations);
+  const caps = capacityCheck(lines, locations, itemMap);
 
   // Kiểm tra dòng thực nhận; trả về { out } hoặc { error }
   const collect = () => {
@@ -267,7 +267,8 @@ function ReceiveForm({ id }) {
             <div style={{ flex: 1 }}>
               {(l.plannedKg != null || pieces.length > 1) && <div className="small">{pieces.length > 1 && <span className="badge blue" title={`Phiếu con ${l._mv}`}>Đơn {l._oid || l._mv}</span>} {l.plannedKg != null && <>Dự kiến trên phiếu: <b>{t(l.plannedKg)} kg</b></>}</div>}
               <InLine l={l} set={(p) => setLine(i, p)} itemMap={itemMap} locations={locations} statuses={statuses} pledgees={pledgees} wh={mv.warehouse} party={mv.source === 'STO' ? undefined : String(mv.partyCode || '').trim()}
-                cap={caps[i]} onSplit={() => setLines((ls) => splitLineAt(ls, i, caps[i]))} />
+                cap={caps[i]} onSplit={() => setLines((ls) => splitLineAt(ls, i, caps[i]))}
+                onLocation={(v) => setLines(chooseLocationAt(lines, i, v, locations, itemMap, (m) => window.confirm(m)))} />
             </div>
             <button type="button" className="btn ghost" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>✕</button>
           </div>
