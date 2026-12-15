@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { useCollection } from '../../lib/hooks';
-import { CUSTOMS_ST, recallCustoms, syncCustomsDoc } from '../../lib/customs';
+import { CUSTOMS_LANES, CUSTOMS_ST, recallCustoms, syncCustomsDoc } from '../../lib/customs';
 import { whLabel } from '../../lib/whGroups';
 import { exportSheets } from '../../lib/excel';
 import { fmtDate, fmtNum, norm, today } from '../../lib/utils';
@@ -10,7 +10,7 @@ import { fmtTime } from '../../lib/trips';
 import { CloseButton, ErrorBox } from '../../components/ui';
 import { CompanyPicker } from '../../components/TripBits';
 import Select from '../../components/Select';
-import { BulkEirModal, ContShare, CustomsBadge, EirModal, FileLinks } from '../../components/CustomsBits';
+import { BulkEirModal, ContShare, CustomsBadge, CustomsFeeModal, EirModal, FileLinks, LaneBadge } from '../../components/CustomsBits';
 import { ReportTable, toSheet } from '../reports/Reports';
 
 // ============================================================================
@@ -54,6 +54,7 @@ export default function Customs() {
   const [q, setQ] = useState(params.get('q') || '');
   const [modal, setModal] = useState(null);
   const [bulk, setBulk] = useState(null); // nhập EIR nhiều cont 1 lần
+  const [feeC, setFeeC] = useState(null); // 💵 phí tờ khai
   const [pick, setPick] = useState(() => new Set());
   const [err, setErr] = useState('');
   useCustomsSync(all, office && (isAdmin || hasRole('ke_toan')), user);
@@ -73,6 +74,7 @@ export default function Customs() {
           from: whLabel(c.fromWarehouse) + (c.fromLocation ? ` · ${c.fromLocation}` : ''),
           stLabel: CUSTOMS_ST[c.status]?.label || c.status, changed: c.contNoSent && c.contNo !== c.contNoSent ? c.contNoSent : '',
           sentDay: String(c.sentAt || '').slice(0, 10), filesN: (c.files || []).length,
+          laneLabel: CUSTOMS_LANES[c.customsLane]?.label || '', fee: c.customsFee ?? null,
         };
       })
       .filter((r) => !f || norm([r.contNo, r.contNoSent, r.eir, r.bct, r.po, r.tk, r.items, r.agent, r.dest, r.from, r.orders, r.supplier, r.emptyReturn].join(' ')).includes(f))
@@ -98,6 +100,7 @@ export default function Customs() {
         {canAgent(r) && r.status === 'waiting' && samePo(r).length > 1 && <button className="btn sm" title="Các cont cùng PO, cùng điểm hạ rỗng: 1 file PDF lệnh hạ rỗng cho tất cả" onClick={() => setBulk(samePo(r))}>🧾 Cả PO ({samePo(r).length} cont)</button>}
         {canAgent(r) && r.status === 'waiting' && <button className="btn sm danger" onClick={() => setModal({ c: r, mode: 'fail' })}>✖ Không lấy được</button>}
         {canAgent(r) && r.status === 'done' && <button className="btn sm" onClick={() => setModal({ c: r, mode: 'eir' })}>✎ Sửa EIR</button>}
+        {(canAgent(r) || office) && r.status !== 'recalled' && <button className={'btn sm' + (r.fee == null ? '' : ' ghost')} title="Luồng khai + phí khai tờ khai" onClick={() => setFeeC(r)}>💵 {r.fee == null ? 'Phí tờ khai' : 'Sửa phí'}</button>}
         {r.status === 'done' && <ContShare c={r} carrier={r.carrier} />}
         {office && r.status === 'waiting' && <button className="btn sm ghost" onClick={() => recall(r)}>↩ Thu hồi</button>}
       </span>) },
@@ -110,6 +113,9 @@ export default function Customs() {
     { key: 'bct', label: 'Số PO (Bộ CT)', nowrap: true },
     { key: 'po', label: 'Mã PO hệ thống', hideDefault: true },
     { key: 'tk', label: 'Số tờ khai' },
+    { key: 'laneLabel', label: 'Luồng khai', nowrap: true, render: (r) => <LaneBadge lane={r.customsLane} /> },
+    { key: 'fee', label: 'Phí khai (đ)', num: true, sum: true },
+    { key: 'customsFeeNote', label: 'Ghi chú phí khai', hideDefault: true },
     { key: 'items', label: 'Mã hàng' },
     { key: 'itemsQty', label: 'Mã hàng + SL (kg)', hideDefault: true },
     { key: 'kg', label: 'SL theo cont (kg)', num: true, sum: true },
@@ -153,6 +159,7 @@ export default function Customs() {
       <ErrorBox error={error || err} />
       <ReportTable id="khai-hq" cols={COLS} rows={rows} defaultSort={[]} empty={tab === 'waiting' ? 'Không có cont nào chờ khai Hải Quan.' : 'Không có dữ liệu.'} />
       {bulk && <BulkEirModal list={bulk} onClose={(ok) => { setBulk(null); if (ok) setPick(new Set()); }} />}
+      {feeC && <CustomsFeeModal c={feeC} onClose={() => setFeeC(null)} />}
       {modal && <EirModal c={modal.c} mode={modal.mode} allocMap={allocMap} onClose={() => setModal(null)} />}
     </div>
   );

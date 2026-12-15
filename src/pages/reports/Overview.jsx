@@ -8,6 +8,7 @@ import { useOrderSecrets, viewOrder } from '../../lib/orderSecrets';
 import { lineFrom, lineTo, lineWh } from '../../lib/orders';
 import { useOrderMoney, n } from '../../lib/orderMoney';
 import { costTotal } from '../../lib/transport';
+import { freightTotalOf } from '../../lib/tripCosts';
 import { vnDate } from '../../lib/trips';
 import { exportSheets } from '../../lib/excel';
 import { fmtDate, fmtNum, norm } from '../../lib/utils';
@@ -113,7 +114,7 @@ export default function Overview({ wh, co, q }) {
     return {
       _k: t.id, id: t.id, date: t.plannedDate || t.arrivalDate || '', carrier: t.carrier || '', carrierName: t.carrierName || carrierName.get(t.carrier) || t.carrier || '(chưa có đơn vị)',
       plate: t.plate || '', wh: t.warehouse || '', dest: [...new Set(mine.map((l) => l.partyName || l.partyCode).filter(Boolean))].join(', '),
-      orders: [...new Set(mine.map((l) => l.orderId))].join(', '), kg, freight: n(c.freight) * share, extra: (n(c.chiHo) + n(c.bocXep) + n(c.other)) * share,
+      orders: [...new Set(mine.map((l) => l.orderId))].join(', '), kg, freight: freightTotalOf(c) * share, extra: (costTotal(c) - freightTotalOf(c)) * share,
       cost: costTotal(c) * share, hasCost: !!t.costs, approved: t.costStatus === 'approved', status: t.status,
       _q: [t.id, t.plate, t.carrier, t.carrierName, ...mine.flatMap((l) => [l.orderId, l.item, l.partyName])].join(' '),
     };

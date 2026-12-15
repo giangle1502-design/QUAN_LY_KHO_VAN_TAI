@@ -281,3 +281,16 @@ export function dataUrlFile(url, name) {
   for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
   return new File([arr], name, { type });
 }
+
+// Phí tờ khai (LE 15/12/2026): đơn vị khai HQ nhập luồng khai + phí khai ngay ở 🛃 Khai Hải Quan.
+// Chỉ đơn vị khai HQ của cont + kế toán / quản trị thấy (đơn vị vận tải khác không thấy, không nằm trong chi phí chuyến)
+export const CUSTOMS_LANES = { green: { label: 'Xanh', color: '#1a7f37' }, yellow: { label: 'Vàng', color: '#b58100' }, red: { label: 'Đỏ', color: '#c62828' } };
+export async function saveCustomsFee(c, { lane, fee, feeNote }, user) {
+  const at = new Date().toISOString();
+  const amount = Number(fee) || 0;
+  await updateDoc(doc(db, 'customsConts', c.id), {
+    customsLane: lane || '', customsFee: amount, customsFeeNote: String(feeNote || '').trim(), feeAt: at, feeBy: user.email, feeByName: user.name || '',
+    updatedAt: at, updatedBy: user.email,
+    history: [...(c.history || []), { at, by: user.email, byName: user.name || '', action: `Phí tờ khai: luồng ${CUSTOMS_LANES[lane]?.label || '–'} · ${fmtNum(amount, 0)} đ` }],
+  });
+}

@@ -1,6 +1,9 @@
-import { locOfWh } from './whGroups';
+import { isPortWh, locByParty, locOfWh } from './whGroups';
 
 // ============================================================================
+// Mẫu chữ (LE 15/12/2026): "Cước vận chuyển hạt nhựa từ Cảng Cát Lái đến …", "… từ kho Việt An Pha KCN Hạnh Phúc, Đức Hòa, Tây Ninh đến …",
+// "… từ kho Sotrans Chợ Đệm …", "… từ kho Opec … (kho Mua nội địa) đến …": tự thêm chữ "Cảng" (kho Cảng / điểm nhận loại Cảng)
+// hoặc "kho" (kho, vị trí kho Mua nội địa) trước thông tin xuất hóa đơn nếu chưa có.
 // Thông tin xuất hóa đơn cước vận chuyển: "Cước vận chuyển hạt nhựa từ <nơi nhận> đến <nơi giao>"
 //  • Nơi nhận: điểm nhận (cảng…) nếu chuyến có; không thì kho xuất:
 //      - kho tích "Kho phổ biến" (Đức Hòa, 3PL Sotrans, Đặng Huỳnh…): thông tin xuất hóa đơn của kho, không có thì địa chỉ kho
@@ -11,18 +14,31 @@ import { locOfWh } from './whGroups';
 const s = (v) => String(v ?? '').trim();
 const uniq = (a) => [...new Set(a.map(s).filter(Boolean))];
 export const INVOICE_PREFIX = 'Cước vận chuyển hạt nhựa';
+const plain = (x) => s(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
+// Thêm "Cảng" / "kho" trước tên nơi nhận / giao nếu chữ chưa bắt đầu bằng cảng, kho, ICD, depot, nhà máy…
+export function placeWord(text, kind = 'kho') {
+  const t = s(text);
+  if (!t || !kind || /^(cang|kho|icd|depot|nha may|cong ty|cty|bai)\b/.test(plain(t))) return t;
+  return `${kind === 'port' ? 'Cảng' : 'kho'} ${t}`;
+}
 
 // Thông tin của 1 kho (+ các vị trí lấy hàng / nhận hàng ở kho đó)
 export function whInvoice(code, locs = [], { warehouses = [], locations = [] } = {}) {
   const w = warehouses.find((x) => x.code === code);
   if (!w) return { text: s(code), missing: !!code };
-  const base = s(w.invoiceInfo) || s(w.address) || s(w.name) || code;
+  const port = isPortWh(code);
+  const kind = port ? 'port' : 'kho';
+  // Chưa có thông tin xuất hóa đơn: tên kho + địa chỉ (VD "Việt An Pha KCN Hạnh Phúc, Đức Hòa, Tây Ninh")
+  const base = placeWord(s(w.invoiceInfo) || [s(w.name) || code, s(w.address)].filter(Boolean).join(' '), kind);
   if (w.invoiceCommon) return { text: base, missing: false };
-  const special = uniq(locs).map((lc) => locations.find((x) => locOfWh(x, code) && x.code === lc)).filter((x) => x?.needInvoice);
+  // Kho Cảng, kho Mua nội địa: lấy theo vị trí (Cát Lái, kho NCC Opec…)
+  const byLoc = port || locByParty(code);
+  const special = uniq(locs).map((lc) => locations.find((x) => locOfWh(x, code) && x.code === lc)).filter((x) => x && (x.needInvoice || byLoc));
   if (special.length) {
-    const texts = uniq(special.map((x) => s(x.invoiceInfo) || `${s(w.name) || code} – vị trí ${x.code}`));
+    const texts = uniq(special.map((x) => placeWord(s(x.invoiceInfo) || x.code, kind)));
     return { text: texts.join('; '), missing: special.some((x) => !s(x.invoiceInfo)) };
   }
+  if (byLoc && uniq(locs).length) return { text: uniq(locs).map((x) => placeWord(x, kind)).join('; '), missing: true };
   return { text: base, missing: !s(w.invoiceInfo) };
 }
 
@@ -38,7 +54,7 @@ export function tripInvoice(t, cats = {}) {
     const st = sc ? shipto.find((x) => x.shipCode === sc) : null;
     const p = sc ? null : pickupPoints.find((x) => x.code === t.pickup);
     from = sc ? { text: s(st?.invoiceInfo) || s(soldto.find((x) => x.code === st?.customerCode)?.invoiceInfo) || s(t.pickupAddress) || s(t.pickupName), missing: false }
-      : { text: s(p?.invoiceInfo) || s(t.pickupName) || s(p?.name) || t.pickup, missing: false };
+      : { text: placeWord(s(p?.invoiceInfo) || s(t.pickupName) || s(p?.name) || t.pickup, p?.kind === 'Cảng' ? 'port' : p?.kind === 'Kho ngoài' ? 'kho' : ''), missing: false };
   } else from = whInvoice(t.warehouse, tripLocations(t), cats);
   const seen = new Map();
   for (const l of t.lines || []) {
@@ -55,4 +71,31 @@ export function tripInvoice(t, cats = {}) {
   const toText = uniq(to.map((x) => x.text)).join('; ');
   const missing = [...(from.missing ? ['nơi nhận'] : []), ...(to.some((x) => x.missing) ? ['nơi giao'] : [])];
   return { from: from.text, to: toText, missing, text: `${INVOICE_PREFIX} từ ${from.text || '…'} đến ${toText || '…'}` };
+}
+
+// Tuyến đường để vận tải nhập cước nhanh: Điểm nhận → Điểm giao → Điểm hạ rỗng (LE 15/12/2026).
+// Kho Cảng, kho Mua nội địa: lấy vị trí (Cát Lái, Nhựa Việt Nam…); kho khác: tên kho; khách: tên khách.
+// VD "Cát Lái → Nhựa Việt Nam → Chân Thật"
+const whName = (code, warehouses) => { const w = warehouses.find((x) => x.code === code); return s(w?.name) || s(code); };
+const byLocWh = (code) => !!code && (isPortWh(code) || locByParty(code));
+export function tripRoute(t, { warehouses = [] } = {}) {
+  let from;
+  if (t.pickup) from = s(t.pickupName) || s(t.pickup);
+  else { const locs = tripLocations(t); from = byLocWh(t.warehouse) && locs.length ? locs.join(', ') : whName(t.warehouse, warehouses) || s(t.warehouseName); }
+  const to = uniq((t.lines || []).map((l) => {
+    const wc = String(l.partyCode || '').split(',')[0].trim();
+    if (!l.shipCode && warehouses.some((w) => w.code === wc)) return byLocWh(wc) && l.toLocation ? l.toLocation : whName(wc, warehouses);
+    return s(l.partyName) || s(l.partyCode);
+  })).join(', ');
+  const empty = s(t.costs?.emptyReturnName);
+  return { from, to, empty, text: [from, to, empty].filter(Boolean).join(' → ') };
+}
+// Tổng số lượng theo mã hàng: "Tổng 24.74 tấn · HDPEF1: 24 tấn, …"
+export function tripItems(t) {
+  const m = new Map();
+  for (const l of t.lines || []) { const kg = Number(l.plannedKg ?? Number(l.payload || 0) * 1000) || 0; m.set(l.item || '?', (m.get(l.item || '?') || 0) + kg); }
+  const tn = (kg) => String(+(kg / 1000).toFixed(3));
+  const total = [...m.values()].reduce((a, b) => a + b, 0);
+  const items = [...m.entries()].map(([item, kg]) => `${item}: ${tn(kg)} tấn`).join(', ');
+  return { total, items, text: `Tổng ${tn(total)} tấn${items ? ` · ${items}` : ''}` };
 }

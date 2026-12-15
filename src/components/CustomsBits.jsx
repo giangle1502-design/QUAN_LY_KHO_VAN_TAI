@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useCollection } from '../lib/hooks';
-import { CUSTOMS_ST, contGroups, contText, customsAgents, dataUrlFile, failCont, fileUrl, readAttach, saveEir, saveEirBulk, sendToCustoms } from '../lib/customs';
+import { CUSTOMS_LANES, CUSTOMS_ST, contGroups, contText, customsAgents, dataUrlFile, failCont, fileUrl, readAttach, saveCustomsFee, saveEir, saveEirBulk, sendToCustoms } from '../lib/customs';
 import { whLabel } from '../lib/whGroups';
 import { fmtDate, fmtNum } from '../lib/utils';
 import { ErrorBox, Modal } from './ui';
@@ -307,6 +307,44 @@ export function BulkEirModal({ list, onClose }) {
       <ErrorBox error={err} />
       <div className="form-actions"><button className="btn" onClick={() => onClose(false)}>Hủy</button>
         <button className="btn primary" disabled={busy || !pick.length} onClick={go}>{busy ? 'Đang lưu…' : `✔ Lưu EIR ${pick.length} cont`}</button></div>
+    </Modal>
+  );
+}
+
+// Luồng tờ khai (Xanh / Vàng / Đỏ) dạng nhãn màu
+export function LaneBadge({ lane }) {
+  const m = CUSTOMS_LANES[lane];
+  return m ? <span className="badge" style={{ background: m.color, color: '#fff' }}>{m.label}</span> : null;
+}
+
+// 💵 Phí tờ khai của cont: luồng khai + phí khai (đơn vị khai HQ nhập; kế toán / quản trị sửa được)
+export function CustomsFeeModal({ c, onClose }) {
+  const { email, name } = useApp();
+  const [f, setF] = useState({ lane: c.customsLane || '', fee: c.customsFee ?? '', feeNote: c.customsFeeNote || '' });
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setErr('');
+    if (!f.lane) return setErr('Chọn luồng khai (Xanh / Vàng / Đỏ).');
+    if (f.fee === '' || Number(f.fee) < 0) return setErr('Nhập phí khai.');
+    setBusy(true);
+    try { await saveCustomsFee(c, f, { email, name }); onClose(true); }
+    catch (e) { setErr(e.code === 'permission-denied' ? 'Không có quyền (dán lại firestore.rules mới).' : e.message); setBusy(false); }
+  };
+  return (
+    <Modal title={`💵 Phí tờ khai · cont ${c.contNo || ''}`} onClose={() => onClose(false)}>
+      <p className="small">Tờ khai {(c.customsNos || []).join(', ') || '–'} · Số CT {(c.bcts || []).join(', ') || '–'} · {c.company}. Chỉ đơn vị khai HQ và kế toán thấy phí này.</p>
+      <div className="form-grid">
+        <div className="field full"><span>Luồng khai <span className="req">*</span></span>
+          <div className="seg wrap">{Object.entries(CUSTOMS_LANES).map(([k, m]) => (
+            <button key={k} type="button" className={f.lane === k ? 'on' : ''} style={f.lane === k ? { background: m.color, borderColor: m.color, color: '#fff' } : { color: m.color }}
+              onClick={() => setF((x) => ({ ...x, lane: k }))}>● Luồng {m.label}</button>))}</div></div>
+        <label className="field"><span>Phí khai (đ) <span className="req">*</span></span><input type="number" min="0" autoFocus value={f.fee} onChange={(e) => setF((x) => ({ ...x, fee: e.target.value }))} /></label>
+        <label className="field"><span>Ghi chú</span><input value={f.feeNote} onChange={(e) => setF((x) => ({ ...x, feeNote: e.target.value }))} placeholder="VD: phí kiểm hóa luồng đỏ" /></label>
+      </div>
+      <ErrorBox error={err} />
+      <div className="form-actions"><button className="btn" onClick={() => onClose(false)}>Hủy</button>
+        <button className="btn primary" disabled={busy} onClick={go}>{busy ? 'Đang lưu…' : '✔ Lưu phí tờ khai'}</button></div>
     </Modal>
   );
 }

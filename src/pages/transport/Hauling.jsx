@@ -1,5 +1,5 @@
 import DatePresets from '../../components/DatePresets';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { collection, doc, onSnapshot, query, setDoc, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../firebase';
@@ -22,7 +22,8 @@ import { Empty, ErrorBox, Modal } from '../../components/ui';
 import { DriverLinkBox, PhotoModal, StepModal } from '../../components/TripSteps';
 import { ColumnPicker, WithAdd } from '../../components/FormTools';
 import { dragHeadProps, orderCols } from '../../lib/colOrder';
-import { BASE_COST_FIELDS, COST_GROUPS, TRIP_VARS, calcCosts, checkCostFormula, costFieldsWith, freightTotalOf, groupTotalOf, useCostConfig, useCostFields } from '../../lib/tripCosts';
+import { BASE_COST_FIELDS, COST_GROUPS, TRIP_VARS, calcCosts, checkCostFormula, chihoInvLines, costFieldsWith, freightTotalOf, groupTotalOf, invWord, useCostConfig, useCostFields } from '../../lib/tripCosts';
+import { tripItems, tripRoute } from '../../lib/invoiceInfo';
 import Select from '../../components/Select';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { JobCostModal, JobModal } from './JobBits';
@@ -512,11 +513,13 @@ function CostModal({ t, onClose }) {
   const rates = useCollection('freightRates').rows;
   const points = useCollection('pickupPoints').rows;
   const shipto = useCollection('shipto').rows;
+  const warehouses = useCollection('warehouses').rows;
   const fields = useCostFields();
   const c = t.costs || {};
   const [pickup, setPickup] = useState(t.pickup || '');
   const sug = suggestFreight({ ...t, pickup }, rates);
-  const [f, setF] = useState(() => ({ ...Object.fromEntries(BASE_COST_FIELDS.map((x) => [x.key, c[x.key] ?? ''])), freight: c.freight ?? sug?.amount ?? '', invoiceNo: c.invoiceNo || '', invoiceDate: c.invoiceDate || '', note: c.note || '' }));
+  const [f, setF] = useState(() => ({ ...Object.fromEntries(BASE_COST_FIELDS.map((x) => [x.key, c[x.key] ?? ''])), freight: c.freight ?? sug?.amount ?? '',
+    invoiceNo: c.invoiceNo || '', invoiceDate: c.invoiceDate || '', note: c.note || '', otherReason: c.otherReason || '', emptyReturn: c.emptyReturn || '', chihoInv: { ...(c.chihoInv || {}) } }));
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [cfg, setCfg] = useState(false);
@@ -525,6 +528,7 @@ function CostModal({ t, onClose }) {
   const canEdit = !approved && (isAdmin || role === 'van_tai' || hasRole('ke_toan'));
   const canApprove = hasRole('ke_toan') && t.costs && !approved;
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const setInv = (k, v) => setF((x) => ({ ...x, chihoInv: { ...x.chihoInv, [k]: v } }));
   // Bảng giá tải xong sau khi mở / đổi điểm nhận: điền cước gợi ý nếu chưa nhập
   useEffect(() => { if (sug && c.freight == null) setF((x) => ({ ...x, freight: sug.amount })); }, [sug?.amount]); // eslint-disable-line react-hooks/exhaustive-deps
   const write = async (upd, action) => {
@@ -535,39 +539,66 @@ function CostModal({ t, onClose }) {
   };
   // Trường mới thêm (chưa có trong f) lấy số đã lưu của chuyến
   const raw = (k) => (f[k] !== undefined ? f[k] : c[k] ?? '');
+  // Phí chi hộ cũ (1 ô chung) chỉ hiện với chuyến cũ đã nhập
+  const shown = fields.filter((x) => !x.legacy || n(c[x.key]) || n(f[x.key]));
   const vals = Object.fromEntries(fields.filter((x) => !x.formula).map((x) => [x.key, n(raw(x.key))]));
   const sumc = calcCosts(vals, fields, { kg: tripKg(t) });
-  const costs = { ...vals, ...sumc, invoiceNo: f.invoiceNo.trim(), invoiceDate: f.invoiceDate, note: f.note.trim(), rate: sug?.rate || '' };
+  const er = points.find((x) => x.code === f.emptyReturn);
+  const chihoInv = Object.fromEntries(Object.entries(f.chihoInv).map(([k, v]) => [k, String(v || '').trim()]).filter(([, v]) => v));
+  const costs = { ...vals, ...sumc, invoiceNo: f.invoiceNo.trim(), invoiceDate: f.invoiceDate, note: f.note.trim(), rate: sug?.rate || '',
+    otherReason: f.otherReason.trim(), chihoInv, emptyReturn: f.emptyReturn, emptyReturnName: er?.name || (f.emptyReturn ? c.emptyReturnName || f.emptyReturn : '') };
   const pt = pickupFrom(pickup, points, shipto);
   const pickUpd = pickup !== (t.pickup || '') ? { pickup, pickupName: pt?.name || '', pickupAddress: pt?.address || '', pickupMap: pt?.mapLink || '' } : {};
+  const route = tripRoute({ ...t, ...pickUpd, costs }, { warehouses });
+  const items = tripItems(t);
   const input = (x) => (
     <label key={x.key} className="field"><span>{x.label}{x.group === 'pct' ? ' (%)' : ' (đ)'}{x.formula ? ' ƒ' : ''}</span>
       {x.formula ? <input value={vnd(sumc[x.key])} disabled title={`Công thức: ${x.formula}`} />
-        : <input type="number" value={raw(x.key)} disabled={!canEdit} onChange={(e) => set(x.key, e.target.value)} placeholder={x.group === 'pct' ? 'VD 5 = cộng 5% cước' : ''} />}</label>);
-  const grp = (g) => fields.filter((x) => x.group === g);
+        : <input type="number" value={raw(x.key)} disabled={!canEdit} onChange={(e) => set(x.key, e.target.value)} placeholder={x.group === 'pct' ? 'VD 5 = cộng 5% đơn giá' : ''} />}</label>);
+  const grp = (g) => shown.filter((x) => x.group === g);
+  const box = (no, title, body, total) => (
+    <section className="cost-box"><h4><span className="no">{no}</span>{title}{total != null && <span className="sum">{vnd(total)} đ</span>}</h4>{body}</section>);
   return (
     <Modal title={`Chi phí chuyến ${t.id}`} onClose={onClose} wide>
-      <p className="small">{t.company ? `${t.company} · ` : ''}{fmtDate(t.plannedDate)} · {t.carrierName} · {t.plate} · {t3(tripKg(t))} tấn · {COST[t.costStatus || '']?.[0]}
+      <p className="small">{t.company ? `${t.company} · ` : ''}{fmtDate(t.plannedDate)} · {t.carrierName} · {t.plate} · {COST[t.costStatus || '']?.[0]}
         {isAdmin && <button type="button" className="btn sm" style={{ marginLeft: 8 }} onClick={() => setCfg(true)}>⚙ Cấu hình khoản phí / công thức</button>}</p>
-      <div className="form-grid">
+      <div className="cost-route">
+        <div><span className="small">Tuyến đường</span><b>{route.text || '–'}</b></div>
+        <div><span className="small">Số lượng</span><b>{items.text}</b></div>
+      </div>
+      <div className="cost-grid">
         <label className="field"><span>Điểm nhận hàng</span>
           <PickupSelect value={pickup} disabled={!canEdit} onChange={setPickup} whLabel={t.warehouseName || t.warehouse} points={points} shipto={shipto} /></label>
-        <div className="field full"><span>Điểm giao</span><b>{destOf(t, [])}</b></div>
+        <div className="field"><span>Điểm giao</span><b>{route.to || destOf(t, warehouses)}</b></div>
+        <label className="field"><span>Điểm hạ rỗng (nếu có)</span>
+          <WithAdd cat="pickupPoints" onAdded={(id) => set('emptyReturn', id)}>
+            <Select searchable value={f.emptyReturn} disabled={!canEdit} onChange={(e) => set('emptyReturn', e.target.value)}>
+              <option value="">— Không hạ rỗng —</option>
+              {f.emptyReturn && !er && <option value={f.emptyReturn}>{c.emptyReturnName || f.emptyReturn}</option>}
+              {points.filter((x) => x.active !== false || x.code === f.emptyReturn).map((x) => <option key={x.code} value={x.code} data-search={`${x.kind || ''} ${x.address || ''}`}>{x.name}{x.kind ? ` (${x.kind})` : ''}</option>)}
+            </Select>
+          </WithAdd></label>
       </div>
-      <p className="small" style={{ margin: '6px 0' }}>{sug ? <>Bảng giá <b>{sug.rate}</b>: {sug.basis === 'Theo chuyến' ? 'theo chuyến' : `${vnd(sug.price)} đ/tấn`} = <b>{vnd(sug.amount)} đ</b></> : 'Chưa có giá khớp trong bảng giá cước (thêm giá theo điểm nhận → điểm giao ở Bảng giá cước).'}</p>
-      <div className="section-head">Cước vận chuyển</div>
-      <div className="form-grid">{fields.filter((x) => ['base', 'pct', 'surcharge'].includes(x.group)).map(input)}</div>
-      <p style={{ margin: '4px 0 10px' }}>Tổng cước vận chuyển = {vnd(vals.freight)} + hỗ trợ dầu {vnd(sumc.fuel)} + phụ thu {vnd(sumc.surcharge)} = <b>{vnd(sumc.freightTotal)} đ</b></p>
-      <div className="section-head">Phí khác</div>
-      <div className="form-grid">{grp('fee').map(input)}</div>
-      {grp('chiho').length > 0 && <><div className="section-head">Chi hộ (tách riêng)</div>
-        <div className="form-grid">{grp('chiho').map(input)}</div></>}
-      <div className="form-grid">
-        <label className="field"><span>Số hóa đơn</span><input value={f.invoiceNo} disabled={!canEdit} onChange={(e) => set('invoiceNo', e.target.value)} /></label>
-        <label className="field"><span>Ngày hóa đơn</span><input type="date" value={f.invoiceDate} disabled={!canEdit} onChange={(e) => set('invoiceDate', e.target.value)} /></label>
-        <label className="field full"><span>Ghi chú</span><input value={f.note} disabled={!canEdit} onChange={(e) => set('note', e.target.value)} /></label>
+      <p className="small" style={{ margin: '6px 0 10px' }}>{sug ? <>Bảng giá <b>{sug.rate}</b>: {sug.basis === 'Theo chuyến' ? 'theo chuyến' : `${vnd(sug.price)} đ/tấn`} = <b>{vnd(sug.amount)} đ</b></> : 'Chưa có giá khớp trong bảng giá cước (thêm giá theo điểm nhận → điểm giao ở Bảng giá cước).'}</p>
+      <div className="cost-boxes">
+        {box(1, 'Cước', <>
+          <div className="cost-fields">{shown.filter((x) => ['base', 'pct', 'surcharge'].includes(x.group)).map(input)}</div>
+          <p className="cost-formula">Cước vận chuyển = {vnd(vals.freight)} × (1 + {n(vals.fuelPct)}%) + phụ thu {vnd(sumc.surcharge)} = <b>{vnd(sumc.freightTotal)} đ</b></p>
+        </>, sumc.freightTotal)}
+        {box(2, 'Chi hộ', <>
+          <div className="cost-chiho">{grp('chiho').map((x) => <Fragment key={x.key}>{input(x)}
+            <label className="field"><span>Số hóa đơn {invWord(x)}</span><input value={f.chihoInv[x.key] || ''} disabled={!canEdit} onChange={(e) => setInv(x.key, e.target.value)} /></label></Fragment>)}</div>
+          <p className="cost-formula">Tổng phí chi hộ = <b>{vnd(sumc.chiho)} đ</b></p>
+        </>, sumc.chiho)}
+        {box(3, 'Phí bốc xếp', <div className="cost-fields">{grp('boc').map(input)}</div>, sumc.boc)}
+        {box(4, 'Phí khác', <div className="cost-fields">{grp('fee').map(input)}
+          <label className="field wide"><span>Lý do phí khác</span><input value={f.otherReason} disabled={!canEdit} onChange={(e) => set('otherReason', e.target.value)} placeholder="VD: chờ hàng quá giờ, phí qua cân…" /></label></div>, sumc.fees)}
+        {box('✎', 'Hóa đơn cước & ghi chú', <div className="cost-fields">
+          <label className="field"><span>Số hóa đơn cước</span><input value={f.invoiceNo} disabled={!canEdit} onChange={(e) => set('invoiceNo', e.target.value)} /></label>
+          <label className="field"><span>Ngày hóa đơn</span><input type="date" value={f.invoiceDate} disabled={!canEdit} onChange={(e) => set('invoiceDate', e.target.value)} /></label>
+          <label className="field wide"><span>Ghi chú</span><input value={f.note} disabled={!canEdit} onChange={(e) => set('note', e.target.value)} /></label></div>)}
       </div>
-      <p>Tổng chi phí = tổng cước {vnd(sumc.freightTotal)} + phí khác {vnd(sumc.fees)}{grp('chiho').length ? ` + chi hộ ${vnd(sumc.chiho)}` : ''} = <b>{vnd(sumc.total)} đ</b></p>
+      <p className="cost-total">Tổng chi phí = cước vận chuyển {vnd(sumc.freightTotal)} + chi hộ {vnd(sumc.chiho)} + bốc xếp {vnd(sumc.boc)} + phí khác {vnd(sumc.fees)} = <b>{vnd(sumc.total)} đ</b></p>
       <ErrorBox error={err} />
       <div className="form-actions">
         <button className="btn" onClick={onClose}>Đóng</button>
@@ -594,7 +625,6 @@ function CostFieldsModal({ onClose }) {
     setErr('');
     try { await setDoc(doc(db, 'settings', 'tripCostFields'), { extra: cfgNow.extra, groups: cfgNow.groups, over: cfgNow.over, order: cfgNow.order, ...upd, updatedAt: nowISO(), updatedBy: email }); return true; } catch (e) { setErr(e.message); return false; }
   };
-  const fixed = (x) => ['base', 'pct'].includes(x.group);
   const submit = async () => {
     const label = f.label.trim();
     if (!label) return setErr('Nhập tên trường.');
@@ -604,7 +634,7 @@ function CostFieldsModal({ onClose }) {
     if (formula) { const bad = checkCostFormula(formula, [...live.filter((x) => x.key !== key), { key: key || '_new', label }], key || '_new'); if (bad) return setErr(bad); }
     let ok;
     if (editing?.base) {
-      const o = { label, formula, hidden: !!f.hidden, ...(fixed(editing) ? {} : { group: f.group }) };
+      const o = { label, formula, hidden: !!f.hidden };
       ok = await save({ over: { ...cfgNow.over, [key]: o } });
     } else {
       const rec = { label, group: f.group, ...(formula ? { formula } : {}), ...(f.hidden ? { hidden: true } : {}) };
@@ -625,16 +655,17 @@ function CostFieldsModal({ onClose }) {
   };
   const toggleHide = (x) => (x.base ? save({ over: { ...cfgNow.over, [x.key]: { ...(cfgNow.over[x.key] || {}), hidden: !x.hidden } } })
     : save({ extra: cfgNow.extra.map((y) => (y.key === x.key ? { ...y, hidden: !x.hidden } : y)) }));
-  const groupName = (g) => (g === 'base' || g === 'pct' ? 'Cước vận chuyển' : COST_GROUPS[g]);
+  const groupName = (g) => (g === 'base' || g === 'pct' ? 'Cước' : COST_GROUPS[g]);
   return (
     <Modal title="Cấu hình khoản chi phí chuyến xe" onClose={onClose} wide>
       <p className="small">Mọi khoản (kể cả khoản có sẵn) đều đổi tên, đổi nhóm, đặt công thức, ẩn hoặc sắp xếp được. Mỗi khoản là 1 cột riêng trong báo cáo, bảng kê, Excel.
         Công thức dùng tên khoản trong ngoặc vuông, VD <code>[Số lượng (tấn)] * 30000</code>, <code>[Cước vận chuyển] * 2 / 100</code>; khoản có công thức tự tính.
-        Tổng cước vận chuyển = Cước + Cước × % hỗ trợ dầu + nhóm Phụ thu; Tổng chi phí = Tổng cước + nhóm Phí khác + nhóm Chi hộ.</p>
+        Cước vận chuyển = Đơn giá × (1 + % hỗ trợ dầu) + các phụ thu (khung Cước); Tổng chi phí = Cước vận chuyển + Chi hộ + Phí bốc xếp + Phí khác.
+        Khoản có sẵn giữ đúng khung (Cước / Chi hộ / Bốc xếp / Phí khác); khoản tự thêm chọn khung. Khoản thuộc Chi hộ có ô số hóa đơn riêng.</p>
       <div className="section-head">{editing ? `Sửa khoản "${editing.label}"` : 'Thêm khoản mới'}</div>
       <div className="form-grid">
         <label className="field"><span>Tên khoản *</span><input value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder="VD Phí cầu đường" /></label>
-        <label className="field"><span>Nhóm</span>{editing && fixed(editing) ? <input value="Cước vận chuyển" disabled />
+        <label className="field"><span>Khung</span>{editing?.base ? <input value={groupName(editing.group)} disabled />
           : <Select value={f.group} onChange={(e) => setF({ ...f, group: e.target.value })}>{Object.entries(COST_GROUPS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>}</label>
         {editing?.group !== 'pct' && <label className="field full"><span>Công thức (để trống = nhập tay)</span><input value={f.formula} onChange={(e) => setF({ ...f, formula: e.target.value })} placeholder="VD [Số lượng (tấn)] * 30000" /></label>}
         {editing && <label className="field"><span>Ẩn khoản này</span><input type="checkbox" checked={f.hidden} onChange={(e) => setF({ ...f, hidden: e.target.checked })} /></label>}
@@ -645,7 +676,7 @@ function CostFieldsModal({ onClose }) {
       <div className="form-actions">{editing && <button type="button" className="btn" onClick={() => { setEditing(null); setF(EMPTY); setErr(''); }}>Thôi sửa</button>}
         <button type="button" className="btn primary" onClick={submit}>{editing ? 'Lưu khoản' : '+ Thêm khoản'}</button></div>
       <div className="table-wrap"><table>
-        <thead><tr><th>Thứ tự</th><th>Khoản</th><th>Nhóm</th><th>Công thức</th><th>Hiện</th><th></th></tr></thead>
+        <thead><tr><th>Thứ tự</th><th>Khoản</th><th>Khung</th><th>Công thức</th><th>Hiện</th><th></th></tr></thead>
         <tbody>{all.map((x) => <tr key={x.key} style={x.hidden ? { opacity: 0.5 } : undefined}>
           <td className="nowrap"><button type="button" className="btn ghost sm" onClick={() => move(x, -1)} title="Lên">▲</button><button type="button" className="btn ghost sm" onClick={() => move(x, 1)} title="Xuống">▼</button></td>
           <td>{x.label}{x.base && x.label !== BASE_COST_FIELDS.find((b) => b.key === x.key)?.label ? <div className="small">gốc: {BASE_COST_FIELDS.find((b) => b.key === x.key)?.label}</div> : null}</td>
@@ -697,25 +728,31 @@ function Costs({ trips, priv }) {
     { key: 'trip', label: 'Shipment', get: (t) => t.id },
     { key: 'pickup', label: 'Điểm nhận', get: (t) => pickupOf(t) },
     { key: 'dest', label: 'Điểm giao', cls: 'small', get: (t) => destOf(t, warehouses) },
+    { key: 'route', label: 'Tuyến đường', cls: 'small', get: (t) => tripRoute(t, { warehouses }).text },
+    { key: 'emptyReturn', label: 'Điểm hạ rỗng', get: (t) => t.costs?.emptyReturnName || '' },
     { key: 'carrier', label: 'Đơn vị vận tải', get: (t) => carrierCodeOf(t) },
     ...(can3PL ? [{ key: '3pl', label: '3PL', get: (t) => priv[t.id]?.threeplName || '' }] : []),
     { key: 'plate', label: 'Số xe', get: (t) => t.plate || '' },
     { key: 'tons', label: 'Số lượng (tấn)', num: true, tons: true, get: (t) => +(tripKg(t) / 1000).toFixed(3) },
+    { key: 'itemsQty', label: 'Số lượng theo mã hàng', cls: 'small', get: (t) => tripItems(t).items },
     ...pre.map((x) => ({ ...cv(x), pct: x.group === 'pct' })),
-    money('freightTotal', 'Tổng cước vận chuyển', (t) => freightTotalOf(t.costs)),
-    ...fields.filter((x) => x.group === 'fee').map(cv),
-    money('feeTotal', 'Tổng phí khác', (t) => groupTotalOf(t.costs, fields, 'fee')),
+    money('freightTotal', 'Cước vận chuyển', (t) => freightTotalOf(t.costs)),
     ...fields.filter((x) => x.group === 'chiho').map(cv),
     ...(hasChiho ? [money('chihoTotal', 'Tổng chi hộ', (t) => groupTotalOf(t.costs, fields, 'chiho'))] : []),
+    { key: 'chihoInv', label: 'Hóa đơn chi hộ', cls: 'small', get: (t) => chihoInvLines(t.costs, fields).join('; ') },
+    ...fields.filter((x) => x.group === 'boc').map(cv),
+    ...fields.filter((x) => x.group === 'fee').map(cv),
+    { key: 'otherReason', label: 'Lý do phí khác', cls: 'small', get: (t) => t.costs?.otherReason || '' },
+    money('feeTotal', 'Tổng phí khác', (t) => groupTotalOf(t.costs, fields, 'fee')),
     money('total', 'Tổng chi phí', (t) => costTotal(t.costs)),
     money('rate', 'Cước theo bảng giá', (t) => suggestFreight(t, rates)?.amount ?? 0),
-    { key: 'invoiceNo', label: 'Số HĐ', get: (t) => t.costs?.invoiceNo || '' },
+    { key: 'invoiceNo', label: 'Số HĐ cước', get: (t) => t.costs?.invoiceNo || '' },
     { key: 'invoiceDate', label: 'Ngày HĐ', get: (t) => t.costs?.invoiceDate || '' },
     { key: 'note', label: 'Ghi chú', get: (t) => t.costs?.note || '' },
     { key: 'status', label: 'Trạng thái', get: (t) => (t.costs ? COST[t.costStatus || '']?.[0] : 'Chưa nhập') },
   ];
   // Mỗi người tự chọn cột, kéo thứ tự (kéo tiêu đề hoặc ⚙ Cột hiển thị)
-  const [hidden, setHidden] = usePref('costs:hidden', ['rate', 'feeTotal']);
+  const [hidden, setHidden] = usePref('costs:hidden', ['rate', 'feeTotal', 'emptyReturn', 'itemsQty']);
   const [order, setOrder] = usePref('costs:cols', []);
   const ordered = orderCols(cols, order);
   const keys = ordered.map((x) => x.key);
@@ -723,7 +760,7 @@ function Costs({ trips, priv }) {
   const cell = (x, t) => { const v = x.get(t); return x.num ? (x.tons ? t3(v * 1000) : v ? (x.pct ? v : vnd(v)) : '') : v; };
   const excel = () => exportSheets(`Chi_phi_van_chuyen_${f.from}_${f.to}`, {
     'Chi tiết chuyến': done.map((t) => Object.fromEntries(shown.map((x) => [x.label, x.get(t)]))),
-    'Tổng theo đơn vị': sum.map((x) => ({ 'Đơn vị vận tải': x.carrier, 'Số chuyến': x.trips, 'Số tấn': +(x.kg / 1000).toFixed(3), 'Tổng cước vận chuyển': x.freightTotal, 'Phí khác': x.fees, ...(hasChiho ? { 'Chi hộ': x.chiho } : {}), 'Tổng chi phí': x.total, 'Chuyến chưa nhập chi phí': x.missing, 'Chuyến kế toán đã chốt': x.approved })),
+    'Tổng theo đơn vị': sum.map((x) => ({ 'Đơn vị vận tải': x.carrier, 'Số chuyến': x.trips, 'Số tấn': +(x.kg / 1000).toFixed(3), 'Cước vận chuyển': x.freightTotal, 'Bốc xếp + phí khác': x.fees, ...(hasChiho ? { 'Chi hộ': x.chiho } : {}), 'Tổng chi phí': x.total, 'Chuyến chưa nhập chi phí': x.missing, 'Chuyến kế toán đã chốt': x.approved })),
   });
   const carriers = [...new Map(trips.map((t) => [t.carrier, t.carrierName])).entries()];
   return (
@@ -738,11 +775,11 @@ function Costs({ trips, priv }) {
         <button className="btn" onClick={excel} disabled={!done.length}>⬇ Excel</button>
         {isAdmin && <button className="btn" onClick={() => setCfg(true)}>⚙ Cấu hình khoản chi phí</button>}
       </div>
-      <p className="small">Chỉ tính chuyến đã giao xong. Tổng cước vận chuyển = Cước × (1 + % hỗ trợ dầu) + các phụ thu. Tổng chi phí = Tổng cước + phí khác{hasChiho ? ' + chi hộ' : ''}. Bấm 💰 để nhập. Kéo tiêu đề cột để đổi thứ tự.</p>
+      <p className="small">Chỉ tính chuyến đã giao xong. Cước vận chuyển = Đơn giá × (1 + % hỗ trợ dầu) + Phụ thu vé + Phụ thu hạ rỗng xa và BOT + Neo xe. Tổng chi phí = Cước vận chuyển + chi hộ + bốc xếp + phí khác. Bấm 💰 để nhập. Kéo tiêu đề cột để đổi thứ tự.</p>
       <div className="table-wrap" style={{ marginBottom: 12 }}>
         {!sum.length ? <Empty text="Chưa có chuyến giao xong trong khoảng này." /> : (
           <table>
-            <thead><tr>{!isCarrier && <th>Đơn vị vận tải</th>}<th className="num">Chuyến</th><th className="num">Tấn</th><th className="num">Tổng cước vận chuyển</th><th className="num">Phí khác</th>{hasChiho && <th className="num">Chi hộ</th>}<th className="num">Tổng chi phí (đ)</th><th className="num">Chưa nhập</th><th className="num">Đã chốt</th></tr></thead>
+            <thead><tr>{!isCarrier && <th>Đơn vị vận tải</th>}<th className="num">Chuyến</th><th className="num">Tấn</th><th className="num">Cước vận chuyển</th><th className="num">Bốc xếp + phí khác</th>{hasChiho && <th className="num">Chi hộ</th>}<th className="num">Tổng chi phí (đ)</th><th className="num">Chưa nhập</th><th className="num">Đã chốt</th></tr></thead>
             <tbody>{sum.map((x) => (
               <tr key={x.carrier}>{!isCarrier && <td title={x.name || ''}><b>{x.carrier}</b></td>}<td className="num">{x.trips}</td><td className="num">{t3(x.kg)}</td><td className="num">{vnd(x.freightTotal)}</td><td className="num">{vnd(x.fees)}</td>{hasChiho && <td className="num">{vnd(x.chiho)}</td>}
                 <td className="num"><b>{vnd(x.total)}</b></td><td className="num">{x.missing || ''}</td><td className="num">{x.approved}</td></tr>))}</tbody>
