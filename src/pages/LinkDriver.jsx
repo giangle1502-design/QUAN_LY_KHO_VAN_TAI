@@ -82,7 +82,8 @@ export default function LinkDriver() {
   // Tài xế chỉ thấy chuyến điều phối đã chỉ định cho biển số xe mình; chuyến chưa gán xe không hiện, không tự nhận
   const done = pk ? trips.filter((t) => plateKey(t.plate) === pk && t.status === 'completed').slice(-3).reverse() : [];
   // Xe nội bộ / xe nhà GHA: điều phối chưa ghi tài xế thì tài xế tự đăng ký họ tên, CCCD trước khi chạy
-  const stepOf = (t) => { const st = nextStep(t); return st === 'arrive' && needsId(t) && !t.driverName ? 'reg' : st; };
+  // Điều phối chỉ định lại xe (sau khi hủy chỉ định xe cũ): tài xế mới bấm « Xác nhận nhận chuyến » trước khi chạy
+  const stepOf = (t) => { if (t.needDriverConfirm && t.plate) return 'reg'; const st = nextStep(t); return st === 'arrive' && needsId(t) && !t.driverName ? 'reg' : st; };
   const setM = (k, v) => setMe((x) => ({ ...x, [k]: v }));
 
   const go = async () => {
@@ -90,11 +91,14 @@ export default function LinkDriver() {
     setErr(''); setBusy(true);
     try {
       if (st === 'reg' && needsId(t) && !me.driverName.trim()) throw new Error('Nhập họ tên tài xế.');
+      // Chuyến vừa bị điều phối đổi xe khi đang mở: không còn là chuyến của xe này
+      const live = trips.find((x) => x.id === t.id);
+      if (!live || plateKey(live.plate) !== pk) throw new Error('Điều phối đã đổi xe chuyến này, chuyến không còn của xe bạn.');
       const p = t.plate || plate;
       if (!plateKey(p)) throw new Error('Nhập số xe ở ô trên cùng trước.');
       const info = me;
       const who = { email: `link:${plateKey(p)}`, name: me.driverName || `Tài xế xe ${p}` };
-      await doStep(t, st, who, { ...info, plate: p, photos }, db);
+      await doStep(t, st, who, { ...info, plate: p, photos, driverConfirm: st === 'reg' && !!t.needDriverConfirm }, db);
       // Job: đến / giao xong 1 điểm giao là xong luôn các Shipment khác của Job giao cùng điểm đó (1 phiếu giao gộp)
       if (t.jobId && ['atDest', 'delivered'].includes(st)) {
         for (const x of trips.filter((y) => y.id !== t.id && y.jobId === t.jobId && dropKey(y) === dropKey(t) && nextStep(y) === st && !stepBlocked(y, st))) {
@@ -126,7 +130,8 @@ export default function LinkDriver() {
   const card = (t, claim) => {
     const st = claim ? 'reg' : stepOf(t); const blocked = st && !claim && (seqBlock(t, st) || stepBlocked(t, st));
     const isOpen = open?.t.id === t.id;
-    const label = claim ? `✋ Nhận chuyến này cho xe ${plate}` : st === 'reg' ? (t.plate ? '🪪 Đăng ký tài xế' : STEPS.reg) : STEPS[st];
+    const confirm = !claim && st === 'reg' && t.needDriverConfirm;
+    const label = claim ? `✋ Nhận chuyến này cho xe ${plate}` : confirm ? `✋ Xác nhận nhận chuyến (xe ${t.plate})` : st === 'reg' ? (t.plate ? '🪪 Đăng ký tài xế' : STEPS.reg) : STEPS[st];
     return (
       <div key={t.id} className="card" style={{ marginBottom: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
@@ -165,6 +170,7 @@ export default function LinkDriver() {
           <div style={{ marginTop: 10, borderTop: '1px solid var(--line)', paddingTop: 10 }}>
             {st === 'reg' && <>
               {!t.plate && <p style={{ margin: '0 0 6px' }}>Xác nhận nhận chuyến cho xe <b>{plate}</b>?</p>}
+              {confirm && <p style={{ margin: '0 0 6px' }}>Điều phối vừa chỉ định chuyến này cho xe <b>{t.plate}</b>. Kiểm tra họ tên, CCCD, điện thoại rồi bấm xác nhận nhận chuyến.</p>}
               <label className="field"><span>Họ tên tài xế{needsId(t) ? ' *' : ''}</span><input list="tx-drv" value={me.driverName} onChange={(e) => pickName(e.target.value)} style={{ fontSize: 17 }} /></label>
               <datalist id="tx-drv">{pastDrivers.map((d) => <option key={d.idCard || d.name} value={d.name}>{d.idCard ? `CCCD ${d.idCard}` : ''}</option>)}</datalist>
               {pastDrivers.length > 1 && <div className="small" style={{ marginBottom: 6 }}>Tài xế từng chạy xe này: {pastDrivers.map((d) => <button key={d.idCard || d.name} type="button" className="btn sm" style={{ margin: 2 }} onClick={() => pickName(d.name)}>{d.name}</button>)}</div>}
@@ -184,7 +190,7 @@ export default function LinkDriver() {
             {err && <div className="error-box" style={{ marginTop: 8 }}>{err}</div>}
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn" style={{ ...big, width: '35%' }} onClick={() => setOpen(null)}>Thôi</button>
-              <button className="btn primary" style={big} disabled={busy} onClick={go}>{busy ? 'Đang lưu…' : `✓ ${claim ? 'Nhận chuyến' : st === 'reg' && t.plate ? 'Lưu tài xế' : STEPS[st]}`}</button>
+              <button className="btn primary" style={big} disabled={busy} onClick={go}>{busy ? 'Đang lưu…' : `✓ ${claim || confirm ? 'Nhận chuyến' : st === 'reg' && t.plate ? 'Lưu tài xế' : STEPS[st]}`}</button>
             </div>
           </div>
         )}

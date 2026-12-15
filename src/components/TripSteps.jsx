@@ -44,13 +44,13 @@ export function StepModal({ t, step, onClose, plate = '', threepl: cur3pl = '' }
       // Giao cho 3PL, chưa có số xe: để 3PL tự đăng ký xe
       if (pick3 && tp && !f.plate.trim()) { onClose(true); setBusy(false); return; }
       // Tài xế chỉ xác nhận giao nhận; cước do điều phối / kế toán nhập sau (kể cả xe nội bộ)
-      await doStep(t, step, role === 'tpl' ? { email, name, as: t.carrierName || t.carrier || 'GHA' } : { email, name }, { ...f, photos, carrierKind: car.kind || '', proxy });
+      await doStep(t, step, role === 'tpl' ? { email, name, as: t.carrierName || t.carrier || 'GHA' } : { email, name }, { ...f, photos, carrierKind: car.kind || '', proxy, driverConfirm: step === 'reg' && !proxy && !!t.needDriverConfirm });
       onClose(true);
     } catch (e) { setErr(e.code === 'permission-denied' ? 'Bạn không có quyền thực hiện bước này cho chuyến này.' : e.message); }
     setBusy(false);
   };
   return (
-    <Modal title={`${STEPS[step]} · ${t.id}`} onClose={() => onClose(false)}>
+    <Modal title={`${step === 'reg' && !proxy && t.needDriverConfirm ? 'Xác nhận nhận chuyến' : STEPS[step]} · ${t.id}`} onClose={() => onClose(false)}>
       {step === 'reg' && (
         <div className="form-grid">
           {pick3 && <label className="field full"><span>Xe chạy chuyến này</span><WithAdd cat="threepl" onAdded={(id) => setTp(id)}><Select value={tp} onChange={(e) => setTp(e.target.value)}>

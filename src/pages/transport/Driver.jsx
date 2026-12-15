@@ -22,17 +22,20 @@ export default function Driver() {
   useEffect(() => onSnapshot(query(collection(db, 'trips'), where('carrier', '==', myCarrier || '-')),
     (s) => setTrips(s.docs.map((d) => ({ ...d.data(), id: d.id })).filter((t) => t.source === 'plan').sort((a, b) => String(a.plannedDate + a.id).localeCompare(String(b.plannedDate + b.id)))),
     (e) => setError(e.message)), [myCarrier]);
-  // Tài xế chỉ cần nhập số xe: thấy các chuyến điều phối đã chỉ định cho xe đó, và chuyến chưa có xe để nhận
+  // Tài xế chỉ cần nhập số xe: thấy các chuyến điều phối đã chỉ định cho xe đó
   const [plate, setPlate] = usePref('driver-plate', '');
   // Xe nội bộ của nhóm: gợi ý số xe trong danh mục (xe ngoài gõ tự do)
   const myVehicles = useCollection(myCarrier ? 'vehicles' : '').rows.filter((v) => v.carrier === myCarrier);
   const pk = plateKey(plate);
   const isMine = (t) => (pk && plateKey(t.plate) === pk) || (myIdCard && t.idCard === myIdCard);
   const mine = trips.filter((t) => isMine(t) && !['completed', 'cancelled'].includes(t.status));
-  const free = trips.filter((t) => !t.plate && t.status === 'planned');
+  // LE 15/12/2026: tài xế chỉ thấy chuyến điều phối đã chỉ định cho xe mình (bỏ danh sách tự nhận chuyến chưa có xe,
+  // để chuyến bị hủy chỉ định xe không bị tài xế cũ nhận lại)
+  // Xe được chỉ định lại: tài xế mới bấm « Xác nhận nhận chuyến » trước khi chạy
+  const stepOf = (t) => (t.needDriverConfirm && t.plate ? 'reg' : nextStep(t));
   const done = trips.filter((t) => isMine(t) && t.status === 'completed').slice(-5).reverse();
   const card = (t, claim) => {
-    const st = claim ? 'reg' : nextStep(t); const blocked = st && !claim && stepBlocked(t, st);
+    const st = claim ? 'reg' : stepOf(t); const blocked = st && !claim && stepBlocked(t, st);
     return (
       <div key={t.id} className="card" style={{ marginBottom: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
@@ -42,7 +45,7 @@ export default function Driver() {
         <div className="small">{[['driverArrivedAt', 'Đến điểm nhận'], ['driverLoadedAt', 'Lấy hàng xong'], ['driverAtDestAt', 'Đến điểm giao'], ['driverDeliveredAt', 'Hoàn thành']].filter(([k]) => t[k]).map(([k, l]) => `${l} ${fmtTime(t[k])}`).join(' · ')}</div>
         {!claim && inYard(t) && <TripQrButton trip={t} />}
         {st && (blocked ? <p className="small" style={{ marginBottom: 0 }}>⏳ {blocked}</p>
-          : <button className="btn primary" style={{ width: '100%', marginTop: 8, padding: 12, fontSize: 16 }} onClick={() => setStep({ t, st })}>{claim ? `✋ Nhận chuyến này${pk ? ` cho xe ${plate}` : ''}` : STEPS[st]}</button>)}
+          : <button className="btn primary" style={{ width: '100%', marginTop: 8, padding: 12, fontSize: 16 }} onClick={() => setStep({ t, st })}>{claim ? `✋ Nhận chuyến này${pk ? ` cho xe ${plate}` : ''}` : st === 'reg' && t.needDriverConfirm ? `✋ Xác nhận nhận chuyến (xe ${t.plate})` : STEPS[st]}</button>)}
       </div>
     );
   };
@@ -61,7 +64,6 @@ export default function Driver() {
       <ErrorBox error={error} />
       {mine.length ? mine.map((t) => card(t)) : <Empty text="Chưa có chuyến nào đang chạy." />}
       {!pk && !mine.length && <p className="small">Nhập số xe để thấy chuyến điều phối đã giao cho xe của bạn.</p>}
-      {free.length > 0 && <><div className="section-head">Chuyến chờ nhận ({free.length})</div>{free.map((t) => card(t, true))}</>}
       {done.length > 0 && <><div className="section-head">Đã giao gần đây</div>{done.map((t) => <div key={t.id} className="small">✓ {t.id} · {fmtTime(t.driverDeliveredAt)} · {t.lines.map((l) => l.partyName).join(', ')}</div>)}</>}
       {step && <StepModal t={step.t} step={step.st} plate={plate} onClose={() => setStep(null)} />}
     </div>

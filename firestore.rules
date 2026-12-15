@@ -133,7 +133,7 @@ service cloud.firestore {
     function driverKeys() {
       return ['plate', 'vehicleType', 'idCard', 'driverName', 'driverPhone', 'status', 'arrivalTime', 'arrivalDate', 'gateConfirmTime',
         'driverRegAt', 'driverArrivedAt', 'driverLoadedAt', 'driverAtDestAt', 'driverDeliveredAt', 'deliveryCompleteTime', 'lines', 'photoCount',
-        'noPhotoReason', 'history', 'updatedAt', 'updatedBy'];
+        'noPhotoReason', 'needDriverConfirm', 'history', 'updatedAt', 'updatedBy'];
     }
     function costKeys() { return ['costs', 'costStatus', 'costBy', 'costAt']; }
     // Không tự chốt chi phí; kế toán chốt rồi thì không sửa nữa
@@ -202,8 +202,8 @@ service cloud.firestore {
       allow update: if request.auth != null && request.auth.token.get('email', null) == null
         && resource.data.get('source', '') == 'plan' && request.resource.data.get('carrier', '') == resource.data.get('carrier', '')
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(driverKeys())
-        && request.resource.data.get('plate', '') != ''
-        && resource.data.get('plate', '') in ['', request.resource.data.get('plate', '')]
+        // Chỉ chuyến điều phối đã chỉ định cho xe (15/12/2026: chuyến bị hủy chỉ định xe thì tài xế cũ không nhận lại được)
+        && resource.data.get('plate', '') != '' && request.resource.data.get('plate', '') == resource.data.get('plate', '')
         && stepStatus(false) && noGuardStep()
         && txOk() && resource.data.get('carrier', '') == txCarrier();
       allow create: if (isAdmin() || ((hasRole('bao_ve') || hasRole('thu_kho')) && inMyWarehouse(request.resource.data.warehouse)))
@@ -240,6 +240,15 @@ service cloud.firestore {
         || (hasRole('ke_toan') && request.resource.data.get('costStatus', '') in ['entered', 'approved']
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(costKeys().concat(['costApprovedBy', 'costApprovedAt', 'history', 'updatedAt', 'updatedBy']))));
+      // Hủy chỉ định xe (15/12/2026): điều phối vận tải bỏ xe / tài xế đã nhận chuyến để chỉ định xe khác.
+      // Xe chưa lấy hàng: chờ xe đến / báo đến cổng (chưa vào bãi), hoặc chuyến cảng / kho không bảo vệ chưa lấy hàng → về Chờ xe đến
+      allow update: if hasRole('van_tai') && ownCarrierTrip()
+        && request.resource.data.status == 'planned' && request.resource.data.get('plate', '') == ''
+        && resource.data.get('driverLoadedAt', null) == null && resource.data.get('processDoneTime', null) == null
+        && (resource.data.status in ['planned', 'arrived']
+          || ((resource.data.get('hasGuard', true) == false || resource.data.get('pickup', '') != '')
+            && resource.data.status in ['waiting_gate', 'waiting_delivery']))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(driverKeys().concat(['plateLog']));
       allow update: if isAdmin()
         || ((inMyWarehouse(resource.data.warehouse) || (resource.data.get('destGuard', false) == true && inMyWarehouse(resource.data.destWarehouse))) && sameTrip()
             && ((hasRole('bao_ve') && guardStep()) || (hasRole('thu_kho') && dockStep())))
@@ -250,8 +259,7 @@ service cloud.firestore {
         // Tài xế: nhập số xe (chuyến chưa có xe) hoặc chạy chuyến điều phối đã chỉ định cho xe đó, xác nhận từng bước;
         // không đổi được xe điều phối đã chỉ định, không nhập / sửa cước. Xe thuê ngoài không cần có trong danh mục, không cần CCCD
         || (hasRole('tai_xe') && ownCarrierTrip()
-          && request.resource.data.get('plate', '') != ''
-          && resource.data.get('plate', '') in ['', request.resource.data.get('plate', '')]
+          && resource.data.get('plate', '') != '' && request.resource.data.get('plate', '') == resource.data.get('plate', '')
           && stepStatus(false) && noGuardStep()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(driverKeys()))
         // 3PL: nhập số xe, tài xế, xác nhận các bước của chuyến GHA chỉ định cho mình (không sửa cước GHA)
