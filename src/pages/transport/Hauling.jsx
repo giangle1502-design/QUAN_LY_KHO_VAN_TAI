@@ -1,7 +1,7 @@
 import DatePresets from '../../components/DatePresets';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { collection, doc, onSnapshot, query, setDoc, updateDoc, where } from 'firebase/firestore';
+import { collection, doc, getDocs, onSnapshot, query, setDoc, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useApp } from '../../context/AppContext';
 import { useCollection } from '../../lib/hooks';
@@ -529,6 +529,20 @@ function CostModal({ t, onClose }) {
   const canApprove = hasRole('ke_toan') && t.costs && !approved;
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const setInv = (k, v) => setF((x) => ({ ...x, chihoInv: { ...x.chihoInv, [k]: v } }));
+  // Điểm hạ rỗng lấy từ đơn vị khai HQ / vận tải (Quang Lộc, GHA, Lê Phát…) đã ghi khi nhập EIR của cont; trống thì vận tải chọn
+  const conts = tripConts(t);
+  const [eirEmpty, setEirEmpty] = useState(null);
+  useEffect(() => {
+    if (!conts.length) return;
+    getDocs(query(collection(db, 'customsConts'), where('contNo', 'in', conts.slice(0, 30)))).then((snap) => {
+      const d = snap.docs.map((x) => x.data()).find((x) => x.status === 'done' && String(x.emptyReturn || '').trim());
+      if (!d) return;
+      const text = String(d.emptyReturn).trim();
+      setEirEmpty({ text, cont: d.contNo, agent: d.agent });
+      // Chưa chọn điểm hạ rỗng: điền theo EIR (khớp danh mục điểm nhận thì lấy mã)
+      if (!c.emptyReturn) setF((x) => (x.emptyReturn ? x : { ...x, emptyReturn: 'EIR' }));
+    }).catch(() => {});
+  }, [conts.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
   // Bảng giá tải xong sau khi mở / đổi điểm nhận: điền cước gợi ý nếu chưa nhập
   useEffect(() => { if (sug && c.freight == null) setF((x) => ({ ...x, freight: sug.amount })); }, [sug?.amount]); // eslint-disable-line react-hooks/exhaustive-deps
   const write = async (upd, action) => {
@@ -543,10 +557,13 @@ function CostModal({ t, onClose }) {
   const shown = fields.filter((x) => !x.legacy || n(c[x.key]) || n(f[x.key]));
   const vals = Object.fromEntries(fields.filter((x) => !x.formula).map((x) => [x.key, n(raw(x.key))]));
   const sumc = calcCosts(vals, fields, { kg: tripKg(t) });
-  const er = points.find((x) => x.code === f.emptyReturn);
+  const eirPoint = eirEmpty ? points.find((x) => String(x.name || '').trim().toLowerCase() === eirEmpty.text.toLowerCase() || x.code === eirEmpty.text.toUpperCase()) : null;
+  const erCode = f.emptyReturn === 'EIR' && eirPoint ? eirPoint.code : f.emptyReturn;
+  const er = points.find((x) => x.code === erCode);
   const chihoInv = Object.fromEntries(Object.entries(f.chihoInv).map(([k, v]) => [k, String(v || '').trim()]).filter(([, v]) => v));
   const costs = { ...vals, ...sumc, invoiceNo: f.invoiceNo.trim(), invoiceDate: f.invoiceDate, note: f.note.trim(), rate: sug?.rate || '',
-    otherReason: f.otherReason.trim(), chihoInv, emptyReturn: f.emptyReturn, emptyReturnName: er?.name || (f.emptyReturn ? c.emptyReturnName || f.emptyReturn : '') };
+    otherReason: f.otherReason.trim(), chihoInv, emptyReturn: erCode,
+    emptyReturnName: er?.name || (erCode === 'EIR' ? eirEmpty?.text || c.emptyReturnName || '' : erCode ? c.emptyReturnName || erCode : '') };
   const pt = pickupFrom(pickup, points, shipto);
   const pickUpd = pickup !== (t.pickup || '') ? { pickup, pickupName: pt?.name || '', pickupAddress: pt?.address || '', pickupMap: pt?.mapLink || '' } : {};
   const route = tripRoute({ ...t, ...pickUpd, costs }, { warehouses });
@@ -570,11 +587,13 @@ function CostModal({ t, onClose }) {
         <label className="field"><span>Điểm nhận hàng</span>
           <PickupSelect value={pickup} disabled={!canEdit} onChange={setPickup} whLabel={t.warehouseName || t.warehouse} points={points} shipto={shipto} /></label>
         <div className="field"><span>Điểm giao</span><b>{route.to || destOf(t, warehouses)}</b></div>
-        <label className="field"><span>Điểm hạ rỗng (nếu có)</span>
+        <label className="field"><span>Điểm hạ rỗng (nếu có){eirEmpty ? <span className="small"> · theo EIR: {eirEmpty.text}</span> : null}</span>
           <WithAdd cat="pickupPoints" onAdded={(id) => set('emptyReturn', id)}>
-            <Select searchable value={f.emptyReturn} disabled={!canEdit} onChange={(e) => set('emptyReturn', e.target.value)}>
+            <Select searchable value={erCode} disabled={!canEdit} onChange={(e) => set('emptyReturn', e.target.value)}>
               <option value="">— Không hạ rỗng —</option>
-              {f.emptyReturn && !er && <option value={f.emptyReturn}>{c.emptyReturnName || f.emptyReturn}</option>}
+              {eirEmpty && !eirPoint && <option value="EIR">🛃 {eirEmpty.text} (theo EIR cont {eirEmpty.cont}{eirEmpty.agent ? ` · ${eirEmpty.agent}` : ''})</option>}
+              {f.emptyReturn && f.emptyReturn !== 'EIR' && !er && <option value={f.emptyReturn}>{c.emptyReturnName || f.emptyReturn}</option>}
+              {f.emptyReturn === 'EIR' && !eirEmpty && <option value="EIR">{c.emptyReturnName || 'Theo EIR'}</option>}
               {points.filter((x) => x.active !== false || x.code === f.emptyReturn).map((x) => <option key={x.code} value={x.code} data-search={`${x.kind || ''} ${x.address || ''}`}>{x.name}{x.kind ? ` (${x.kind})` : ''}</option>)}
             </Select>
           </WithAdd></label>
