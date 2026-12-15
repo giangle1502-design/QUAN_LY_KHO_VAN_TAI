@@ -59,6 +59,28 @@ const COLS = [
   { key: 'note', label: 'Ghi chú', hideDefault: true },
 ];
 
+// Tổng hợp theo kỳ: Ngày / Tuần (thứ Hai – Chủ nhật) / Tháng
+const weekOf = (d) => { const x = new Date(`${d}T00:00:00Z`); return addDays(d, -((x.getUTCDay() + 6) % 7)); };
+const periodOf = (by, d) => (by === 'week' ? weekOf(d) : by === 'month' ? d.slice(0, 7) : d);
+const periodLabel = (by, k) => (by === 'week' ? `Tuần ${fmtDate(k)} – ${fmtDate(addDays(k, 6))}` : by === 'month' ? `Tháng ${k.slice(5, 7)}/${k.slice(0, 4)}` : fmtDate(k));
+const periodRange = (by, k) => (by === 'week' ? { from: k, to: addDays(k, 6) } : by === 'month'
+  ? { from: `${k}-01`, to: new Date(Date.UTC(+k.slice(0, 4), +k.slice(5, 7), 0)).toISOString().slice(0, 10) } : { from: k, to: k });
+const SUM_COLS = [
+  { key: 'label', label: 'Kỳ', nowrap: true, sortVal: (r) => r.key },
+  { key: 'total', label: 'Tổng xe', num: true, int: true, sum: true },
+  { key: 'nIn', label: 'Xe nhập', num: true, int: true, sum: true },
+  { key: 'nOut', label: 'Xe xuất', num: true, int: true, sum: true },
+  { key: 'wait', label: 'Đang chờ vào cửa', num: true, int: true, sum: true },
+  { key: 'work', label: 'Đang xuất / nhập', num: true, int: true, sum: true },
+  { key: 'done', label: 'Đã xong', num: true, int: true, sum: true },
+  { key: 'exited', label: 'Trong đó đã ra cổng', num: true, int: true, sum: true, hideDefault: true },
+  { key: 'cancelled', label: 'Hủy', num: true, int: true, sum: true },
+  { key: 'tons', label: 'Tấn', num: true, sum: true },
+  mins('avgWait', 'TB chờ vào cửa'),
+  mins('avgWork', 'TB làm hàng'),
+];
+const avgOf = (xs) => { const v = xs.filter((x) => x != null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
+
 const byAction = (t, re) => { const h = [...(t.history || [])].reverse().find((x) => re.test(String(x.action || ''))); return h ? h.byName || h.by : ''; };
 
 export default function TruckLog({ wh, co, q }) {
@@ -67,6 +89,7 @@ export default function TruckLog({ wh, co, q }) {
   const [range, setRange] = useState(() => presetRange('week'));
   const [dir, setDir] = useState('');
   const [state, setState] = useState('');
+  const [by, setBy] = useState('day');
   const [raw, setRaw] = useState([]);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null);
@@ -100,9 +123,27 @@ export default function TruckLog({ wh, co, q }) {
     };
   }).filter(Boolean), [raw, range.from, range.to, inMyWarehouses, S]);
 
-  const list = useMemo(() => rows.filter((r) => (!dir || r.dir === dir) && (!state || r.state === state)
+  const list = useMemo(() => rows.filter((r) => (!dir || r.dir === dir) && (!state || r.state === state || (state === 'xong' && ['Xong, chờ ra cổng', 'Đã ra cổng'].includes(r.state)))
     && (!q || norm(`${r.id} ${r.plate} ${r.cont} ${r.driverName} ${r.idCard} ${r.carrier} ${r.carrierName} ${r.parties} ${r.dock} ${r.warehouse}`).includes(q)))
     .sort((a, b) => String(b.inAt).localeCompare(String(a.inAt))), [rows, dir, state, q]);
+
+  const summary = useMemo(() => {
+    const m = new Map();
+    for (const r of rows) {
+      if (dir && r.dir !== dir) continue;
+      const k = periodOf(by, r.day);
+      const x = m.get(k) || { _k: k, key: k, label: periodLabel(by, k), total: 0, nIn: 0, nOut: 0, wait: 0, work: 0, done: 0, exited: 0, cancelled: 0, tons: 0, w: [], h: [] };
+      if (r.state === 'Đã hủy') x.cancelled += 1;
+      else {
+        x.total += 1; x[r.dir === 'Nhập' ? 'nIn' : 'nOut'] += 1; x.tons += r.tons;
+        if (r.state === 'Chờ vào cửa') x.wait += 1; else if (r.state === 'Đang làm hàng ở cửa') x.work += 1; else x.done += 1;
+        if (r.state === 'Đã ra cổng') x.exited += 1;
+        x.w.push(r.waitMin); x.h.push(r.workMin);
+      }
+      m.set(k, x);
+    }
+    return [...m.values()].map((x) => ({ ...x, avgWait: avgOf(x.w), avgWork: avgOf(x.h) })).sort((a, b) => b.key.localeCompare(a.key));
+  }, [rows, by, dir]);
 
   const kpi = (f) => rows.filter(f).length;
   const avg = (k) => { const xs = list.map((r) => r[k]).filter((x) => x != null); return xs.length ? Math.round(xs.reduce((s, x) => s + x, 0) / xs.length) : null; };
@@ -110,7 +151,12 @@ export default function TruckLog({ wh, co, q }) {
     ['Xe đến', kpi((r) => r.state !== 'Đã hủy'), '', ''],
     ['Xe nhập', kpi((r) => r.dir === 'Nhập' && r.state !== 'Đã hủy'), 'Nhập', 'dir'],
     ['Xe xuất', kpi((r) => r.dir === 'Xuất' && r.state !== 'Đã hủy'), 'Xuất', 'dir'],
-    ...STATES.map((s) => [s, kpi((r) => r.state === s), s, 'state']),
+    ['Đang chờ vào cửa', kpi((r) => r.state === 'Chờ vào cửa'), 'Chờ vào cửa', 'state'],
+    ['Đang xuất / nhập', kpi((r) => r.state === 'Đang làm hàng ở cửa'), 'Đang làm hàng ở cửa', 'state'],
+    ['Đã xong', kpi((r) => r.state === 'Xong, chờ ra cổng' || r.state === 'Đã ra cổng'), 'xong', 'state'],
+    ['Xong, chờ ra cổng', kpi((r) => r.state === 'Xong, chờ ra cổng'), 'Xong, chờ ra cổng', 'state'],
+    ['Đã ra cổng', kpi((r) => r.state === 'Đã ra cổng'), 'Đã ra cổng', 'state'],
+    ['Đã hủy', kpi((r) => r.state === 'Đã hủy'), 'Đã hủy', 'state'],
   ];
   const current = open && raw.find((t) => t.id === open);
 
@@ -123,6 +169,10 @@ export default function TruckLog({ wh, co, q }) {
         <span>→</span>
         <input type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} />
         <button type="button" className="btn sm" onClick={() => setRange({ from: vnDate(), to: vnDate() })}>Hôm nay</button>
+        <span className="small">Tổng hợp theo</span>
+        <div className="seg">
+          {[['day', 'Ngày'], ['week', 'Tuần'], ['month', 'Tháng']].map(([k, l]) => <button key={k} type="button" className={by === k ? 'on' : ''} onClick={() => setBy(k)}>{l}</button>)}
+        </div>
       </div>
       <p className="print-only small">Xe đến từ {fmtDate(range.from)} đến {fmtDate(range.to)}{dir ? ` · ${dir}` : ''}{state ? ` · ${state}` : ''}</p>
       <div className="stats no-print">
@@ -136,10 +186,16 @@ export default function TruckLog({ wh, co, q }) {
           );
         })}
       </div>
+      <div className="section">
+        <div className="section-head">📊 Tổng hợp xe theo {by === 'week' ? 'tuần' : by === 'month' ? 'tháng' : 'ngày'}{dir ? ` · xe ${dir.toLowerCase()}` : ''} <span className="small">(bấm 🔍 Xem để lọc bảng chi tiết theo kỳ đó)</span></div>
+        <ReportTable id={`xe-ra-vao-tong-${by}`} cols={SUM_COLS} rows={summary} onRowClick={(r) => { setRange(periodRange(by, r.key)); setState(''); }}
+          rowTitle="Xem chi tiết các xe của kỳ này" empty="Không có xe trong khoảng ngày này." />
+      </div>
+      <div className="section-head">🚚 Chi tiết từng lượt xe</div>
       <div className="actions no-print" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
         <span className="small">{fmtInt(list.length)} lượt xe · TB chờ vào cửa {avg('waitMin') == null ? '–' : fmtDuration(avg('waitMin'))} · TB làm hàng {avg('workMin') == null ? '–' : fmtDuration(avg('workMin'))} · {fmtNum(list.reduce((s, r) => s + r.tons, 0), 2)} tấn</span>
         <span className="actions">
-          <button className="btn" onClick={() => exportSheets(`Xe_ra_vao_${range.from}_${range.to}`, { 'Xe ra vào': toSheet(COLS, list) })}>⬇ Excel</button>
+          <button className="btn" onClick={() => exportSheets(`Xe_ra_vao_${range.from}_${range.to}`, { 'Tổng hợp': toSheet(SUM_COLS, summary), 'Xe ra vào': toSheet(COLS, list) })}>⬇ Excel</button>
           <button className="btn" onClick={() => window.print()}>🖨 In</button>
         </span>
       </div>
