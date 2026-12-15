@@ -1833,7 +1833,7 @@ function Form({ type }) {
           <div key={i} className="mv-line">
             {type === 'in' ? (<>{extra.length > 0 && <span className="badge" title="Dòng này nhập cho đơn" style={{ alignSelf: 'center' }}>{l.orderId || order?.id}</span>}
               <InLine l={l} set={(p) => setLine(i, p)} itemMap={itemMap} items={items} locations={locations} statuses={statuses} pledgees={pledgees} wh={whCode} party={source === 'STO' ? undefined : String(head.partyCode || '').trim()}
-                cap={caps[i]} onSplit={() => setLines((ls) => splitLineAt(ls, i, caps[i]))}
+                cap={caps[i]} onSplit={() => setLines((ls) => splitLineAt(ls, i, caps[i]))} used={usedByOthers(lines, i, itemMap)}
                 onLocation={(v) => setLines(chooseLocationAt(lines, i, v, locations, itemMap, (m) => window.confirm(m)))} /></>
             ) : (
               <>{extra.length > 0 && <span className="badge" title="Dòng này xuất cho đơn" style={{ alignSelf: 'center' }}>{l.orderId || order?.id}</span>}<StockLine type={type} slipCo={type === 'out' ? head.company : ''} l={l} set={(p) => setLine(i, p)} onPickOut={type === 'out' && order ? (x) => pickOutStock(i, x) : null} rows={stockRows} byId={stockById} blocked={blocked} releasable={releasable} onStock={setStockItem} itemMap={itemMap}
@@ -1962,7 +1962,9 @@ function OrderBox({ order, lines, type, stockById, onRefill, wh, pend, onStock }
 
 // Ô chọn vị trí: mỗi vị trí hiện chỗ trống + mã hàng đang chứa (để dồn vị trí khi kho đầy), gõ mã hàng để tìm vị trí đang chứa mã đó.
 // item: mã hàng của dòng → chọn vị trí đang chứa mã khác thì hỏi lại; Cancel = bỏ chọn
-export function LocationSelect({ value, onChange, locations, exclude, wh, item, party }) {
+// used: Map vị trí → số pallet các dòng KHÁC trên cùng phiếu (chưa lưu) đã xếp vào vị trí đó → trừ vào chỗ trống,
+// vị trí có sức chứa đã đầy thì ẩn khỏi danh sách (trừ vị trí đang chọn của dòng)
+export function LocationSelect({ value, onChange, locations, exclude, wh, item, party, used }) {
   // Thêm nhanh vị trí: ghi vào Kho chung của kho (vị trí dùng chung cho các pháp nhân), kho riêng thì ghi vào chính kho
   const whCode = (wh && locWh(wh)) || locations[0]?.warehouse || '';
   // Kho Mua nội địa (vị trí theo mã NCC / khách): chỉ hiện vị trí "Mã NCC - …" của NCC / khách trên phiếu
@@ -1977,11 +1979,11 @@ export function LocationSelect({ value, onChange, locations, exclude, wh, item, 
   const sel = (
     <Select value={value} onChange={(e) => choose(e.target.value)} searchable={list.length > 0}>
       <option value="">{byParty ? (pCode ? `-- Vị trí của ${pCode} --` : '-- Chọn NCC / khách trước --') : '-- Vị trí --'}</option>
-      {list.filter((x) => x.code !== exclude).sort((a, b) => a.code.localeCompare(b.code)).map((x) => {
-        const free = Math.max(0, num(x.capacity) - num(x.currentPallets));
+      {list.filter((x) => x.code !== exclude && (x.code === value || !used || !hasCapacity(x) || num(x.capacity) - num(x.currentPallets) - (used.get(x.code) || 0) > 0.01)).sort((a, b) => a.code.localeCompare(b.code)).map((x) => {
+        const free = Math.max(0, num(x.capacity) - num(x.currentPallets) - (used?.get(x.code) || 0));
         // Có hàng nhưng chưa quy đổi được pallet (mã hàng thiếu quy cách): không báo "trống" mà ghi số kg đang có
         const occ = num(x.currentPallets) > 0.001 || !(num(x.stockKg) > 0.001) ? '' : ` · đang có ${fmtNum(x.stockKg)} kg`;
-        const room = num(x.capacity) ? `${num(x.currentPallets) > 0.001 || occ ? 'còn' : 'trống'} ${fmtNum(free, 1)}/${fmtNum(x.capacity)} pallet` : num(x.currentPallets) > 0.001 || occ ? 'có hàng' : 'trống';
+        const room = num(x.capacity) ? `${num(x.currentPallets) > 0.001 || occ || used?.get(x.code) ? 'còn' : 'trống'} ${fmtNum(free, 1)}/${fmtNum(x.capacity)} pallet` : num(x.currentPallets) > 0.001 || occ ? 'có hàng' : 'trống';
         const its = x.items || [];
         const itTxt = its.length ? ` · Mã: ${its.slice(0, 4).join(', ')}${its.length > 4 ? ` +${its.length - 4}` : ''}` : '';
         const same = item && its.includes(item) ? ' ✔' : '';
@@ -2051,7 +2053,7 @@ function QtyFields({ l, onKg, onPallets, onBags, palletExtra }) {
 // Bên nhận thế chấp mặc định cho hàng HTC: Techcombank (mã / tên có "Tech" hoặc "TCB") — quy tắc của người dùng
 export const defaultPledgee = (pledgees) => (pledgees || []).find((p) => /tech|\btcb\b/i.test(`${p.code} ${p.name}`))?.code || '';
 
-export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap, onSplit, onLocation, party }) {
+export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap, onSplit, onLocation, party, used }) {
   const it0 = itemMap.get(l.item);
   // Quy cách của dòng: quy cách riêng (Fix) nếu có, không thì quy cách mã hàng
   const it = withPack(it0, l);
@@ -2100,7 +2102,7 @@ export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap
         <Field label="NSX"><input type="date" value={l.mfgDate} onChange={(e) => set({ mfgDate: e.target.value })} /></Field>
         <Field label="HSD"><input type="date" value={l.expDate} onChange={(e) => set({ expDate: e.target.value })} /></Field>
       </>}
-      <Field label="Vị trí" required><LocationSelect value={l.location} onChange={(v) => (onLocation ? onLocation(v) : set({ location: v }))} locations={locations} wh={wh} item={l.item} party={party} />
+      <Field label="Vị trí" required><LocationSelect value={l.location} onChange={(v) => (onLocation ? onLocation(v) : set({ location: v }))} locations={locations} wh={wh} item={l.item} party={party} used={used} />
         {cap?.acked && <small className="small" style={{ color: 'var(--amber)' }}>Đã xác nhận nhập vượt: {l.location} còn trống {fmtNum(cap.free, 2)}/{fmtNum(cap.capacity)}, dòng này {fmtNum(cap.need, 2)} pallet</small>}
         {(() => { const o = otherItemsAt(locations.find((x) => x.code === l.location), l.item); return o && <small className="small" style={{ color: 'var(--amber)' }}>⚠ Vị trí {l.location} đang chứa mã khác: {o.join(', ')}</small>; })()}
         {/* Phiếu nhập ghi tồn ngay khi lưu: kho chưa chọn / kho chưa khai báo vị trí thì nói rõ cách làm */}
@@ -2282,6 +2284,17 @@ export function OverCapConfirm({ caps, checked, onChange }) {
       </label>
     </div>
   );
+}
+
+// Pallet các dòng khác (≠ i) trên phiếu đã xếp theo vị trí: ô chọn vị trí của dòng i trừ đi để không chọn trùng vị trí đã đầy
+export function usedByOthers(lines, i, itemMap) {
+  const m = new Map();
+  lines.forEach((l, j) => {
+    if (j === i || !l.location) return;
+    const p = estPallets(itemMap.get(l.item), l);
+    if (p > 0) m.set(l.location, (m.get(l.location) || 0) + p);
+  });
+  return m;
 }
 
 // Thay dòng i bằng các dòng đã chia theo sức chứa vị trí
