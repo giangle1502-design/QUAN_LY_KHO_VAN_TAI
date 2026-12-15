@@ -15,7 +15,7 @@ import TripReport from './Report';
 import { STATUS_META, destPhase, fmtTime, inYard, noYard, nowISO, waitingIn, yardWh } from '../../lib/trips';
 import { guardArrive, guardExit, useTripAction } from './Ops';
 import { gateBackfill, gateSync } from '../../lib/gate';
-import { STEPS, costTotal, createPlannedTrips, finishTrip, nextStep, plateKey, splitLoads, stepBlocked, suggestFreight, tripKg } from '../../lib/transport';
+import { STEPS, canUnassign, costTotal, createPlannedTrips, finishTrip, nextStep, plateKey, splitLoads, stepBlocked, suggestFreight, tripKg, unassignVehicle } from '../../lib/transport';
 import { exportSheets } from '../../lib/excel';
 import { fmtDate, fmtNum, normPlate, today } from '../../lib/utils';
 import { Empty, ErrorBox, Modal } from '../../components/ui';
@@ -283,6 +283,22 @@ function TripList({ trips, priv, orders = [] }) {
     setErr('');
     try { await finishTrip(t, { email, name }); } catch (e) { setErr(e.code === 'permission-denied' ? 'Không có quyền hoàn thành chuyến này (dán lại firestore.rules mới).' : e.message); }
   };
+  // Hủy chỉ định xe (LE 15/12/2026): điều phối / quản trị đổi xe khi tài xế đã nhận; tài xế cũ không còn thấy chuyến.
+  // Job: cả xe chạy nhiều Shipment nên bỏ xe khỏi mọi Shipment của Job đang dùng xe đó
+  const canSwap = isAdmin || isCarrier;
+  const unassign = async (t) => {
+    const group = trips.filter((x) => x.id === t.id || (t.jobId && x.jobId === t.jobId && plateKey(x.plate) === plateKey(t.plate) && canUnassign(x)));
+    const reason = window.prompt(`Hủy chỉ định xe ${t.plate}${t.driverName ? ` (tài xế ${t.driverName})` : ''} khỏi ${group.map((x) => x.id).join(', ')}?\n`
+      + 'Tài xế đang giữ chuyến sẽ không còn thấy chuyến. Chỉ định xe mới thì tài xế mới phải bấm Xác nhận nhận chuyến.\nLý do (không bắt buộc):', '');
+    if (reason === null) return;
+    setErr(''); setOkMsg('');
+    try {
+      for (const x of group) await unassignVehicle(x, { email, name }, reason);
+      setOkMsg(`Đã hủy chỉ định xe ${t.plate} khỏi ${group.map((x) => x.id).join(', ')}. Bấm 🚚 Chỉ định xe để giao xe khác.`);
+    } catch (e) { setErr(e.code === 'permission-denied' ? 'Không có quyền hủy chỉ định xe (dán lại firestore.rules mới).' : e.message); }
+  };
+  const confirmBadge = (t) => (t.needDriverConfirm && !['completed', 'cancelled'].includes(t.status)
+    ? <span className="badge amber" style={{ marginLeft: 4 }} title="Xe được chỉ định lại: tài xế mở link bấm Xác nhận nhận chuyến">{t.plate ? '⏳ chờ tài xế xác nhận' : '🚫 chưa có xe'}</span> : null);
   const statusText = (t) => (t.selfPickup && t.status === 'completed' ? 'Khách đã lấy xong' : STATUS_META[t.status]?.label);
   // Đơn vị vận tải / 3PL làm trên điện thoại: mặc định xem dạng thẻ; quản trị mặc định dạng bảng
   const [view, setView] = usePref('trips-view', isCarrier || isTpl ? 'card' : 'table');
@@ -325,6 +341,7 @@ function TripList({ trips, priv, orders = [] }) {
     return <>
       {canFinish && <button className={'btn primary' + sz} title="Điều phối hoàn thành thay tài xế, không cần ảnh (ảnh biên bản tài xế gửi qua Zalo)" onClick={() => finish(t)}>✔ Hoàn thành chuyến</button>}{' '}
       {!canStep && st && !blocked && isInternal(c) && (isAdmin || isCarrier) && <span className="small" title="Xe nội bộ: tài xế tự xác nhận các bước trên link tài xế, điều phối không làm thay">🚚 chờ tài xế nội bộ: {STEPS[st].toLowerCase()}</span>}{' '}
+      {!canStep && canSwap && st === 'reg' && !t.plate && <button className={'btn primary' + sz} onClick={() => setStep({ t, st: 'reg' })}>🚚 Chỉ định xe</button>}{' '}
       {canStep && st && !blocked && <button className={'btn primary' + sz} style={big ? { width: '100%', padding: 10, fontSize: 15 } : undefined} onClick={() => setStep({ t, st })}>{st === 'reg' && can3PL && isGHA(c) && !p3?.threepl ? 'Đăng ký xe / chọn 3PL' : STEPS[st]}</button>}{big ? null : ' '}
       {/* Quản trị làm thay bảo vệ khi bảo vệ chưa dùng app; thủ kho làm ở trang Thủ kho điều phối */}
       {isAdmin && waitingIn(t) && <button className={'btn' + sz} onClick={() => window.confirm(`Xe ${t.plate} đã đến ${destPhase(t) ? t.destWarehouseName || t.destWarehouse : 'kho'}?`) && guardArrive(gAct, sameCar(t, waitingIn))}>🛡 Xe đã đến kho (thay bảo vệ)</button>}{' '}
@@ -332,6 +349,7 @@ function TripList({ trips, priv, orders = [] }) {
       {isAdmin && inYard(t) && ['waiting_gate', 'processing'].includes(t.status) && <Link className={'btn ghost' + sz} to="/xe/thu-kho">🏭 Làm thay thủ kho</Link>}{' '}
       <span className={big ? 'trip-card-more' : ''}>
         {canStep && st && st !== 'reg' && t.status === 'planned' && <button className="btn sm" onClick={() => setStep({ t, st: 'reg' })}>Sửa xe</button>}{' '}
+        {canSwap && canUnassign(t) && <button className="btn sm" title="Đổi xe: bỏ xe / tài xế đang nhận chuyến (tài xế cũ không còn thấy chuyến), rồi chỉ định xe khác" onClick={() => unassign(t)}>🔄 Hủy chỉ định xe</button>}{' '}
         {(isAdmin || isCarrier) && t.status === 'planned' && t.lines.length > 0 && <button className="btn sm" title="Hàng nhiều hơn 1 xe: tách bớt sang chuyến mới" onClick={() => setCut(t)}>✂ Tách</button>}{' '}
         {(t.photoCount > 0 || t.status === 'completed') && <button className="btn sm" onClick={() => setPhoto(t)}>📷 Ảnh</button>}{' '}
         {!isTpl && (isAdmin || isCarrier || hasRole('ke_toan')) && t.status === 'completed' && <button className="btn sm" onClick={() => setCost(t)}>💰 Chi phí</button>}{' '}
@@ -351,7 +369,7 @@ function TripList({ trips, priv, orders = [] }) {
     return (
       <div key={t.id} className="card trip-card" style={{ opacity: t.status === 'cancelled' ? 0.5 : 1 }}>
         <div className="trip-card-head"><b className="mono">{t.id}</b><span>{fmtDate(t.plannedDate)}</span></div>{jobBadge(t)}
-        <div><span className={'badge ' + (STATUS_META[t.status]?.tone || '')}>{statusText(t)}</span>{t.selfPickup ? <span className="badge" style={{ marginLeft: 4 }}>khách tự lấy</span> : null}{isAdminDone(t) ? <span className="badge" style={{ marginLeft: 4 }}>admin tự hoàn thành</span> : null}</div>
+        <div><span className={'badge ' + (STATUS_META[t.status]?.tone || '')}>{statusText(t)}</span>{t.selfPickup ? <span className="badge" style={{ marginLeft: 4 }}>khách tự lấy</span> : null}{isAdminDone(t) ? <span className="badge" style={{ marginLeft: 4 }}>admin tự hoàn thành</span> : null}{confirmBadge(t)}</div>
         <div>Đơn hàng: <b>{(t.orderIds || []).join(', ')}</b></div>
         {contLine(t)}
         {t.company && <div>Công ty xuất hàng: <b>{companyName(t.company)}</b></div>}
@@ -409,7 +427,7 @@ function TripList({ trips, priv, orders = [] }) {
                   {can3PL && <td>{isGHA(c) ? (p3?.threeplName || p3?.threepl || 'Xe nhà GHA') : ''}</td>}
                   <td className="small">{[...new Set(t.lines.map((l) => { const pl = placeOf(l, warehouses); return pl.sto ? pl.name : pl.short; }))].join(', ')}<div>{t.lines.map((l) => `${l.orderId} ${l.item}`).join('; ')}</div></td>
                   <td className="num">{t3(tripKg(t))}</td>
-                  <td><span className={'badge ' + (STATUS_META[t.status]?.tone || '')}>{statusText(t)}</span>
+                  <td><span className={'badge ' + (STATUS_META[t.status]?.tone || '')}>{statusText(t)}</span>{confirmBadge(t)}
                     <div className="small">{[['driverArrivedAt', 'đến kho'], ['driverLoadedAt', 'lấy xong'], ['driverAtDestAt', 'đến điểm giao'], ['driverDeliveredAt', 'giao xong']].filter(([k]) => t[k]).map(([k, l]) => `${l} ${fmtTime(t[k])}`).join(' · ')}</div>
                     {st && <div className="small">Tiếp: <b>{STEPS[st]}</b>{blocked ? ` (${blocked})` : ''}</div>}</td>
                   {!isTpl && <td>{t.costs ? <><b>{vnd(costTotal(t.costs))}</b><div className="small">{COST[t.costStatus || '']?.[0]}</div></> : <span className="small">{t.status === 'completed' ? 'chưa nhập' : ''}</span>}</td>}

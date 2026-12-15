@@ -82,6 +82,8 @@ export async function doStep(t, step, user, data = {}, database = db) {
     if (t.plate) upd.plate = t.plate; // gõ 51C12345 hay 51C-123.45 đều là xe đã chỉ định
     // Giữ thông tin điều phối đã nhập nếu tài xế để trống
     for (const k of ['idCard', 'driverName', 'driverPhone', 'vehicleType']) if (!upd[k]) upd[k] = t[k] || '';
+    // Chuyến điều phối đã chỉ định lại xe: tài xế mới mở link / tài khoản bấm « Xác nhận nhận chuyến » (LE 15/12/2026)
+    if (data.driverConfirm) upd.needDriverConfirm = false;
   } else if (step === 'arrive') {
     // Kho có bảo vệ nhưng bảo vệ chưa dùng app: tài xế báo đến = xếp tài luôn (vào danh sách chờ vào cửa của thủ kho)
     const status = noYard(t) ? ST.WAITING_DELIVERY : firstStatus(t.hasGuard !== false && !!t.guardArrival);
@@ -111,14 +113,41 @@ export async function doStep(t, step, user, data = {}, database = db) {
   }
   // 3PL làm bước: lịch sử chuyến ghi tên đơn vị (GHA), admin công ty không thấy tên / email 3PL
   const shown = user.as ? { email: user.as, name: user.as } : user;
+  const label = step === 'reg' && data.driverConfirm ? `Tài xế xác nhận nhận chuyến (xe ${upd.plate})` : STEPS[step];
   await updateDoc(doc(database, 'trips', t.id), { ...upd, updatedAt: at, updatedBy: shown.email,
-    history: hist(t, shown, STEPS[step] + (data.note ? `: ${data.note}` : ''), upd.status) });
+    history: hist(t, shown, label + (data.note ? `: ${data.note}` : ''), upd.status) });
   // Lịch sử số xe → tài xế: lần sau gõ số xe là tự hiện tài xế, CCCD
   // Job: xe / tài xế nhập 1 lần dùng cho mọi Shipment của Job
   if (step === 'reg' && t.jobTrips?.length > 1) await shareVehicle(t, { ...upd, by: shown.email }, database);
   // Danh bạ số xe cho QR chung ở cổng: có số xe thì tài xế mới lấy được mã QR; xong / hủy thì xóa
   await gateSync({ ...t, ...upd }, t.plate, database);
   if (step === 'reg') await savePlateHistory({ carrier: t.carrier, plate: upd.plate, vehicleType: upd.vehicleType, driverName: upd.driverName, idCard: upd.idCard, driverPhone: upd.driverPhone }, database);
+}
+
+// ---------------------------------------------------------------------------
+// Hủy chỉ định xe (LE 15/12/2026): điều phối vận tải / quản trị đổi xe khi tài xế đã nhận chuyến.
+// Bỏ số xe + tài xế khỏi chuyến → link tài xế / tài khoản tài xế cũ không còn thấy chuyến, bảo vệ không còn thấy xe.
+// Chỉ định lại xe mới → tài xế mới phải bấm « Xác nhận nhận chuyến » trước khi chạy (needDriverConfirm).
+// Được hủy khi xe chưa lấy hàng: chờ xe đến / xe báo đến cổng (chưa vào bãi), hoặc chuyến cảng / kho không bảo vệ chưa lấy hàng.
+// Xe đã vào bãi kho có bảo vệ (chờ cửa, đang xuất / nhập) thì không đổi xe được: dùng Hủy chuyến.
+export const canUnassign = (t) => t.source === 'plan' && !!t.plate && !t.driverLoadedAt && !t.processDoneTime && t.yard !== 'dest'
+  && (t.status === ST.PLANNED || (t.status === ST.ARRIVED && !noYard(t))
+    || (noYard(t) && [ST.WAITING_GATE, ST.WAITING_DELIVERY].includes(t.status)));
+// Đơn vị không có tài xế dùng link (khách tự lấy, admin tự hoàn thành): không cần tài xế xác nhận lại
+const noDriverApp = (t) => !!(t.selfPickup || t.adminDone || ['Admin tự hoàn thành', 'Khách tự lấy'].includes(t.carrierKind));
+export async function unassignVehicle(t, user, reason = '', database = db) {
+  if (!canUnassign(t)) throw new Error(`Chuyến ${t.id} không hủy chỉ định xe được (xe đã vào kho / đã lấy hàng). Dùng Hủy chuyến.`);
+  const at = nowISO();
+  const was = [t.plate, t.driverName, t.idCard ? `CCCD ${t.idCard}` : '', t.driverPhone].filter(Boolean).join(' · ');
+  const upd = { status: ST.PLANNED, plate: '', vehicleType: '', idCard: '', driverName: '', driverPhone: '', driverRegAt: null,
+    driverArrivedAt: null, arrivalTime: null, arrivalDate: t.plannedDate || t.arrivalDate || null, gateConfirmTime: null,
+    needDriverConfirm: !noDriverApp(t),
+    plateLog: [...(t.plateLog || []), { plate: t.plate, driverName: t.driverName || '', idCard: t.idCard || '', driverPhone: t.driverPhone || '',
+      status: t.status, at, by: user.email, reason: String(reason || '').trim() }] };
+  await updateDoc(doc(database, 'trips', t.id), { ...upd, updatedAt: at, updatedBy: user.email,
+    history: hist(t, user, `Hủy chỉ định xe ${was}${reason ? `: ${reason}` : ''}`, t.status !== ST.PLANNED ? ST.PLANNED : undefined) });
+  // Bỏ chuyến khỏi danh bạ số xe ở cổng của xe cũ
+  await gateSync({ ...t, ...upd }, t.plate, database);
 }
 
 // Điều phối / quản trị / kế toán hoàn thành chuyến thay tài xế (LE 15/12/2026): bỏ qua các bước còn lại, không cần ảnh, không cần lý do.
