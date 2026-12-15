@@ -268,6 +268,9 @@ export const CATALOGS = [
         help: 'Các kho pháp nhân dùng chung vị trí của kho này. VD Kho Cảng: VAP-Cảng, PLA-Cảng, DAM-Cảng' },
       { key: 'noCapacity', label: 'Không cần sức chứa', type: 'checkbox',
         help: 'Tích với cảng, kho mua nội địa…: vị trí không bắt nhập sức chứa, không cảnh báo vượt sức chứa (vẫn hiện Empty bin khi hết hàng)' },
+      { key: 'bySupplier', label: 'Vị trí theo mã khách hàng / NCC', type: 'checkbox',
+        help: 'Tích với Kho Mua nội địa: mỗi NCC / khách để hàng ở kho riêng họ thuê, nên vị trí đặt tên "Mã NCC - Vị trí" (VD OPEC - KHO1, ADONG - KHO1). '
+          + 'Phiếu nhập vào kho này chỉ hiện vị trí của đúng NCC / khách trên phiếu, thêm vị trí mới ngay trên phiếu nhập. Chưa đặt: Kho chung có chữ "nội địa" = có' },
       { key: 'isPort', label: 'Kho cảng (PO cần phân bổ)', type: 'checkbox',
         help: 'Tích với kho cảng: PO nhập về kho này hiện trạng thái phân bổ (Chưa phân bổ / Phân bổ 1 phần). PO về kho khác (VD kho Đức Hòa) không cần phân bổ → Hoàn thành. Chưa tích kho nào thì tự nhận kho có chữ "Cảng" trong mã / tên' },
       { key: 'poReceive', label: 'Nhận hàng mua (PO)', type: 'checkbox',
@@ -346,6 +349,8 @@ export const CATALOGS = [
       { key: 'warehouse', label: 'Kho / Kho chung', type: 'ref', ref: 'warehouses', refAlso: 'warehouseGroups', required: true,
         help: 'Kho pháp nhân nằm trong một Kho chung: chọn mã Kho chung (VD CANG) để mọi pháp nhân dùng chung vị trí. Kho riêng (không thuộc kho chung): chọn mã kho' },
       { key: 'code', label: 'Vị trí', type: 'text', required: true },
+      { key: 'partner', label: 'Mã khách hàng / NCC', type: 'text',
+        help: 'Chỉ dùng ở kho tích "Vị trí theo mã khách hàng / NCC" (Kho Mua nội địa): vị trí thuộc NCC / khách nào. Thêm từ phiếu nhập thì tự điền, mã vị trí = "Mã NCC - Vị trí"' },
       { key: 'capacity', label: 'Sức chứa (pallet)', type: 'number',
         help: 'Bỏ trống được với kho / kho chung tích "Không cần sức chứa" (cảng, mua nội địa, 3PL): không cảnh báo vượt sức chứa' },
       { key: 'currentPallets', label: 'Tồn kho hiện tại (pallet)', type: 'number', system: true, default: 0,
