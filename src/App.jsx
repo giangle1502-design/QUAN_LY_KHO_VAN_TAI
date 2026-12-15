@@ -31,6 +31,7 @@ import Dashboard from './pages/Dashboard';
 import Orders from './pages/orders/Orders';
 import DispatchBoard from './pages/dispatch/Board';
 import PendingList from './pages/dispatch/PendingList';
+import Customs from './pages/orders/Customs';
 import Allocation from './pages/orders/Allocation';
 import ShipPlans from './pages/orders/ShipPlans';
 import Reports from './pages/reports/Reports';
@@ -102,6 +103,7 @@ export default function App() {
         <Route path="dieu-phoi/cho-nhap" element={<PendingList key="in" kind="in" />} />
         <Route path="don-hang" element={<Orders />} />
         <Route path="phan-bo" element={<Allocation />} />
+        <Route path="khai-hai-quan" element={<Customs />} />
         <Route path="du-kien-xuat" element={<ShipPlans />} />
         <Route path="bao-cao" element={<Navigate to="/bao-cao/ton-theo-kho" />} />
         <Route path="bao-cao/:report" element={<Reports />} />

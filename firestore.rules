@@ -214,26 +214,14 @@ service cloud.firestore {
       allow create: if (isAdmin() || hasRole('ke_toan') || (hasRole('van_tai') && myCarrier() != '' && request.resource.data.carrier == myCarrier()))
         && request.resource.data.status == 'planned' && request.resource.data.source == 'plan'
         && request.resource.data.createdBy == me();
-      allow update: if isAdmin()
-        || ((inMyWarehouse(resource.data.warehouse) || (resource.data.get('destGuard', false) == true && inMyWarehouse(resource.data.destWarehouse))) && sameTrip()
-            && ((hasRole('bao_ve') && guardStep()) || (hasRole('thu_kho') && dockStep())))
-        // Điều phối vận tải: sửa chuyến, làm thay tài xế, nhập chi phí
-        || (hasRole('van_tai') && ownCarrierTrip() && stepStatus(true) && noGuardStep() && costOk(['entered'])
-          && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(driverKeys().concat(costKeys()).concat(['plannedDate', 'note', 'cancelReason', 'cancelTime', 'pickup', 'pickupName', 'pickupAddress', 'pickupMap', 'jobId', 'jobSeq', 'jobTrips'])))
-        // Tài xế: nhập số xe (chuyến chưa có xe) hoặc chạy chuyến điều phối đã chỉ định cho xe đó, xác nhận từng bước;
-        // không đổi được xe điều phối đã chỉ định, không nhập / sửa cước. Xe thuê ngoài không cần có trong danh mục, không cần CCCD
-        || (hasRole('tai_xe') && ownCarrierTrip()
-          && request.resource.data.get('plate', '') != ''
-          && resource.data.get('plate', '') in ['', request.resource.data.get('plate', '')]
-          && stepStatus(false) && noGuardStep()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(driverKeys()))
-        // 3PL: nhập số xe, tài xế, xác nhận các bước của chuyến GHA chỉ định cho mình (không sửa cước GHA)
-        || (hasRole('tpl') && ownCarrierTrip() && myTrip3pl(id)
-          && stepStatus(false) && noGuardStep()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(driverKeys()))
+      // Khai Hải Quan (15/12/2026): đơn vị khai HQ lấy cont khác → kế toán ghi số cont đúng vào Shipment
+      // (để riêng, trước quy tắc dài bên dưới, cho nhẹ phần tính quyền)
+      allow update: if hasRole('ke_toan') && request.resource.data.get('carrier', '') == resource.data.get('carrier', '')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contNo', 'lines']);
+      // Kế toán (để riêng khỏi quy tắc dài phía dưới: quy tắc gộp vượt giới hạn 1000 biểu thức, kế toán bị từ chối)
+      allow update: if hasRole('ke_toan') && (
         // Kế toán làm thay điều phối (15/12/2026): làm thay tài xế các bước / hoàn thành chuyến (không cần ảnh), như điều phối, không sửa cước
-        || (hasRole('ke_toan') && resource.data.get('source', '') == 'plan' && request.resource.data.get('carrier', '') == resource.data.get('carrier', '')
+        (hasRole('ke_toan') && resource.data.get('source', '') == 'plan' && request.resource.data.get('carrier', '') == resource.data.get('carrier', '')
           && stepStatus(false) && noGuardStep()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(driverKeys()))
         // Kế toán làm thay điều phối khi vận tải thiếu người (15/12/2026): ghép / tách Job, xếp thứ tự điểm, ghi xe của Job (chuyến chưa chạy)
@@ -251,7 +239,25 @@ service cloud.firestore {
         // Kế toán nhập / sửa / chốt chi phí chuyến (xe nội bộ cập nhật cước sau)
         || (hasRole('ke_toan') && request.resource.data.get('costStatus', '') in ['entered', 'approved']
           && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(costKeys().concat(['costApprovedBy', 'costApprovedAt', 'history', 'updatedAt', 'updatedBy'])));
+            .hasOnly(costKeys().concat(['costApprovedBy', 'costApprovedAt', 'history', 'updatedAt', 'updatedBy']))));
+      allow update: if isAdmin()
+        || ((inMyWarehouse(resource.data.warehouse) || (resource.data.get('destGuard', false) == true && inMyWarehouse(resource.data.destWarehouse))) && sameTrip()
+            && ((hasRole('bao_ve') && guardStep()) || (hasRole('thu_kho') && dockStep())))
+        // Điều phối vận tải: sửa chuyến, làm thay tài xế, nhập chi phí
+        || (hasRole('van_tai') && ownCarrierTrip() && stepStatus(true) && noGuardStep() && costOk(['entered'])
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(driverKeys().concat(costKeys()).concat(['plannedDate', 'note', 'cancelReason', 'cancelTime', 'pickup', 'pickupName', 'pickupAddress', 'pickupMap', 'jobId', 'jobSeq', 'jobTrips'])))
+        // Tài xế: nhập số xe (chuyến chưa có xe) hoặc chạy chuyến điều phối đã chỉ định cho xe đó, xác nhận từng bước;
+        // không đổi được xe điều phối đã chỉ định, không nhập / sửa cước. Xe thuê ngoài không cần có trong danh mục, không cần CCCD
+        || (hasRole('tai_xe') && ownCarrierTrip()
+          && request.resource.data.get('plate', '') != ''
+          && resource.data.get('plate', '') in ['', request.resource.data.get('plate', '')]
+          && stepStatus(false) && noGuardStep()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(driverKeys()))
+        // 3PL: nhập số xe, tài xế, xác nhận các bước của chuyến GHA chỉ định cho mình (không sửa cước GHA)
+        || (hasRole('tpl') && ownCarrierTrip() && myTrip3pl(id)
+          && stepStatus(false) && noGuardStep()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(driverKeys()));
     }
     // Ảnh phiếu giao hàng (nén, lưu thẳng Firestore)
     match /tripPhotos/{id} {
@@ -553,6 +559,34 @@ service cloud.firestore {
       allow create: if (isAdmin() || orderMgr()) && request.resource.data.id == id && request.resource.data.createdBy == me();
       allow update: if (isAdmin() || orderMgr()) && request.resource.data.id == resource.data.id
         && request.resource.data.createdBy == resource.data.createdBy && request.resource.data.poId == resource.data.poId;
+      // Đơn vị khai Hải Quan (15/12/2026): ghi số cont thực lấy + EIR; không lấy được cont thì hủy dòng chưa có đơn
+      allow update: if hasRole('van_tai') && myCarrier() != '' && resource.data.get('customsAgent', '') == myCarrier()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contNo', 'customsStatus', 'eir', 'status', 'updatedAt', 'updatedBy'])
+        && (request.resource.data.status == resource.data.status
+          || (request.resource.data.status == 'cancelled' && resource.data.get('orderId', '') == ''));
+    }
+
+    // Khai Hải Quan lấy EIR (kho Cảng): kế toán gửi cont cho đơn vị khai HQ (Đơn vị vận tải tick "Khai dịch vụ Hải Quan")
+    match /customsConts/{id} {
+      allow read: if isOffice();
+      allow create: if (isAdmin() || orderMgr()) && request.resource.data.id == id && request.resource.data.sentBy == me()
+        && request.resource.data.status == 'waiting';
+      allow update: if (isAdmin() || orderMgr()) && request.resource.data.id == resource.data.id;
+      allow update: if hasRole('van_tai') && myCarrier() != '' && resource.data.agent == myCarrier()
+        && request.resource.data.agent == resource.data.agent && resource.data.status in ['waiting', 'done']
+        && request.resource.data.status in ['done', 'failed']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'contNo', 'eir', 'emptyReturn', 'emptyDeadline', 'agentNote', 'files', 'synced',
+          'failReason', 'doneAt', 'doneBy', 'doneByName', 'updatedAt', 'updatedBy', 'history']);
+      allow delete: if isSuper();
+    }
+    // File phiếu hạ rỗng (ảnh nén / PDF nhỏ, lưu thẳng Firestore): mã tài liệu = {customsId}_{số}
+    match /customsFiles/{fid} {
+      allow read: if isOffice();
+      allow create: if isOffice() && request.resource.data.data.size() < 900000 && request.resource.data.by == me()
+        && (isAdmin() || orderMgr()
+          || (hasRole('van_tai') && myCarrier() != '' && get(/databases/$(database)/documents/customsConts/$(request.resource.data.customsId)).data.agent == myCarrier()));
+      allow delete: if isAdmin() || orderMgr()
+        || (hasRole('van_tai') && myCarrier() != '' && get(/databases/$(database)/documents/customsConts/$(resource.data.customsId)).data.agent == myCarrier());
     }
 
     // Giá trị trường đơn hàng chỉ người được chỉ định xem (vd. Đơn giá): người trong viewers (email hoặc vai trò) và quản trị

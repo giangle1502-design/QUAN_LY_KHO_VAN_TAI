@@ -1,0 +1,241 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useApp } from '../context/AppContext';
+import { useCollection } from '../lib/hooks';
+import { CUSTOMS_ST, contGroups, contText, customsAgents, dataUrlFile, failCont, fileUrl, readAttach, saveEir, sendToCustoms } from '../lib/customs';
+import { whLabel } from '../lib/whGroups';
+import { fmtDate, fmtNum } from '../lib/utils';
+import { ErrorBox, Modal } from './ui';
+import { WithAdd } from './FormTools';
+import Select from './Select';
+
+const n = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? 0 : Number(v));
+const whName = (c) => whLabel(c) || c;
+
+export function CustomsBadge({ st, title }) {
+  const m = CUSTOMS_ST[st];
+  return m ? <span className={'badge ' + m.tone} title={title}>🛃 {m.label}</span> : null;
+}
+
+// Nút "📋 Copy thông tin cont" (+ "📤 Gửi tài xế" trên điện thoại: chữ + file phiếu hạ rỗng qua Zalo)
+export function ContShare({ c, plate, carrier, small = true }) {
+  const [msg, setMsg] = useState('');
+  const text = () => contText(c, { plate, carrier, whName });
+  const flash = (m) => { setMsg(m); setTimeout(() => setMsg(''), 2500); };
+  const copy = async () => {
+    const t = text();
+    try { await navigator.clipboard.writeText(t); flash('✓ Đã copy, dán vào Zalo gửi tài xế'); }
+    catch {
+      const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); flash('✓ Đã copy'); } catch { window.prompt('Copy nội dung này:', t); }
+      ta.remove();
+    }
+  };
+  const canShare = typeof navigator !== 'undefined' && !!navigator.share;
+  const share = async () => {
+    try {
+      const files = [];
+      for (const f of c.files || []) { const url = await fileUrl(f.id); if (url) files.push(dataUrlFile(url, f.name || `lenh-ha-rong-${c.contNo}.pdf`)); }
+      const data = { title: `Cont ${c.contNo}`, text: text() };
+      if (files.length && navigator.canShare?.({ files })) data.files = files;
+      await navigator.share(data);
+    } catch (e) { if (e?.name !== 'AbortError') flash(`Không gửi được: ${e.message}`); }
+  };
+  const sz = small ? ' sm' : '';
+  return (
+    <span className="cont-share">
+      <button type="button" className={'btn' + sz} onClick={copy} title={text()}>📋 Copy thông tin cont</button>
+      {canShare && <button type="button" className={'btn' + sz} onClick={share} title="Điện thoại: gửi qua Zalo chữ + file PDF lệnh hạ rỗng trong 1 lần">📤 Gửi tài xế (kèm PDF)</button>}
+      <FileLinks c={c} small />
+      {msg && <span className="small" style={{ color: 'var(--green)' }}> {msg}</span>}
+    </span>
+  );
+}
+
+// Mở file đính kèm (phiếu hạ rỗng)
+export function FileLinks({ c, small }) {
+  const [err, setErr] = useState('');
+  const open = async (f) => {
+    setErr('');
+    const w = window.open('', '_blank');
+    try {
+      const url = await fileUrl(f.id);
+      if (!url) throw new Error('File không còn.');
+      const blob = dataUrlFile(url, f.name);
+      const u = URL.createObjectURL(blob);
+      if (w) w.location.href = u; else window.location.href = u;
+    } catch (e) { if (w) w.close(); setErr(e.message); }
+  };
+  if (!(c.files || []).length) return null;
+  const save = async (f) => {
+    setErr('');
+    try {
+      const url = await fileUrl(f.id);
+      if (!url) throw new Error('File không còn.');
+      const u = URL.createObjectURL(dataUrlFile(url, f.name));
+      const a = document.createElement('a'); a.href = u; a.download = f.name || `lenh-ha-rong-${c.contNo}.pdf`; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 5000);
+    } catch (e) { setErr(e.message); }
+  };
+  const nm = (i) => `Lệnh hạ rỗng${c.files.length > 1 ? ` ${i + 1}` : ''}`;
+  return <>{c.files.map((f, i) => <span key={f.id} className="cont-share">
+    <button type="button" className={'btn ghost' + (small ? ' sm' : '')} title={`Xem ${f.name}`} onClick={() => open(f)}>📎 {nm(i)}</button>
+    <button type="button" className={'btn ghost' + (small ? ' sm' : '')} title={`Tải ${f.name} về máy để kéo vào Zalo gửi tài xế`} onClick={() => save(f)}>⬇</button>
+  </span>)}{err && <span className="small req"> {err}</span>}</>;
+}
+
+// Thông tin EIR gọn trên chuyến / dòng kế hoạch
+export function CustomsInfo({ list, plate, carrier }) {
+  if (!list.length) return null;
+  return (
+    <div className="customs-info">
+      {list.map((c) => (
+        <div key={c.id}>
+          <CustomsBadge st={c.status} />{' '}
+          {c.status === 'done' ? <>Cont <b className="mono cont-no">{c.contNo}</b> · EIR <b className="mono">{c.eir}</b>{c.emptyReturn ? <> · Nơi hạ rỗng: {c.emptyReturn}</> : null}{c.emptyDeadline ? ` (hạn ${fmtDate(c.emptyDeadline)})` : ''}
+            {c.contNoSent && c.contNoSent !== c.contNo ? <span className="small" style={{ color: 'var(--amber)' }}> (đổi từ {c.contNoSent})</span> : null}
+            <div style={{ marginTop: 4 }}><ContShare c={c} plate={plate} carrier={carrier} /></div></>
+            : c.status === 'failed' ? <span className="small">{c.failReason}</span> : <span className="small">đơn vị khai HQ {c.agent} đang lấy EIR</span>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Kế hoạch phân bổ → tick cont gửi đơn vị khai HQ (chỉ cont lấy ở kho Cảng)
+export function SendCustomsModal({ rows, posMap, user, onClose }) {
+  const carriers = useCollection('carriers').rows;
+  const agents = customsAgents(carriers);
+  const groups = useMemo(() => contGroups(rows), [rows]);
+  const [on, setOn] = useState(() => Object.fromEntries(groups.map((g) => [g.key, true])));
+  const def = agents.find((a) => groups.some((g) => g.rows.some((r) => r.carrier === a.code))) || (agents.length === 1 ? agents[0] : null);
+  const [agent, setAgent] = useState(def?.code || '');
+  // Danh mục đơn vị vận tải tải xong sau khi mở hộp: tự chọn đơn vị khai HQ mặc định
+  useEffect(() => { if (!agent && def) setAgent(def.code); }, [def?.code]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [note, setNote] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const pick = groups.filter((g) => on[g.key]);
+  const go = async () => {
+    setErr('');
+    const ag = carriers.find((c) => c.code === agent);
+    if (!ag) return setErr('Chọn đơn vị khai Hải Quan.');
+    if (!pick.length) return setErr('Tick ít nhất 1 cont.');
+    setBusy(true);
+    try { await sendToCustoms(pick, ag, note.trim(), posMap, whName, user); onClose(`Đã gửi ${pick.length} cont cho ${ag.code} khai Hải Quan lấy EIR.`); }
+    catch (e) { setErr(e.code === 'permission-denied' ? 'Không có quyền gửi khai HQ (dán lại firestore.rules mới).' : e.message); setBusy(false); }
+  };
+  return (
+    <Modal title="🛃 Gửi đơn vị khai Hải Quan lấy EIR" onClose={() => onClose('')} wide>
+      <p className="hint">Chỉ cont lấy ở <b>kho Cảng</b> (kho Ngoại quan khai tổng 1 bộ, không cần EIR). Mỗi cont 1 yêu cầu; cont nhiều mã hàng gom chung. Đơn vị khai HQ thấy ngay ở mục <b>🛃 Chờ khai Hải Quan</b>.</p>
+      {!agents.length && <div className="error-box">Chưa có đơn vị khai Hải Quan: vào Danh mục › Đơn vị vận tải, tick <b>Khai dịch vụ Hải Quan</b> (hoặc bấm + để tạo đơn vị khai HQ độc lập).</div>}
+      <div className="form-grid">
+        <label className="field"><span>Đơn vị khai Hải Quan <span className="req">*</span></span>
+          <WithAdd cat="carriers" preset={{ customsService: true }} onAdded={(id) => setAgent(id)}>
+            <Select value={agent} onChange={(e) => setAgent(e.target.value)}>
+              <option value="">-- Chọn --</option>{agents.map((c) => <option key={c.code} value={c.code}>{c.code} – {c.name}</option>)}
+            </Select></WithAdd></label>
+        <label className="field"><span>Ghi chú cho đơn vị khai HQ</span><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="VD: ưu tiên cont hạn lưu bãi gần" /></label>
+      </div>
+      <div className="table-wrap" style={{ marginTop: 8 }}>
+        <table>
+          <thead><tr><th><input type="checkbox" checked={pick.length === groups.length} onChange={(e) => setOn(Object.fromEntries(groups.map((g) => [g.key, e.target.checked])))} /></th>
+            <th>Số cont</th><th>Số CT (BCT)</th><th>Số PO</th><th>Mã hàng</th><th className="num">SL theo cont (kg)</th><th>Lấy tại</th><th>Giao đến</th><th>Hạn lưu bãi</th></tr></thead>
+          <tbody>{groups.map((g) => {
+            const kg = g.rows.reduce((s, a) => s + n(a.qtyKg), 0);
+            return (
+              <tr key={g.key}>
+                <td><input type="checkbox" checked={!!on[g.key]} onChange={(e) => setOn((m) => ({ ...m, [g.key]: e.target.checked }))} /></td>
+                <td className="mono"><b>{g.contNo || <span className="req">chưa có số cont</span>}</b></td>
+                <td className="mono small">{[...new Set(g.rows.map((a) => a.bct).filter(Boolean))].join(', ')}</td>
+                <td className="mono small">{[...new Set(g.rows.map((a) => a.poId))].join(', ')}</td>
+                <td>{g.rows.map((a) => `${a.item} ${fmtNum(n(a.qtyKg), 0)}`).join(', ')}</td>
+                <td className="num"><b>{fmtNum(kg, 2)}</b></td>
+                <td>{whName(g.rows[0].fromWarehouse)}{g.rows[0].fromLocation ? <div className="small">{g.rows[0].fromLocation}</div> : null}</td>
+                <td className="small">{[...new Set(g.rows.map((a) => a.partyName || a.partyCode || a.toWarehouse).filter(Boolean))].join(', ')}</td>
+                <td>{fmtDate(g.rows[0].demurrageDate)}</td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
+      </div>
+      <ErrorBox error={err} />
+      <div className="form-actions"><button className="btn" onClick={() => onClose('')}>Hủy</button>
+        <button className="btn primary" disabled={busy || !pick.length || !agent} onClick={go}>{busy ? 'Đang gửi…' : `🛃 Gửi ${pick.length} cont khai HQ`}</button></div>
+    </Modal>
+  );
+}
+
+// Đơn vị khai HQ nhập Mã EIR / sửa số cont / báo không lấy được
+export function EirModal({ c, allocMap, mode = 'eir', onClose }) {
+  const { email, name } = useApp();
+  const user = { email, name };
+  const [f, setF] = useState({ contNo: c.contNo || '', eir: c.eir || '', emptyReturn: c.emptyReturn || '', emptyDeadline: c.emptyDeadline || '', agentNote: c.agentNote || '' });
+  const [same, setSame] = useState(true);
+  const [files, setFiles] = useState([]);
+  const [removeFiles, setRemove] = useState([]);
+  const [reason, setReason] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const addFiles = async (list) => {
+    setErr('');
+    try { const out = []; for (const x of list) out.push(await readAttach(x)); setFiles((a) => [...a, ...out]); } catch (e) { setErr(e.message); }
+  };
+  const go = async () => {
+    setErr('');
+    if (mode === 'fail') {
+      if (!reason.trim()) return setErr('Ghi lý do không lấy được cont.');
+      setBusy(true);
+      try { await failCont(c, reason.trim(), allocMap, user); onClose(true); } catch (e) { setErr(e.code === 'permission-denied' ? 'Không có quyền (dán lại firestore.rules mới).' : e.message); setBusy(false); }
+      return;
+    }
+    const contNo = same ? c.contNo : f.contNo.trim().toUpperCase();
+    if (!contNo) return setErr('Nhập số cont lấy được.');
+    if (!f.eir.trim()) return setErr('Nhập Mã EIR.');
+    if (!files.length && !kept.length) return setErr('Đính kèm file PDF Lệnh hạ rỗng.');
+    setBusy(true);
+    try { await saveEir(c, { ...f, contNo, removeFiles }, files, user); onClose(true); }
+    catch (e) { setErr(e.code === 'permission-denied' ? 'Không có quyền (dán lại firestore.rules mới).' : e.message); setBusy(false); }
+  };
+  const kg = (c.lines || []).reduce((s, l) => s + n(l.qtyKg), 0);
+  const kept = (c.files || []).filter((x) => !removeFiles.includes(x.id));
+  return (
+    <Modal title={mode === 'fail' ? `✖ Không lấy được cont ${c.contNo || ''}` : `🧾 Nhập EIR cont ${c.contNo || ''}`} onClose={() => onClose(false)} dirty={files.length > 0 || !!reason}>
+      <p className="small">Số CT {(c.bcts || []).join(', ') || '–'} · PO {(c.poIds || []).join(', ')} · {(c.lines || []).map((l) => `${l.item} ${fmtNum(n(l.qtyKg), 0)} kg`).join(', ')} · tổng <b>{fmtNum(kg, 2)} kg</b>
+        {(c.customsNos || []).length ? <> · tờ khai {(c.customsNos || []).join(', ')}</> : null}</p>
+      {mode === 'fail' ? (
+        <>
+          <p className="hint">Dòng kế hoạch <b>chưa tạo đơn</b> sẽ quay về "Tờ khai chưa phân bổ" để kế toán phân bổ lại. Dòng đã có SO / STO được đánh dấu đỏ để kế toán sửa đơn.</p>
+          <label className="field full"><span>Lý do <span className="req">*</span></span><input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder="VD: cont chưa dỡ khỏi tàu / bị giữ kiểm hóa" /></label>
+        </>
+      ) : (
+        <div className="form-grid">
+          <div className="field full">
+            <span>Số cont</span>
+            <div className="seg wrap">
+              <button type="button" className={same ? 'on' : ''} onClick={() => setSame(true)}>✓ Lấy đúng cont {c.contNo || '(chưa có số)'}</button>
+              <button type="button" className={!same ? 'on' : ''} onClick={() => setSame(false)}>✎ Lấy cont khác (sửa số cont)</button>
+            </div>
+            {!same && <input style={{ marginTop: 6 }} autoFocus value={f.contNo} onChange={(e) => set('contNo', e.target.value.toUpperCase())} placeholder="Số cont thực lấy, VD TCLU1234567" />}
+          </div>
+          <label className="field"><span>Mã EIR <span className="req">*</span></span><input autoFocus={same} value={f.eir} onChange={(e) => set('eir', e.target.value)} /></label>
+          <label className="field"><span>Nơi hạ rỗng (ghi chú, không bắt buộc)</span><input value={f.emptyReturn} onChange={(e) => set('emptyReturn', e.target.value)} placeholder="VD: ICD Phước Long 3" /></label>
+          <label className="field"><span>Hạn hạ rỗng</span><input type="date" value={f.emptyDeadline} onChange={(e) => set('emptyDeadline', e.target.value)} /></label>
+          <label className="field"><span>Ghi chú</span><input value={f.agentNote} onChange={(e) => set('agentNote', e.target.value)} /></label>
+          <div className="field full">
+            <span>📎 Lệnh hạ rỗng (file PDF của hãng tàu; ảnh chụp cũng được) <span className="req">*</span></span>
+            <input type="file" accept="image/*,application/pdf" multiple onChange={(e) => { addFiles([...e.target.files]); e.target.value = ''; }} />
+            <div className="small">
+              {kept.map((x) => <span key={x.id} style={{ marginRight: 8 }}>📎 {x.name} <button type="button" className="btn ghost sm" onClick={() => setRemove((r) => [...r, x.id])}>✕</button></span>)}
+              {files.map((x, i) => <span key={i} style={{ marginRight: 8 }}>🆕 {x.name} <button type="button" className="btn ghost sm" onClick={() => setFiles((a) => a.filter((_, j) => j !== i))}>✕</button></span>)}
+            </div>
+          </div>
+          {!same && f.contNo && f.contNo !== c.contNo && <p className="small full" style={{ color: 'var(--amber)' }}>Số cont {c.contNo || '(trống)'} → <b>{f.contNo}</b> sẽ được cập nhật vào kế hoạch phân bổ, SO / STO và Shipment; kế toán nhận tin nhắn.</p>}
+        </div>
+      )}
+      <ErrorBox error={err} />
+      <div className="form-actions"><button className="btn" onClick={() => onClose(false)}>Hủy</button>
+        <button className={'btn ' + (mode === 'fail' ? 'danger' : 'primary')} disabled={busy} onClick={go}>{busy ? 'Đang lưu…' : mode === 'fail' ? '✖ Báo không lấy được' : '✔ Lưu EIR'}</button></div>
+    </Modal>
+  );
+}

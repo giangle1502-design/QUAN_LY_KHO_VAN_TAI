@@ -22,7 +22,7 @@ const PARENT = { key: 'dm-all', title: '📚 Danh mục & thiết lập' };
 const isSub = (k) => k === 'thiet-lap' || k === 'quan-tri' || k.startsWith('dm:');
 
 export default function Layout() {
-  const { name, email, role, isAdmin, isSuper, can3PL, canDesign, hasRole, isSale: isSaleMe, logout, settings, fmtKey } = useApp();
+  const { name, email, role, isAdmin, isSuper, can3PL, canDesign, hasRole, isSale: isSaleMe, logout, settings, fmtKey, carrierDoc } = useApp();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
   const orderTab = (k) => ({ isActive }) => (isActive && (new URLSearchParams(loc.search).get('tab') || 'SO') === k ? 'active' : '');
@@ -151,6 +151,7 @@ export default function Layout() {
       { to: '/don-hang?tab=PO&new=1', cls: noActive, ico: '➕', label: 'Lập PO mới', show: canSO },
       { to: '/don-hang?tab=PO', cls: orderTab('PO'), ico: '🛒', label: 'Đơn mua (PO)' },
       { to: '/phan-bo', ico: '📋', label: 'Kế hoạch phân bổ hàng mua' },
+      { to: '/khai-hai-quan', ico: '🛃', label: 'Khai Hải Quan – lấy EIR (kho Cảng)', show: hasRole('ke_toan', 'kinh_doanh') },
       { to: '/kho/in', cls: srcTab(false), ico: '📝', label: 'Lập phiếu nhập kho', show: isAdmin },
       { to: '/don-hang?tab=cho-nhap', cls: slipTab('cho-nhap', ''), ico: '📥', label: 'IB · Danh sách đơn chờ nhập' },
       { to: '/don-hang?tab=RTV', cls: orderTab('RTV'), ico: '↩️', label: 'Danh sách PO trả hàng NCC (RTV)' },
@@ -402,6 +403,7 @@ export default function Layout() {
         </nav>
         ) : role === 'van_tai' ? (
         <nav>
+          {carrierDoc?.customsService === true && <NavLink to="/khai-hai-quan" onClick={close}><span className="ico">🛃</span>Chờ khai Hải Quan</NavLink>}
           <NavLink to="/van-tai?tab=chuyen" onClick={close}><span className="ico">🚛</span>Vận chuyển</NavLink>
           <NavLink to="/van-tai?tab=tinh-trang" onClick={close}><span className="ico">🚦</span>Tình trạng xe</NavLink>
           <NavLink to="/xe/giao-hang" onClick={close}><span className="ico">✅</span>Xác nhận giao hàng</NavLink>

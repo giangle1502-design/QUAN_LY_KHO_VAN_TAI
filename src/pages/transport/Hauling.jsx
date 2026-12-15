@@ -28,6 +28,8 @@ import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { JobCostModal, JobModal } from './JobBits';
 import { leaveJob } from '../../lib/jobs';
 import { carrierCodeOf } from '../../lib/carrierCode';
+import { byAllocMap, customsOfTrip } from '../../lib/customs';
+import { CustomsInfo } from '../../components/CustomsBits';
 
 // Vận chuyển theo chuyến: đơn cần chia xe → chuyến xe (tài xế xác nhận từng bước) → chi phí & cước
 const n = (v) => (v === '' || v == null ? 0 : Number(v) || 0);
@@ -240,11 +242,21 @@ function TripList({ trips, priv, orders = [] }) {
       updateDoc(doc(db, 'trips', t.id), { contNo: cs.join(', ') }).catch(() => {});
     }
   }, [isAdmin, trips, orders, oMap]);
-  const contLine = (t) => { const cs = contsOf(t); return cs.length ? <div>Số cont: <b className="mono cont-no">{cs.join(', ')}</b></div> : null; };
+  // Khai Hải Quan (kho Cảng): Mã EIR, lệnh hạ rỗng + nút Copy thông tin cont gửi tài xế
+  const customsAll = useCollection('customsConts').rows;
+  const hqByAlloc = useMemo(() => byAllocMap(customsAll), [customsAll]);
+  const hqOf = (t) => {
+    return customsOfTrip(t, hqByAlloc);
+  };
+  const contLine = (t) => {
+    const cs = contsOf(t);
+    const hq = hqOf(t);
+    return cs.length || hq.length ? <div>{cs.length ? <div>Số cont: <b className="mono cont-no">{cs.join(', ')}</b></div> : null}<CustomsInfo list={hq} plate={t.plate} carrier={carrierCodeOf(t)} /></div> : null;
+  };
   const list = trips.filter((t) => (!f.from || (t.plannedDate || '') >= f.from || ['planned'].includes(t.status)) && (!f.to || (t.plannedDate || '') <= f.to)
     && (f.status === '' || (f.status === 'active' ? !['completed', 'cancelled'].includes(t.status) : t.status === f.status))
     && (!f.carrier || t.carrier === f.carrier)
-    && (!f.q || [t.id, t.plate, t.driverName, t.idCard, t.warehouse, priv[t.id]?.threeplName, ...contsOf(t), ...(t.lines || []).flatMap((l) => [l.orderId, l.partyName, l.item, l.shipCode])].join(' ').toLowerCase().includes(f.q.toLowerCase())));
+    && (!f.q || [t.id, t.plate, t.driverName, t.idCard, t.warehouse, priv[t.id]?.threeplName, ...contsOf(t), ...hqOf(t).map((c) => c.eir), ...(t.lines || []).flatMap((l) => [l.orderId, l.partyName, l.item, l.shipCode])].join(' ').toLowerCase().includes(f.q.toLowerCase())));
   const setFF = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const picked = trips.filter((t) => pick[t.id]);
   const openJob = () => {
@@ -390,7 +402,7 @@ function TripList({ trips, priv, orders = [] }) {
               return (
                 <tr key={t.id} style={{ opacity: t.status === 'cancelled' ? 0.5 : 1 }}>
                   {canJob && <td>{t.status === 'planned' && !t.jobId ? <input type="checkbox" checked={!!pick[t.id]} onChange={() => setPick((m) => ({ ...m, [t.id]: !m[t.id] }))} /> : null}</td>}
-                  <td className="mono">{t.id}{t.selfPickup ? <div className="small">khách tự lấy</div> : null}{isAdminDone(t) ? <div className="small">admin tự hoàn thành</div> : null}{jobBadge(t)}</td><td className="mono cont-no">{contsOf(t).map((c) => <div key={c}>{c}</div>)}</td><td className="nowrap">{fmtDate(t.plannedDate)}</td><td>{t.warehouse}{t.pickup ? <div className="small">⚓ {t.pickupName || t.pickup}</div> : null}</td>
+                  <td className="mono">{t.id}{t.selfPickup ? <div className="small">khách tự lấy</div> : null}{isAdminDone(t) ? <div className="small">admin tự hoàn thành</div> : null}{jobBadge(t)}</td><td><div className="mono cont-no">{contsOf(t).map((c) => <div key={c}>{c}</div>)}</div><CustomsInfo list={hqOf(t)} plate={t.plate} carrier={carrierCodeOf(t)} /></td><td className="nowrap">{fmtDate(t.plannedDate)}</td><td>{t.warehouse}{t.pickup ? <div className="small">⚓ {t.pickupName || t.pickup}</div> : null}</td>
                   <td>{t.plate ? <b>{t.plate}</b> : <span className="small">{isInternal(c) ? 'chờ tài xế nhóm nhận' : 'chưa có xe'}</span>}{t.driverName ? <div className="small">{t.driverName}{t.driverPhone ? ` · ${t.driverPhone}` : ''}</div> : null}</td>
                   {!isCarrier && !isTpl && <td title={t.carrierName || ''}>{carrierCodeOf(t)}<div className="small">{kindText(c)}</div></td>}
                   {can3PL && <td>{isGHA(c) ? (p3?.threeplName || p3?.threepl || 'Xe nhà GHA') : ''}</td>}
