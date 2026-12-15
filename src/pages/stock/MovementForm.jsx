@@ -6,7 +6,7 @@ import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { RETURN_CONDITIONS } from '../../lib/orders';
 import { notifySlip } from '../../lib/chat';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { applyMovementToOrderPlans, applyMovementToPlan, cutPlanShort, planLeft, OPEN_PLAN } from '../../lib/shipPlans';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
@@ -32,7 +32,7 @@ import { QuickAdd, WithAdd } from '../../components/FormTools';
 import { ItemCode, ItemStockModal } from '../../components/ItemStock';
 import PalletChoice from '../../components/PalletChoice';
 import { cleanPallets, packingMode, palletError, palletLater, palletManaged } from '../../lib/pallets';
-import { OVER_CAP_CONFIRM, OVER_CAP_MSG, capacityCheck, hasCapacity, splitByCapacity, withStockOccupancy, DIFF_ITEM_MSG, otherItemsAt } from '../../lib/capacity';
+import { OVER_CAP_CONFIRM, OVER_CAP_MSG, capacityCheck, chooseLocationAt, hasCapacity, splitByCapacity, withStockOccupancy, DIFF_ITEM_MSG, otherItemsAt } from '../../lib/capacity';
 import Select from '../../components/Select';
 import LotListImport from '../../components/LotListImport';
 import { LOT_REQ_HINT, lotPickOrder, lotRequired } from '../../lib/lots';
@@ -760,7 +760,7 @@ function Form({ type }) {
     setTopped(lines.map((l, j) => (j === i ? { ...(need > 0.001 ? takeFrom(x, need) : { ...stockLine(), stockId: x._id }), ...keepNo } : l)));
   };
   // Sức chứa vị trí (phiếu nhập): dòng vượt chỗ trống phải chia dòng hoặc tích xác nhận
-  const caps = type === 'in' ? capacityCheck(lines, locations) : [];
+  const caps = type === 'in' ? capacityCheck(lines, locations, itemMap) : [];
   const [overOk, setOverOk] = useState(false);
 
   // Dòng tồn sắp xếp FIFO (nhập trước xuất trước), trong 1 vị trí lot ít trước
@@ -1817,7 +1817,8 @@ function Form({ type }) {
           <div key={i} className="mv-line">
             {type === 'in' ? (<>{extra.length > 0 && <span className="badge" title="Dòng này nhập cho đơn" style={{ alignSelf: 'center' }}>{l.orderId || order?.id}</span>}
               <InLine l={l} set={(p) => setLine(i, p)} itemMap={itemMap} items={items} locations={locations} statuses={statuses} pledgees={pledgees} wh={whCode} party={source === 'STO' ? undefined : String(head.partyCode || '').trim()}
-                cap={caps[i]} onSplit={() => setLines((ls) => splitLineAt(ls, i, caps[i]))} /></>
+                cap={caps[i]} onSplit={() => setLines((ls) => splitLineAt(ls, i, caps[i]))}
+                onLocation={(v) => setLines(chooseLocationAt(lines, i, v, locations, itemMap, (m) => window.confirm(m)))} /></>
             ) : (
               <>{extra.length > 0 && <span className="badge" title="Dòng này xuất cho đơn" style={{ alignSelf: 'center' }}>{l.orderId || order?.id}</span>}<StockLine type={type} slipCo={type === 'out' ? head.company : ''} l={l} set={(p) => setLine(i, p)} onPickOut={type === 'out' && order ? (x) => pickOutStock(i, x) : null} rows={stockRows} byId={stockById} blocked={blocked} releasable={releasable} onStock={setStockItem} itemMap={itemMap}
                 locations={locations} statuses={statuses} pledgees={pledgees} /></>
@@ -2034,7 +2035,7 @@ function QtyFields({ l, onKg, onPallets, onBags }) {
 // Bên nhận thế chấp mặc định cho hàng HTC: Techcombank (mã / tên có "Tech" hoặc "TCB") — quy tắc của người dùng
 export const defaultPledgee = (pledgees) => (pledgees || []).find((p) => /tech|\btcb\b/i.test(`${p.code} ${p.name}`))?.code || '';
 
-export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap, onSplit, party }) {
+export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap, onSplit, onLocation, party }) {
   const it = itemMap.get(l.item);
   // Hàng HTC chưa chọn bên nhận thế chấp (đơn ghi HTC, hoặc đơn chưa ghi rồi chọn HTC khi nhập): tự điền Tech
   const techPl = defaultPledgee(pledgees);
@@ -2045,7 +2046,16 @@ export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap
   const setKg = (v) => {
     const kg = v === '' ? '' : r3(num(v));
     const bags = kg !== '' && num(it?.bagWeight) ? r3(kg / num(it.bagWeight)) : '';
-    set({ kgTxt: v, kg, bags: bags === '' ? l.bags : bags, pallets: bags === '' ? l.pallets : suggestPallets(it, bags) });
+    // Mã hàng chỉ khai báo kg/pallet (không có kg/bao): pallet quy đổi thẳng từ kg
+    const byKg = bags === '' && kg !== '' ? estPallets(it, { kg }) : 0;
+    set({ kgTxt: v, kg, bags: bags === '' ? l.bags : bags, pallets: bags === '' ? (byKg || l.pallets) : suggestPallets(it, bags) });
+  };
+  // Vừa lưu quy cách cho mã hàng: tính lại pallet / bao của dòng theo quy cách mới
+  const onSpec = (spec) => {
+    const x = { ...it, ...spec };
+    const bags = num(l.bags) ? num(l.bags) : num(l.kg) && num(x.bagWeight) ? r3(num(l.kg) / num(x.bagWeight)) : '';
+    const pallets = bags !== '' ? suggestPallets(x, bags) : estPallets(x, { kg: l.kg });
+    set({ ...(bags !== '' ? { bags } : {}), ...(pallets ? { pallets } : {}) });
   };
   const setPallets = (v) => {
     const per = num(it?.bagsPerLayer) * num(it?.layersPerPallet);
@@ -2064,7 +2074,8 @@ export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap
         <Field label="NSX"><input type="date" value={l.mfgDate} onChange={(e) => set({ mfgDate: e.target.value })} /></Field>
         <Field label="HSD"><input type="date" value={l.expDate} onChange={(e) => set({ expDate: e.target.value })} /></Field>
       </>}
-      <Field label="Vị trí" required><LocationSelect value={l.location} onChange={(v) => set({ location: v })} locations={locations} wh={wh} item={l.item} party={party} />
+      <Field label="Vị trí" required><LocationSelect value={l.location} onChange={(v) => (onLocation ? onLocation(v) : set({ location: v }))} locations={locations} wh={wh} item={l.item} party={party} />
+        {cap?.acked && <small className="small" style={{ color: 'var(--amber)' }}>Đã xác nhận nhập vượt: {l.location} còn trống {fmtNum(cap.free, 2)}/{fmtNum(cap.capacity)}, dòng này {fmtNum(cap.need, 2)} pallet</small>}
         {(() => { const o = otherItemsAt(locations.find((x) => x.code === l.location), l.item); return o && <small className="small" style={{ color: 'var(--amber)' }}>⚠ Vị trí {l.location} đang chứa mã khác: {o.join(', ')}</small>; })()}
         {/* Phiếu nhập ghi tồn ngay khi lưu: kho chưa chọn / kho chưa khai báo vị trí thì nói rõ cách làm */}
         {wh === '' && <small className="small" style={{ color: 'var(--amber)' }}>Chọn kho nhập ở ô Kho phía trên trước</small>}
@@ -2094,7 +2105,69 @@ export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap
         </Field>
       )}
       <QtyFields l={l} onKg={setKg} onPallets={setPallets} onBags={setBags} />
+      {it && <ItemSpec it={it} onSaved={onSpec} />}
       {cap?.over && <CapWarn cap={cap} onSplit={onSplit} />}
+    </div>
+  );
+}
+
+// Quy cách mã hàng ngay trên dòng phiếu nhập: mã chưa có quy cách thì mở sẵn ô nhập, lưu thẳng vào danh mục Mã hàng
+// (không phải quay lại danh mục). Pallet của dòng tự tính lại theo quy cách vừa lưu.
+const hasSpec = (it) => !!(num(it?.bagsPerLayer) * num(it?.layersPerPallet) || num(it?.palletWeight));
+export function ItemSpec({ it, onSaved }) {
+  const { email, isAdmin, hasRole } = useApp();
+  const missing = !hasSpec(it);
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const canEdit = isAdmin || hasRole('thu_kho', 'ke_toan', 'kinh_doanh');
+  useEffect(() => { setF({ bagWeight: it.bagWeight ?? '', bagsPerLayer: it.bagsPerLayer ?? '', layersPerPallet: it.layersPerPallet ?? '', palletWeight: it.palletWeight ?? '' }); setErr(''); }, [it.code, open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const per = num(f.bagsPerLayer) * num(f.layersPerPallet);
+  const autoPw = per * num(f.bagWeight);
+  const txt = (x) => {
+    const p = num(x.bagsPerLayer) * num(x.layersPerPallet);
+    const pw = num(x.palletWeight) || p * num(x.bagWeight);
+    return [num(x.bagWeight) && `${fmtNum(x.bagWeight)} kg/bao`, p && `${fmtNum(x.bagsPerLayer)} bao/lớp × ${fmtNum(x.layersPerPallet)} lớp = ${fmtNum(p)} bao/pallet`, pw && `${fmtNum(pw)} kg/pallet`].filter(Boolean).join(' · ');
+  };
+  const save = async () => {
+    const v = (k) => (f[k] === '' || f[k] == null ? null : num(f[k]));
+    if (!(per || num(f.palletWeight))) return setErr('Nhập Số bao/lớp + Số lớp/pallet, hoặc Kg/pallet');
+    if (['bagWeight', 'bagsPerLayer', 'layersPerPallet', 'palletWeight'].some((k) => v(k) != null && v(k) <= 0)) return setErr('Các số phải lớn hơn 0');
+    const spec = { bagWeight: v('bagWeight'), bagsPerLayer: v('bagsPerLayer'), layersPerPallet: v('layersPerPallet'), palletWeight: autoPw || v('palletWeight') };
+    setBusy(true); setErr('');
+    try {
+      await updateDoc(doc(db, 'items', String(it.code).replace(/\//g, '_')), { ...spec, updatedAt: serverTimestamp(), updatedBy: email });
+      onSaved(spec); setOpen(false);
+    } catch (e) {
+      setErr(/permission/i.test(e.message) ? 'Chưa có quyền lưu quy cách (quản trị cần dán lại Rules Firestore mới)' : `Không lưu được: ${e.message}`);
+    } finally { setBusy(false); }
+    return null;
+  };
+  if (!open) {
+    return (
+      <div className="small" style={{ gridColumn: '1 / -1', color: missing ? 'var(--amber)' : undefined }}>
+        {missing ? <>⚠ Mã {it.code} chưa có quy cách đóng gói: phải gõ số pallet tay. </> : <>Quy cách {it.code}: {txt(it)} </>}
+        {canEdit && <button type="button" className={`btn sm${missing ? ' primary' : ''}`} onClick={() => setOpen(true)}>⚙ {missing ? 'Thiết lập quy cách' : 'Sửa'}</button>}
+      </div>
+    );
+  }
+  const inp = (k, label, ph) => (
+    <label className="small" style={{ display: 'inline-flex', flexDirection: 'column', gap: 2 }}>{label}
+      <input type="number" step="any" min="0" value={f[k]} placeholder={ph} style={{ width: 110 }} onChange={(e) => setF((o) => ({ ...o, [k]: e.target.value }))}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } }} />
+    </label>
+  );
+  return (
+    <div className="card" style={{ gridColumn: '1 / -1', margin: 0, padding: 8, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+      <b className="small" style={{ width: '100%' }}>⚙ Quy cách mã {it.code} (lưu vào danh mục Mã hàng, dùng cho mọi phiếu sau)</b>
+      {inp('bagWeight', 'Kg/bao', 'VD 25')}
+      {inp('bagsPerLayer', 'Số bao/lớp', 'VD 5')}
+      {inp('layersPerPallet', 'Số lớp/pallet', 'VD 11')}
+      {autoPw ? <span className="small">= {fmtNum(per)} bao, <b>{fmtNum(autoPw)} kg</b>/pallet</span> : inp('palletWeight', 'Hoặc Kg/pallet', 'VD 1375')}
+      <button type="button" className="btn sm primary" disabled={busy} onClick={save}>{busy ? 'Đang lưu…' : 'Lưu quy cách'}</button>
+      <button type="button" className="btn sm" onClick={() => setOpen(false)}>Hủy</button>
+      {err && <small className="small" style={{ color: 'var(--red)', width: '100%' }}>{err}</small>}
     </div>
   );
 }

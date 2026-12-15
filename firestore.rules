@@ -615,6 +615,9 @@ service cloud.firestore {
         'locations', 'docks', 'reasons', 'carriers', 'vehicles', 'drivers', 'codeRules', 'freightRates', 'pallets', 'pickupPoints', 'handlers', 'contPickups', 'carrierAliases'];
       // Kinh doanh, kế toán thêm/sửa nhanh khách hàng, địa chỉ giao, mã hàng ngay khi lập đơn (không xóa)
       allow create, update: if coll in ['partners', 'soldto', 'shipto', 'items', 'suppliers'] && (hasRole('kinh_doanh') || hasRole('ke_toan'));
+      // Thủ kho thiết lập quy cách đóng gói của mã hàng ngay trên phiếu nhập (chỉ các trường quy cách) — LE 15/12/2026
+      allow update: if coll == 'items' && hasRole('thu_kho')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bagWeight', 'bagsPerLayer', 'layersPerPallet', 'palletWeight', 'updatedAt', 'updatedBy']);
       // Kế toán quản lý bảng giá cước
       allow create, update: if coll == 'freightRates' && hasRole('ke_toan');
       // Điểm nhận hàng (cảng…): điều phối vận tải, kế toán thêm nhanh khi nhập chuyến
