@@ -61,7 +61,8 @@ export function Modal({ title, onClose, children, wide, dirty, cls }) {
     return () => window.removeEventListener('keydown', h);
   }, [close]);
   return createPortal(
-    <div ref={ref} className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    // Không đóng khi bấm ra ngoài (nền mờ): chỉ đóng bằng ✕ Đóng hoặc Esc, tránh mất dữ liệu đang nhập
+    <div ref={ref} className="modal-bg">
       <div className={'modal' + (wide ? ' wide' : '') + (cls ? ` ${cls}` : '')}>
         <div className="modal-head">
           <h3>{title}</h3>
