@@ -33,6 +33,7 @@ export const TCODES = {
   '/don-hang?tab=PO&new=1': 'PON',
   '/don-hang?tab=PO': 'PO',
   '/phan-bo': 'PB',
+  '/khai-hai-quan': 'HQ',
   '/kho/in': 'PN',
   '/don-hang?tab=cho-nhap': 'IB',
   '/don-hang?tab=RTV': 'RTV',

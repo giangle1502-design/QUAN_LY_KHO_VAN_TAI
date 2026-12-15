@@ -21,6 +21,10 @@ import { GiveCarrierModal, TransportCell, useAllocTransport } from './AllocTrans
 import { orderCols } from '../../lib/colOrder';
 import Select from '../../components/Select';
 import { isSaleUser, salesFor } from '../../lib/plasticSales';
+import { canSendCustoms } from '../../lib/customs';
+import { isPortWh } from '../../lib/whGroups';
+import { ContShare, CustomsBadge, SendCustomsModal } from '../../components/CustomsBits';
+import { useCustomsSync } from './Customs';
 
 // PO nhập khẩu đã có tờ khai (PO Nội địa không phân bổ)
 export const hasCustoms = (o) => !!String(o?.customsNo || '').trim() && norm(o?.importKind || '') !== 'noi dia';
@@ -392,6 +396,7 @@ function PlanSummary({ rows, whName, open, setOpen, onPick }) {
 
 // Cột thêm của kế hoạch (sheet Cost cont): người dùng tự bật / tắt, kéo đổi thứ tự trong ⚙ Cột hiển thị
 const EXTRA_COLS = [
+  { key: 'customs', label: '🛃 Khai HQ / EIR (kho Cảng)' },
   { key: 'transport', label: '🚚 Vận tải (giao đơn vị vận tải)' },
   { key: 'contType', label: 'Loại cont' },
   { key: 'demurrageDate', label: 'Hạn lưu bãi' },
@@ -404,8 +409,13 @@ const CONT_INFO = ['contType', 'demurrageDate', 'detentionDate'];
 const CONT_TYPES = ["20'DC", "40'DC", "40'HC", "45'HC", "20'RF", "40'RF"];
 
 function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canManage, user, received }) {
-  const { isSuper, isAdmin } = useApp();
+  const { isSuper, isAdmin, hasRole } = useApp();
   const tr = useAllocTransport(allocs, orderMap);
+  // Khai Hải Quan lấy EIR (chỉ cont lấy ở kho Cảng)
+  const customsList = useCollection('customsConts').rows;
+  const customsMap = useMemo(() => new Map(customsList.map((c) => [c.id, c])), [customsList]);
+  useCustomsSync(customsList, isAdmin || hasRole('ke_toan'), user);
+  const [sendHQ, setSendHQ] = useState(null);
   const [give, setGive] = useState(null); // dòng chờ giao vận tải → hộp Giao đơn vị vận tải
   const [xHidden, setXHidden] = usePref('alloc-extra-hidden2', []);
   const [xOrder, setXOrder] = usePref('alloc-extra-order', []);
@@ -498,6 +508,24 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
     const v = (k) => { const vals = [...new Set(list.map((x) => x[k] || ''))]; return vals.length === 1 ? vals[0] : ''; };
     const editInfo = canManage && list.some((x) => x.st !== 'cancelled');
     const saveInfo = (patch) => (g ? saveGroup(g, patch) : save(a, patch));
+    if (c.key === 'customs') {
+      const list = g ? g.rows : [a];
+      if (!g && a.contNo && sameContSub(a)) return <td key={c.key} />;
+      if (!list.some((x) => isPortWh(x.fromWarehouse))) return <td key={c.key} className="small" title="Kho Ngoại quan / kho khác: khai tổng 1 bộ, không cần cont / EIR">–</td>;
+      const live = list.filter((x) => x.st !== 'cancelled' || x.customsStatus === 'failed');
+      const cd = customsMap.get(live.find((x) => x.customsId)?.customsId);
+      const st = live.find((x) => x.customsStatus)?.customsStatus || '';
+      const sendable = live.filter(canSendCustoms);
+      return (
+        <td key={c.key} className="small">
+          {st && <CustomsBadge st={st} title={cd ? `Gửi ${cd.agent} lúc ${String(cd.sentAt || '').slice(0, 16).replace('T', ' ')}` : ''} />}
+          {st === 'done' && cd && <div>EIR <b className="mono">{cd.eir}</b>{cd.contNoSent && cd.contNoSent !== cd.contNo ? <span style={{ color: 'var(--amber)' }}> (đổi cont từ {cd.contNoSent})</span> : null}<div><ContShare c={cd} carrier={cd.carrier} /></div></div>}
+          {st === 'waiting' && cd && <div>{cd.agent} đang lấy EIR</div>}
+          {st === 'failed' && <div style={{ color: 'var(--red)' }}>{cd?.failReason}{live.some((x) => x.orderId) ? ' · sửa / hủy dòng đơn rồi phân bổ lại' : ''}</div>}
+          {canManage && sendable.length > 0 && <button type="button" className="btn sm" onClick={() => setSendHQ(sendable)}>🛃 Gửi khai HQ</button>}
+        </td>
+      );
+    }
     if (c.key === 'transport') {
       if (!g) return <td key={c.key}><TransportCell a={a} tr={tr} canGive={isAdmin} hideBtn={!!a.contNo && sameContSub(a)} onGive={() => setGive([tr.pending.get(a._id)])} /></td>;
       const p = g.rows.map((x) => tr.pending.get(x._id)).filter(Boolean);
@@ -556,6 +584,14 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
         {(filter !== 'draft' || dest || itemF || whF) && <span className="small" title="Bộ lọc được nhớ cho lần mở sau">💾 Đã lưu bộ lọc <button type="button" className="btn sm ghost" onClick={() => { setFilter('draft'); setDest(''); setItemF(''); setWhF(''); }}>↺ Về mặc định</button></span>}
         <div className="actions" style={{ marginLeft: 'auto' }}>
           <button className="btn" onClick={exportExcel}>⬇ Excel</button>
+          {canManage && (() => {
+            const cand = rows.filter(canSendCustoms);
+            const selC = cand.filter((a) => sel.has(a._id));
+            const list = selC.length ? selC : cand;
+            return <button className="btn" disabled={!list.length} onClick={() => setSendHQ(list)}
+              title={list.length ? 'Gửi cont (kho Cảng) cho đơn vị khai Hải Quan lấy EIR. Có tick dòng thì chỉ gửi dòng đã tick.' : 'Không có cont kho Cảng nào chưa gửi khai HQ trong các dòng đang hiển thị'}>
+              🛃 Gửi khai HQ{list.length ? ` (${new Set(list.map((a) => a.contNo || a._id)).size} cont)` : ''}</button>;
+          })()}
           {canManage && <button className="btn cont-btn" onClick={() => setContAdd('new')} title="1 cont gồm nhiều mã hàng / nhiều dòng PO">📦 Lập cont nhiều mã hàng</button>}
           {canManage && <button className="btn primary" disabled={!picked.length} onClick={() => setCreating(true)}>Tạo đơn từ {picked.length} dòng đã chọn</button>}
           {canManage && <button className="btn primary" disabled={!isAdmin || !pendingShown.length} onClick={() => setGive(pendingShown)}
@@ -601,7 +637,8 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
       </div>
       {creating && <CreateOrders rows={picked} cats={cats} user={user} onClose={(m) => { setCreating(false); if (m) { setMsg(m); setSel(new Set()); } }} />}
       {attach && <AttachModal a={attach} orders={orders} allocs={allocs} user={user} onClose={() => setAttach(null)} />}
-      {give && <GiveCarrierModal rows={give} allocs={allocs} cats={cats} user={user} onClose={(m) => { setGive(null); if (m) setMsg(m); }} />}
+      {sendHQ && <SendCustomsModal rows={sendHQ} posMap={orderMap} user={user} onClose={(m) => { setSendHQ(null); if (m) setMsg(m); }} />}
+      {give && <GiveCarrierModal rows={give} allocs={allocs} customs={customsMap} cats={cats} user={user} onClose={(m) => { setGive(null); if (m) setMsg(m); }} />}
       {contAdd && <ContModal base={contAdd === 'new' ? null : contAdd} pos={pos} allocated={allocated} user={user} onClose={() => setContAdd(null)} />}
     </div>
   );

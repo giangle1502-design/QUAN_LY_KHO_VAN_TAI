@@ -1,0 +1,149 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useApp } from '../../context/AppContext';
+import { useCollection } from '../../lib/hooks';
+import { CUSTOMS_ST, recallCustoms, syncCustomsDoc } from '../../lib/customs';
+import { whLabel } from '../../lib/whGroups';
+import { exportSheets } from '../../lib/excel';
+import { fmtDate, fmtNum, norm, today } from '../../lib/utils';
+import { fmtTime } from '../../lib/trips';
+import { CloseButton, ErrorBox } from '../../components/ui';
+import { CompanyPicker } from '../../components/TripBits';
+import Select from '../../components/Select';
+import { ContShare, CustomsBadge, EirModal, FileLinks } from '../../components/CustomsBits';
+import { ReportTable, toSheet } from '../reports/Reports';
+
+// ============================================================================
+// 🛃 Chờ khai Hải Quan (/khai-hai-quan): danh sách cont kế toán gửi từ Kế hoạch phân bổ (kho Cảng).
+// Đơn vị khai HQ (Đơn vị vận tải tick "Khai dịch vụ Hải Quan") chỉ thấy cont gửi cho mình: nhập Mã EIR, lệnh hạ rỗng,
+// đính kèm phiếu hạ rỗng; lấy cont khác thì sửa số cont; không lấy được thì báo về kế hoạch.
+// Kế toán / quản trị thấy tất cả, thu hồi yêu cầu gửi nhầm, copy thông tin cont gửi tài xế.
+// ============================================================================
+
+const n = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? 0 : Number(v));
+const TABS = [['waiting', '⏳ Chờ khai HQ'], ['done', '✅ Đã có EIR'], ['failed', '⚠ Không lấy được'], ['', 'Tất cả']];
+
+// Máy kế toán / quản trị: cont đã có EIR → đổi số cont trên đơn + Shipment, ghi EIR vào Shipment (link tài xế)
+export function useCustomsSync(list, enabled, user) {
+  const done = useRef(new Set());
+  useEffect(() => {
+    if (!enabled) return;
+    (async () => {
+      for (const c of list) {
+        if (c.status !== 'done' || c.synced || done.current.has(c.id)) continue;
+        done.current.add(c.id);
+        try { await syncCustomsDoc(c, user); } catch (e) { console.warn('Đồng bộ khai HQ', c.id, e); }
+      }
+    })();
+  }, [list, enabled]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+export default function Customs() {
+  const { isAdmin, hasRole, role, myCarrier, carrierDoc, email, name } = useApp();
+  const user = { email, name };
+  const office = isAdmin || hasRole('ke_toan', 'kinh_doanh');
+  const agentMode = role === 'van_tai' && carrierDoc?.customsService === true;
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') ?? 'waiting';
+  const { rows: all, error } = useCollection(office || agentMode ? 'customsConts' : '');
+  const allocs = useCollection(office || agentMode ? 'allocations' : '').rows;
+  const allocMap = useMemo(() => new Map(allocs.map((a) => [a._id, a])), [allocs]);
+  const carriers = useCollection('carriers').rows;
+  const [co, setCo] = useState('');
+  const [agentF, setAgentF] = useState('');
+  const [q, setQ] = useState(params.get('q') || '');
+  const [modal, setModal] = useState(null);
+  const [err, setErr] = useState('');
+  useCustomsSync(all, office && (isAdmin || hasRole('ke_toan')), user);
+
+  const mine = useMemo(() => all.filter((c) => (agentMode && !office ? c.agent === myCarrier : true)), [all, agentMode, office, myCarrier]);
+  const count = (st) => mine.filter((c) => (st ? c.status === st : c.status !== 'recalled')).length;
+  const rows = useMemo(() => {
+    const f = norm(q);
+    return mine.filter((c) => (tab ? c.status === tab : true) && (!co || c.company === co) && (!agentF || c.agent === agentF))
+      .map((c) => {
+        const kg = (c.lines || []).reduce((s, l) => s + n(l.qtyKg), 0);
+        return {
+          ...c, _k: c.id, kg, items: [...new Set((c.lines || []).map((l) => l.item))].join(', '),
+          itemsQty: (c.lines || []).map((l) => `${l.item} ${fmtNum(n(l.qtyKg), 0)}`).join(', '),
+          bct: (c.bcts || []).join(', '), po: (c.poIds || []).join(', '), tk: (c.customsNos || []).join(', '),
+          orders: [...new Set((c.lines || []).map((l) => l.orderId).filter(Boolean))].join(', '),
+          from: whLabel(c.fromWarehouse) + (c.fromLocation ? ` · ${c.fromLocation}` : ''),
+          stLabel: CUSTOMS_ST[c.status]?.label || c.status, changed: c.contNoSent && c.contNo !== c.contNoSent ? c.contNoSent : '',
+          sentDay: String(c.sentAt || '').slice(0, 10), filesN: (c.files || []).length,
+        };
+      })
+      .filter((r) => !f || norm([r.contNo, r.contNoSent, r.eir, r.bct, r.po, r.tk, r.items, r.agent, r.dest, r.from, r.orders, r.supplier, r.emptyReturn].join(' ')).includes(f))
+      .sort((a, b) => String(a.demurrageDate || '9999').localeCompare(String(b.demurrageDate || '9999')) || String(b.sentAt).localeCompare(String(a.sentAt)));
+  }, [mine, tab, co, agentF, q]);
+
+  const recall = async (c) => {
+    if (!window.confirm(`Thu hồi yêu cầu khai HQ cont ${c.contNo || ''}? Đơn vị khai HQ sẽ không thấy cont này nữa.`)) return;
+    setErr('');
+    try { await recallCustoms(c, user); } catch (e) { setErr(e.message); }
+  };
+  const canAgent = (c) => (agentMode && c.agent === myCarrier) || isAdmin;
+  const COLS = [
+    { key: 'stLabel', label: 'Tình trạng', nowrap: true, render: (r) => <CustomsBadge st={r.status} /> },
+    { key: 'act', label: 'Thao tác', excel: () => '', render: (r) => (
+      <span className="actions nowrap">
+        {canAgent(r) && r.status === 'waiting' && <button className="btn sm primary" onClick={() => setModal({ c: r, mode: 'eir' })}>🧾 Nhập EIR</button>}
+        {canAgent(r) && r.status === 'waiting' && <button className="btn sm danger" onClick={() => setModal({ c: r, mode: 'fail' })}>✖ Không lấy được</button>}
+        {canAgent(r) && r.status === 'done' && <button className="btn sm" onClick={() => setModal({ c: r, mode: 'eir' })}>✎ Sửa EIR</button>}
+        {r.status === 'done' && <ContShare c={r} carrier={r.carrier} />}
+        {office && r.status === 'waiting' && <button className="btn sm ghost" onClick={() => recall(r)}>↩ Thu hồi</button>}
+      </span>) },
+    { key: 'contNo', label: 'Số cont', nowrap: true, render: (r) => <><b className="mono cont-no">{r.contNo || '–'}</b>{r.contType ? <div className="small">{r.contType}</div> : null}
+      {r.changed ? <div className="small" style={{ color: 'var(--amber)' }}>gửi: {r.changed}</div> : null}</> },
+    { key: 'eir', label: 'Mã EIR', nowrap: true, render: (r) => (r.eir ? <b className="mono">{r.eir}</b> : '') },
+    { key: 'filesN', label: 'Lệnh hạ rỗng (PDF)', render: (r) => <><FileLinks c={r} small />{r.emptyDeadline ? <div className="small">hạn {fmtDate(r.emptyDeadline)}</div> : null}</>, excel: (r) => (r.filesN ? `${r.filesN} file` : '') },
+    { key: 'emptyReturn', label: 'Nơi hạ rỗng', hideDefault: true },
+    { key: 'emptyDeadline', label: 'Hạn hạ rỗng', date: true, hideDefault: true },
+    { key: 'bct', label: 'Số PO (Bộ CT)', nowrap: true },
+    { key: 'po', label: 'Mã PO hệ thống', hideDefault: true },
+    { key: 'tk', label: 'Số tờ khai' },
+    { key: 'items', label: 'Mã hàng' },
+    { key: 'itemsQty', label: 'Mã hàng + SL (kg)', hideDefault: true },
+    { key: 'kg', label: 'SL theo cont (kg)', num: true, sum: true },
+    { key: 'company', label: 'Pháp nhân', nowrap: true },
+    { key: 'supplier', label: 'Nhà cung cấp', hideDefault: true },
+    { key: 'from', label: 'Lấy cont tại' },
+    { key: 'dest', label: 'Giao đến' },
+    { key: 'demurrageDate', label: 'Hạn lưu bãi', date: true, nowrap: true },
+    { key: 'detentionDate', label: 'Hạn lưu cont', date: true, nowrap: true, hideDefault: true },
+    { key: 'agent', label: 'Đơn vị khai HQ', nowrap: true, render: (r) => <span title={r.agentName}>{r.agent}</span> },
+    { key: 'carrier', label: 'Nhà vận chuyển', nowrap: true },
+    { key: 'orders', label: 'Số đơn (SO / STO)', hideDefault: true },
+    { key: 'note', label: 'Ghi chú kế toán' },
+    { key: 'agentNote', label: 'Ghi chú khai HQ', hideDefault: true },
+    { key: 'failReason', label: 'Lý do không lấy được', hideDefault: true },
+    { key: 'sentAt', label: 'Ngày gửi', nowrap: true, render: (r) => fmtTime(r.sentAt), excel: (r) => fmtTime(r.sentAt), sortVal: (r) => r.sentAt || '' },
+    { key: 'sentByName', label: 'Người gửi', hideDefault: true },
+    { key: 'doneAt', label: 'Ngày có EIR', nowrap: true, hideDefault: true, render: (r) => fmtTime(r.doneAt), excel: (r) => fmtTime(r.doneAt), sortVal: (r) => r.doneAt || '' },
+  ];
+  const agents = carriers.filter((c) => c.customsService === true);
+  if (!office && !agentMode) return <div className="card">Chỉ kế toán, quản trị và đơn vị khai Hải Quan dùng mục này.</div>;
+  return (
+    <div>
+      <div className="page-head">
+        <h1>🛃 Khai Hải Quan – lấy EIR</h1>
+        <div className="actions">
+          <button className="btn" onClick={() => exportSheets(`Khai_HQ_${today()}`, { 'Khai HQ': toSheet(COLS, rows) })}>⬇ Excel</button>
+          <CloseButton />
+        </div>
+      </div>
+      <p className="hint">Chỉ cont hàng ở <b>kho Cảng</b> (kế toán gửi từ Kế hoạch phân bổ). Lấy đúng cont: bấm <b>🧾 Nhập EIR</b>, nhập Mã EIR và đính kèm <b>file PDF Lệnh hạ rỗng</b>. Lấy cont khác: chọn <b>Lấy cont khác</b> và sửa số cont. Không lấy được: bấm <b>✖ Không lấy được</b>, cont quay về kế hoạch phân bổ.</p>
+      <div className="seg wrap" style={{ marginBottom: 8 }}>
+        {TABS.map(([k, l]) => <button key={k} type="button" className={tab === k ? 'on' : ''} onClick={() => setParams(k ? { tab: k } : { tab: '' })}>{l} ({count(k)})</button>)}
+      </div>
+      <div className="filters">
+        {office && <CompanyPicker value={co} onChange={setCo} />}
+        {office && <Select value={agentF} onChange={(e) => setAgentF(e.target.value)}><option value="">Mọi đơn vị khai HQ</option>{agents.map((c) => <option key={c.code} value={c.code}>{c.code} – {c.name}</option>)}</Select>}
+        <input type="search" style={{ flex: 1, minWidth: 260 }} placeholder="🔎 Số cont, Mã EIR, Số PO (Bộ CT), tờ khai, mã hàng, nơi giao…" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      <ErrorBox error={error || err} />
+      <ReportTable id="khai-hq" cols={COLS} rows={rows} defaultSort={[]} empty={tab === 'waiting' ? 'Không có cont nào chờ khai Hải Quan.' : 'Không có dữ liệu.'} />
+      {modal && <EirModal c={modal.c} mode={modal.mode} allocMap={allocMap} onClose={() => setModal(null)} />}
+    </div>
+  );
+}

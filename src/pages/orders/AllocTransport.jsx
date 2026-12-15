@@ -8,6 +8,8 @@ import { STATUS_META } from '../../lib/trips';
 import { fmtDate, fmtNum, today } from '../../lib/utils';
 import { ErrorBox, Modal } from '../../components/ui';
 import { carrierCodeOf } from '../../lib/carrierCode';
+import { isPortWh } from '../../lib/whGroups';
+import { CustomsBadge } from '../../components/CustomsBits';
 
 // ============================================================================
 // Kế hoạch phân bổ → "Giao đơn vị vận tải" (sheet Cost cont: mỗi cont 1 xe)
@@ -96,7 +98,7 @@ function groupRows(rows, allocMap) {
   });
 }
 
-export function GiveCarrierModal({ rows, allocs, cats, user, onClose }) {
+export function GiveCarrierModal({ rows, allocs, cats, user, onClose, customs = new Map() }) {
   const allocMap = useMemo(() => new Map(allocs.map((a) => [a._id, a])), [allocs]);
   const groups = useMemo(() => groupRows(rows, allocMap), [rows, allocMap]);
   const [on, setOn] = useState(() => Object.fromEntries(groups.map((g) => [g.key, true])));
@@ -108,6 +110,10 @@ export function GiveCarrierModal({ rows, allocs, cats, user, onClose }) {
   const wh = (c) => (cats.warehouses || []).find((x) => x.code === c);
   // Admin tự hoàn thành (Grab, Lalamove…): admin tự lo, không tạo Shipment / không chuyển qua vận tải
   const pick = groups.filter((g) => on[g.key] && !isAdminDone(car(g.carrier)));
+  // Cont lấy ở kho Cảng: nên có Mã EIR (đơn vị khai HQ đã lấy đúng cont) trước khi giao vận tải
+  const hqOf = (g) => customs.get(g.allocs.find((a) => a.customsId)?.customsId);
+  const noEir = (g) => isPortWh(g.warehouse) && hqOf(g)?.status !== 'done';
+  const nNoEir = pick.filter(noEir).length;
   const go = async () => {
     setErr('');
     const bad = pick.find((g) => !car(g.carrier));
@@ -140,11 +146,12 @@ export function GiveCarrierModal({ rows, allocs, cats, user, onClose }) {
       <div className="table-wrap">
         <table>
           <thead><tr><th><input type="checkbox" checked={pick.length === groups.length} onChange={(e) => setOn(Object.fromEntries(groups.map((g) => [g.key, e.target.checked])))} /></th>
-            <th>Cont</th><th>Nhà vận chuyển</th><th>Lấy hàng tại</th><th>Giao đến</th><th>Mã hàng</th><th className="num">Số lượng (kg)</th><th>Ngày đi</th><th>Đơn</th></tr></thead>
+            <th>Cont</th><th>Khai HQ / EIR</th><th>Nhà vận chuyển</th><th>Lấy hàng tại</th><th>Giao đến</th><th>Mã hàng</th><th className="num">Số lượng (kg)</th><th>Ngày đi</th><th>Đơn</th></tr></thead>
           <tbody>{groups.map((g) => (
             <tr key={g.key}>
               <td><input type="checkbox" checked={!!on[g.key]} onChange={(e) => setOn((m) => ({ ...m, [g.key]: e.target.checked }))} /></td>
               <td className="mono">{g.contNo || '–'}{g.contType ? <div className="small">{g.contType}</div> : null}</td>
+              <td className="small">{!isPortWh(g.warehouse) ? '–' : hqOf(g) ? <><CustomsBadge st={hqOf(g).status} />{hqOf(g).eir ? <div>EIR <b className="mono">{hqOf(g).eir}</b></div> : null}</> : <span style={{ color: 'var(--amber)' }}>Chưa gửi khai HQ</span>}</td>
               <td><b>{g.carrier}</b><div className="small">{car(g.carrier)?.name || ''}{car(g.carrier) ? ` · ${kindText(car(g.carrier))}` : ' · không có trong danh mục'}</div></td>
               <td>{g.warehouse}<div className="small">{wh(g.warehouse)?.name || ''}{g.items[0]?.location ? ` · vị trí ${g.items[0].location}` : ''}</div></td>
               <td>{g.point}</td>
@@ -159,6 +166,7 @@ export function GiveCarrierModal({ rows, allocs, cats, user, onClose }) {
       <div className="form-grid" style={{ marginTop: 10 }}>
         <label className="field full"><span>Ghi chú cho đơn vị vận tải (không bắt buộc)</span><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="VD: lấy cont trước 10h, hạ rỗng tại ICD Phước Long" /></label>
       </div>
+      {nNoEir > 0 && <div className="warn-box" style={{ marginTop: 8 }}>⚠ {nNoEir} cont lấy ở kho Cảng <b>chưa có Mã EIR</b>: đơn vị vận tải có thể lấy sai cont. Nên gửi khai HQ và chờ có EIR rồi mới giao (vẫn giao được; khi có EIR, bấm 📋 Copy thông tin cont gửi tài xế qua Zalo).</div>}
       <ErrorBox error={err} />
       <div className="actions" style={{ justifyContent: 'flex-end', marginTop: 10 }}>
         <button type="button" className="btn" onClick={() => onClose('')}>Hủy</button>
