@@ -1,9 +1,9 @@
-import { goodsStatusOf } from '../../lib/muaImport';
+import { autoPoStatus } from '../../lib/muaImport';
 import { notifyOrder } from '../../lib/chat';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useCollection, useCollections, useMyWarehouses, useOpCompany } from '../../lib/hooks';
-import { buysInto, buyWhText, whsForCo } from '../../lib/whGroups';
+import { allGroups, buysInto, buyWhText, companyOfWh, isPortWh, whsForCo, whsOfLocWh } from '../../lib/whGroups';
 import { blockLocSet, inBlockLoc, refValue } from '../../catalogs';
 import { CompanyPicker } from '../../components/TripBits';
 import FieldInput from '../../components/FieldInput';
@@ -18,7 +18,7 @@ import { headFxKey, isUSD, mirrorHeadFx, moneyUnit, usesFx, withFx } from '../..
 import { splitSecrets } from '../../lib/orderSecrets';
 import { usePref } from '../../lib/prefs';
 import { vnDate } from '../../lib/trips';
-import { fmtNum } from '../../lib/utils';
+import { fmtNum, norm } from '../../lib/utils';
 import Select from '../../components/Select';
 import PlateDriver from '../../components/PlateDriver';
 import { PLASTIC_TYPES, customerSales, isSaleUser, itemAllowed, saleSeesCustomer, saleTypes, salesFor, typesOf } from '../../lib/plasticSales';
@@ -74,13 +74,21 @@ function orderChanges(order, head, lines, headFields, lineFields) {
   return out;
 }
 
-// PO theo sheet MUA (LE 14/12/2026): Số CT là ô đầu tiên; thứ tự ô theo cột sheet MUA
-const PO_REF_FIELD = { key: 'refNo', label: 'Số CT', type: 'text', help: 'Số chứng từ (cột Số CT sheet MUA)' };
-const MUA_ORDER = ['refNo', 'company', 'importKind', 'partyCode', 'currency', 'fxRate', 'contractDate', 'contractNo', 'origin', 'bank', 'lcDate', 'lcNo',
-  'customsDate', 'customsNo', 'port', 'shippingLine', 'bookingNo', 'bctNote', 'paymentDue', 'paymentTerm', 'incoterm', 'lcStatus', 'pledge', 'customsStatus', 'customsLane',
+// PO theo sheet MUA (LE 14/12/2026, sắp lại 15/12/2026): Loại PO, Ngày tạo, Số CT (tự sinh = số PO) đầu tiên;
+// nhóm LC: Ngày mở → Số → Tình trạng; nhóm tờ khai: Ngày khai → Số → Luồng → Tình trạng
+const PO_REF_FIELD = { key: 'refNo', label: 'Số CT', type: 'text', help: 'Tự sinh = số PO khi lưu (PO nhập từ file MUA giữ Số CT của file)' };
+const MUA_ORDER = ['orderKind', 'date', 'refNo', 'company', 'importKind', 'partyCode', 'currency', 'fxRate', 'contractDate', 'contractNo', 'bank',
+  'lcDate', 'lcNo', 'lcStatus', 'customsDate', 'customsNo', 'customsLane', 'customsStatus', 'bookingNo', 'bctNote', 'paymentDue', 'paymentTerm', 'incoterm',
   'localFee', 'localFeeInvoice', 'insuranceFee', 'insuranceInvoice'];
+// Trường tự thêm cùng nhóm (vd. "Mã HĐ" cạnh "Số hợp đồng") đứng ngay sau trường có sẵn tương ứng
+const MUA_NEAR = [[/^(ma|so) (hd|hop dong)\b/, 'contractNo'], [/\blc\b/, 'lcStatus'], [/to khai|khai hq/, 'customsStatus']];
 const sortMua = (fs) => {
-  const at = (f) => { const i = MUA_ORDER.indexOf(f.key); return i < 0 ? 999 : i; };
+  const at = (f) => {
+    const i = MUA_ORDER.indexOf(f.key);
+    if (i >= 0) return i;
+    const near = f.custom && MUA_NEAR.find(([re]) => re.test(norm(f.label)));
+    return near ? MUA_ORDER.indexOf(near[1]) + 0.5 : 999;
+  };
   return fs.map((f, i) => [f, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map(([f]) => f);
 };
 
@@ -107,7 +115,8 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
   const companies = useCollection('companies').rows;
   const items = useCollection('items').rows;
   const shipto = useCollection('shipto').rows;
-  const blockLocs = blockLocSet(useCollection('locations').rows);
+  const locRows = useCollection('locations').rows;
+  const blockLocs = blockLocSet(locRows);
   const warehouses = useCollection('warehouses').rows.filter((w) => w.active !== false).sort((a, b) => a.code.localeCompare(b.code));
   // Thủ kho chỉ lập lệnh chuyển đi từ kho của mình
   const myWarehouses = useMyWarehouses();
@@ -196,6 +205,8 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
   }, [autoSale]); // eslint-disable-line react-hooks/exhaustive-deps
   const saleName = (e) => salesUsers.find((u) => u.email === e)?.name || e;
 
+  // PO mới: Tình trạng LC / tờ khai điền sẵn Chưa mở / Chưa khai
+  useEffect(() => { if (type === 'PO' && !order) setH((x) => ({ ...x, ...autoPoStatus(x) })); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const setHead = (k, v, rec) => setH((x) => {
     const p = { [k]: v };
     if (k === 'partyCode') {
@@ -208,6 +219,8 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
     if (isVia(headFields, k)) Object.assign(p, linkPatch(headFields, k, r));
     // Trường dòng hàng liên kết với phần chung: cập nhật mọi dòng
     if (isVia(lineFields, `h:${k}`)) setLines((ls) => ls.map((l) => ({ ...l, ...linkPatch(lineFields, `h:${k}`, r) })));
+    // PO: có Số LC → Tình trạng LC Đã mở; có Số tờ khai → Đã khai (LE 15/12/2026)
+    if (type === 'PO' && ['lcNo', 'customsNo'].includes(k)) Object.assign(p, autoPoStatus({ ...x, ...p }));
     return { ...x, ...p };
   });
   const setLine = (i, k, v, rec) => setLines((ls) => ls.map((l, j) => {
@@ -319,7 +332,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
       }
       out.push({ ...(l.no != null ? { no: l.no } : {}), item: l.item, itemName: itemMap.get(l.item).name, qtyKg: kg,
         dueDate: l.dueDate || '', ...(sto ? { fromWarehouse: l.fromWarehouse, toWarehouse: l.toWarehouse } : { warehouse: l.warehouse || '', shipCode: l.shipCode || '' }),
-        goodsStatus: l.goodsStatus || (type === 'PO' ? goodsStatusOf(h.pledge) : ''), note: String(l.note || '').trim(), ...custom });
+        goodsStatus: l.goodsStatus || '', note: String(l.note || '').trim(), ...custom });
     }
     const changes = order ? orderChanges(order, { ...headCustom, company: h.company, date: h.date, partyCode: h.partyCode, note: String(h.note || '').trim(),
       tolerancePct: h.tolerancePct === '' ? 0 : Number(h.tolerancePct), ...(sto ? {} : autoSale ? { sales: autoSale } : salesOnly ? {} : { sales: String(h.sales || '').trim().toLowerCase() }) },
@@ -332,7 +345,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
     const sum = summarizeLines(sp.lines, sto);
     const whName = (c) => warehouses.find((w) => w.code === c)?.name || c;
     const data = {
-      ...sp.head, type, company: h.company, date: h.date, ...(sto ? {} : { sales: autoSale || (salesOnly ? email : String(h.sales || '').trim().toLowerCase()) }),
+      ...sp.head, ...(type === 'PO' ? autoPoStatus(sp.head) : {}), type, company: h.company, date: h.date, ...(sto ? {} : { sales: autoSale || (salesOnly ? email : String(h.sales || '').trim().toLowerCase()) }),
       ...(sto ? { partyCode: sum.toWarehouses.join(', '), partyName: `Chuyển đến kho ${sum.toWarehouses.map(whName).join(', ')}` }
         : { partyCode: h.partyCode.trim(), partyName: String(h.partyName || recOf.partyCode(h.partyCode.trim())?.name || '').trim() }),
       refNo: type === 'PO' || !order ? String(h.refNo || '').trim() : order.refNo || '', ...(h.ecount ? { ecount: h.ecount } : {}), tolerancePct: h.tolerancePct === '' ? 0 : Number(h.tolerancePct), note: String(h.note || '').trim(),
@@ -351,6 +364,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
   };
 
   const headInput = (f) => {
+    if (type === 'PO' && f.key === 'refNo' && !order) return <input value="" readOnly placeholder="Tự sinh = số PO khi lưu" title="Số CT tự sinh theo quy tắc mã số PO" />;
     if (f.key === 'date') return <input type="date" value={h.date} onChange={(e) => setHead('date', e.target.value)} />;
     if (f.key === 'company') return <CompanyPicker value={h.company} allowAll={false} required onChange={(v) => setHead('company', v)} />;
     if (f.key === 'partyCode') return (
@@ -385,6 +399,9 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
 
   // Thêm nhanh kho mới: gắn sẵn pháp nhân đang chọn trên đơn
   const whPreset = h.company ? { company: h.company } : undefined;
+  const portGroups = type === 'PO' ? allGroups().filter((g) => g.isPort === true || (g.isPort !== false && /\bcang\b|\bport\b/.test(norm(`${g.code} ${g.name}`)))) : [];
+  const portLocs = type === 'PO' ? locRows.filter((x) => x.active !== false && (portGroups.some((g) => g.code === x.warehouse) || isPortWh(x.warehouse)))
+    .sort((a, b) => String(a.code).localeCompare(String(b.code))) : [];
   const lineInput = (f, l, i) => {
     const done = n(l.doneKg) > 0;
     const set = (v, rec) => setLine(i, f.key, v, rec);
@@ -450,6 +467,28 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
         </Select>
       );
       case 'note': return Number(f.height) > 40 ? <textarea value={l.note} onChange={(e) => set(e.target.value)} /> : <input value={l.note} onChange={(e) => set(e.target.value)} />;
+      case 'port': if (type === 'PO') {
+        // Cảng nhập = vị trí của Kho chung cảng (LE 15/12/2026); chọn cảng → Kho nhập trống thì lấy kho cảng của công ty mua
+        const pick = (v, rec) => {
+          const loc = rec || portLocs.find((x) => x.code === v);
+          set(v);
+          if (loc && !l.warehouse) {
+            const wh = whsOfLocWh(loc.warehouse).find((w) => companyOfWh(w) === h.company);
+            if (wh) setLine(i, 'warehouse', wh);
+          }
+        };
+        return (
+          <div className="cell-add">
+            <Select value={l.port || ''} onChange={(e) => pick(e.target.value)}>
+              <option value="">-- Chọn cảng --</option>
+              {l.port && !portLocs.some((x) => x.code === l.port) && <option value={l.port}>{l.port}</option>}
+              {portLocs.map((x) => <option key={`${x.warehouse}__${x.code}`} value={x.code}>{x.code}{portGroups.length > 1 ? ` (${x.warehouse})` : ''}</option>)}
+            </Select>
+            <QuickAdd catKey="locations" preset={portGroups[0] ? { warehouse: portGroups[0].code } : undefined} onAdded={(id, rec) => pick(rec?.code || String(id).split('__').pop(), rec)} />
+          </div>
+        );
+      }
+      // falls through
       default: if (!sto && headFxKey(f)) {
         const v = lc[i][f.key];
         return <span className="readonly-val" title="Lấy theo Đơn vị tiền tệ / Tỷ giá ở phần chung của đơn">{headFxKey(f) === 'fxRate' && v !== '' ? fmtNum(v, 2) : v || <span className="req">chưa nhập ở phần chung</span>}</span>;

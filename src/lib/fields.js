@@ -1,4 +1,4 @@
-import { catalogByKey } from '../catalogs';
+import { catalogByKey, PO_HEAD_DROP_LABELS } from '../catalogs';
 import { computeFormulas, fieldResolver, parseFormula, refsOf } from './formula';
 import { norm } from './utils';
 
@@ -36,6 +36,9 @@ export function mergeFields(catKey, stored = [], extra = {}) {
   const keys = keyFieldsOf(cat);
   const out = [];
   const seen = new Set();
+  // dedupeLabels (PO phần chung, LE 15/12/2026): trường tự thêm trùng tên trường có sẵn (vd. 2 ô Hạn thanh toán, Phí local, Số LC)
+  // hoặc trùng trường đã chuyển xuống dòng hàng / đã bỏ (Xuất xứ, Cảng nhập, Cầm hàng, Hãng tàu) → không hiện
+  const dropLabels = cat.dedupeLabels ? new Set([...cat.fields.map((f) => norm(f.label)), ...PO_HEAD_DROP_LABELS]) : null;
   for (const s of stored) {
     if (seen.has(s.key)) continue;
     const base = sys.get(s.key);
@@ -54,6 +57,7 @@ export function mergeFields(catKey, stored = [], extra = {}) {
       seen.add(s.key);
     } else if (s.custom) {
       if (sys.has('packing') && isPackAlias(s)) continue;
+      if (dropLabels?.has(norm(s.label))) continue;
       out.push({ ...s, builtin: false });
       seen.add(s.key);
     }

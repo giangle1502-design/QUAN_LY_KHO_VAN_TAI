@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useApp } from '../context/AppContext';
@@ -133,6 +133,7 @@ export default function FieldManager() {
             ))}
           </Select>
           <button className="btn primary" disabled={!dirty} onClick={save}>Lưu thay đổi</button>
+          <FmClose dirty={dirty} />
         </div>
       </div>
       <p className="hint">
@@ -279,3 +280,16 @@ function ViewersPicker({ field, hasSales, onClose, onSave }) {
     </Modal>
   );
 }
+
+// ✕ Đóng (LE 15/12/2026): mở từ "✎ Sửa trường" của form (tab mới) → đóng tab, quay về form; mở trong ứng dụng → về màn hình trước
+function FmClose({ dirty }) {
+  const nav = useNavigate();
+  const close = () => {
+    if (dirty && !window.confirm('Có thay đổi chưa lưu. Vẫn đóng?')) return;
+    if ((window.history.state?.idx ?? 0) > 0) return nav(-1);
+    window.close();
+    setTimeout(() => nav('/'), 200); // trình duyệt không cho đóng tab → về trang chủ
+  };
+  return <button type="button" className="btn" onClick={close} title="Đóng, quay lại màn hình trước">✕ Đóng</button>;
+}
+
