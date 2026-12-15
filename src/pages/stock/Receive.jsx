@@ -1,5 +1,5 @@
 import { locsOfWh, printsLabels, siblingsOf } from '../../lib/whGroups';
-import { withBlock } from '../../catalogs';
+import { statusChoices } from '../../catalogs';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { collection, doc, getDoc, getDocs, onSnapshot, query, where } from 'firebase/firestore';
@@ -107,7 +107,7 @@ function ReceiveForm({ id }) {
   const { rows: sibStock } = useStockMulti(mv?.warehouse ? siblingsOf(mv.warehouse) : []);
   const whStock = sibStock.length ? sibStock : ownStock;
   const statusRows = useCollection('goodsStatus').rows;
-  const statuses = useMemo(() => withBlock(statusRows), [statusRows]);
+  const statuses = useMemo(() => statusChoices(statusRows), [statusRows]);
   const pledgees = useCollection('pledgees').rows;
   const warehouses = useCollection('warehouses').rows;
   // Hàng về Kiện (pallet gỗ / nhựa, số pallet) hay Xá: thủ kho kiểm tra thực tế
