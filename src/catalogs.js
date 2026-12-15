@@ -45,7 +45,7 @@ export const ROLES = [
 export const roleLabel = (r) => ROLES.find((x) => x[0] === r)?.[1] || r || '';
 
 // Loại đơn (gợi ý giống movetype): SO mặc định DBH, PO mặc định PON
-export const SO_KIND_LABELS = { DBH: 'DBH - Bán hàng thông thường', DMH: 'DMH - Mượn hàng của khách', DRT: 'DRT - Khách trả hàng (lập từ SO gốc)' };
+export const SO_KIND_LABELS = { DBH: 'DBH - Bán hàng thông thường', DMH: 'DMH - Mượn hàng của khách', CPN: 'CPN - Chuyển pháp nhân (bán cho công ty cùng chủ)', DRT: 'DRT - Khách trả hàng (lập từ SO gốc)' };
 export const PO_KIND_LABELS = { PON: 'PON - Mua hàng của nhà cung cấp', POK: 'POK - Mua lại hàng của khách hàng', RTV: 'RTV - Trả hàng NCC (lập từ PO gốc)' };
 export const kindOf = (o) => o?.orderKind || (o?.type === 'PO' ? 'PON' : o?.type === 'SO' ? 'DBH' : o?.type || '');
 
@@ -581,8 +581,8 @@ export const FORM_DEFS = [
   {
     key: 'soHead', group: 'Biểu mẫu đơn hàng', icon: '🧾', title: 'Đơn bán (SO) – phần chung', short: 'SO phần chung', form: true,
     fields: [
-      { key: 'orderKind', label: 'Loại SO', type: 'select', options: ['DBH', 'DMH'], labels: SO_KIND_LABELS, default: 'DBH', fixedChoices: true, listCol: true,
-        help: 'DBH: bán hàng thông thường. DMH: mượn hàng của khách. Khách trả hàng (DRT) lập từ SO gốc: mở SO → ↩ Tạo đơn trả hàng'},
+      { key: 'orderKind', label: 'Loại SO', type: 'select', options: ['DBH', 'DMH', 'CPN'], labels: SO_KIND_LABELS, default: 'DBH', fixedChoices: true, listCol: true,
+        help: 'DBH: bán hàng thông thường. DMH: mượn hàng của khách. CPN: chuyển pháp nhân (VD PLA bán cho VAP): Công ty mua thay cho khách hàng, lưu đơn là lập DO + phiếu xuất ngay, hàng giữ nguyên kho / vị trí, tồn đổi sang công ty mua. Khách trả hàng (DRT) lập từ SO gốc: mở SO → ↩ Tạo đơn trả hàng'},
       { key: 'date', label: 'Ngày tạo đơn', type: 'date', required: true },
       { key: 'company', label: 'Công ty xuất', type: 'ref', ref: 'companies', required: true },
       { key: 'partyCode', label: 'Khách hàng', type: 'ref', ref: 'soldto', required: true },
