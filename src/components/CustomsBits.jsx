@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useCollection } from '../lib/hooks';
-import { CUSTOMS_ST, contGroups, contText, customsAgents, dataUrlFile, failCont, fileUrl, readAttach, saveEir, sendToCustoms } from '../lib/customs';
+import { CUSTOMS_ST, contGroups, contText, customsAgents, dataUrlFile, failCont, fileUrl, readAttach, saveEir, saveEirBulk, sendToCustoms } from '../lib/customs';
 import { whLabel } from '../lib/whGroups';
 import { fmtDate, fmtNum } from '../lib/utils';
 import { ErrorBox, Modal } from './ui';
@@ -236,6 +236,77 @@ export function EirModal({ c, allocMap, mode = 'eir', onClose }) {
       <ErrorBox error={err} />
       <div className="form-actions"><button className="btn" onClick={() => onClose(false)}>Hủy</button>
         <button className={'btn ' + (mode === 'fail' ? 'danger' : 'primary')} disabled={busy} onClick={go}>{busy ? 'Đang lưu…' : mode === 'fail' ? '✖ Báo không lấy được' : '✔ Lưu EIR'}</button></div>
+    </Modal>
+  );
+}
+
+// Nhập EIR 1 lần cho nhiều cont (VD cả PO cùng điểm hạ rỗng): 1 file PDF lệnh hạ rỗng + nơi / hạn hạ rỗng dùng chung,
+// mỗi cont nhập Mã EIR riêng (lấy cont khác thì sửa số cont ngay trên dòng)
+export function BulkEirModal({ list, onClose }) {
+  const { email, name } = useApp();
+  const user = { email, name };
+  const [rows, setRows] = useState(() => list.map((c) => ({ c, on: true, contNo: c.contNo || '', eir: c.eir || '' })));
+  const [common, setCommon] = useState({ emptyReturn: list[0]?.emptyReturn || '', emptyDeadline: list[0]?.emptyDeadline || '' });
+  const [files, setFiles] = useState([]);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const setRow = (i, k, v) => setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const pick = rows.filter((r) => r.on);
+  const addFiles = async (fl) => {
+    setErr('');
+    try { const out = []; for (const x of fl) out.push(await readAttach(x)); setFiles((a) => [...a, ...out]); } catch (e) { setErr(e.message); }
+  };
+  const pasteEir = (text) => {
+    const vals = String(text).split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+    let k = 0;
+    setRows((r) => r.map((x) => (x.on && k < vals.length ? { ...x, eir: vals[k++] } : x)));
+  };
+  const go = async () => {
+    setErr('');
+    if (!pick.length) return setErr('Tick ít nhất 1 cont.');
+    const bad = pick.find((r) => !r.contNo.trim() || !r.eir.trim());
+    if (bad) return setErr(`Cont ${bad.c.contNo || '(chưa có số)'}: nhập số cont và Mã EIR.`);
+    const noFile = pick.find((r) => !files.length && !(r.c.files || []).length);
+    if (noFile) return setErr('Đính kèm file PDF Lệnh hạ rỗng (dùng chung cho các cont đã tick).');
+    setBusy(true);
+    try { await saveEirBulk(pick.map((r) => ({ c: r.c, contNo: r.contNo.trim().toUpperCase(), eir: r.eir.trim() })), common, files, user); onClose(true); }
+    catch (e) { setErr(e.code === 'permission-denied' ? 'Không có quyền (dán lại firestore.rules mới).' : e.message); setBusy(false); }
+  };
+  return (
+    <Modal title={`🧾 Nhập EIR nhiều cont (${pick.length}/${rows.length})`} onClose={() => onClose(false)} wide dirty={files.length > 0}>
+      <p className="hint">Các cont cùng PO, cùng điểm hạ rỗng: đính kèm <b>1 file PDF Lệnh hạ rỗng</b> và nhập nơi / hạn hạ rỗng <b>một lần</b>, áp cho mọi cont đã tick. Mỗi cont nhập Mã EIR riêng (dán cả cột EIR từ Excel vào ô đầu tiên cũng được). Lấy cont khác thì sửa số cont trên dòng.</p>
+      <div className="form-grid">
+        <div className="field full">
+          <span>📎 Lệnh hạ rỗng dùng chung (file PDF) <span className="req">*</span></span>
+          <input type="file" accept="image/*,application/pdf" multiple onChange={(e) => { addFiles([...e.target.files]); e.target.value = ''; }} />
+          <div className="small">{files.map((x, i) => <span key={i} style={{ marginRight: 8 }}>🆕 {x.name} <button type="button" className="btn ghost sm" onClick={() => setFiles((a) => a.filter((_, j) => j !== i))}>✕</button></span>)}</div>
+        </div>
+        <label className="field"><span>Nơi hạ rỗng (ghi chú)</span><input value={common.emptyReturn} onChange={(e) => setCommon((x) => ({ ...x, emptyReturn: e.target.value }))} placeholder="VD: ICD Phước Long 3" /></label>
+        <label className="field"><span>Hạn hạ rỗng</span><input type="date" value={common.emptyDeadline} onChange={(e) => setCommon((x) => ({ ...x, emptyDeadline: e.target.value }))} /></label>
+      </div>
+      <div className="table-wrap" style={{ marginTop: 8 }}>
+        <table>
+          <thead><tr><th><input type="checkbox" checked={pick.length === rows.length} onChange={(e) => setRows((r) => r.map((x) => ({ ...x, on: e.target.checked })))} /></th>
+            <th>Số cont gửi</th><th>Số cont lấy được</th><th>Mã EIR <span className="req">*</span></th><th>Số PO (Bộ CT)</th><th>Mã hàng</th><th className="num">SL (kg)</th><th>Hạn lưu bãi</th></tr></thead>
+          <tbody>{rows.map((r, i) => (
+            <tr key={r.c.id} className={r.on ? 'picked' : ''}>
+              <td><input type="checkbox" checked={r.on} onChange={(e) => setRow(i, 'on', e.target.checked)} /></td>
+              <td className="mono"><b>{r.c.contNo || '–'}</b></td>
+              <td><input style={{ width: 140, ...(r.contNo.trim().toUpperCase() !== (r.c.contNo || '') ? { borderColor: 'var(--amber)' } : {}) }} value={r.contNo}
+                onChange={(e) => setRow(i, 'contNo', e.target.value.toUpperCase())} title="Lấy cont khác thì sửa số cont" /></td>
+              <td><input style={{ width: 160 }} value={r.eir} onChange={(e) => setRow(i, 'eir', e.target.value)}
+                onPaste={(e) => { const t = e.clipboardData.getData('text'); if (/[\n\t]/.test(t.trim())) { e.preventDefault(); pasteEir(t); } }} /></td>
+              <td className="mono small">{(r.c.bcts || []).join(', ')}</td>
+              <td className="small">{(r.c.lines || []).map((l) => l.item).join(', ')}</td>
+              <td className="num">{fmtNum((r.c.lines || []).reduce((t, l) => t + n(l.qtyKg), 0), 0)}</td>
+              <td>{fmtDate(r.c.demurrageDate)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <ErrorBox error={err} />
+      <div className="form-actions"><button className="btn" onClick={() => onClose(false)}>Hủy</button>
+        <button className="btn primary" disabled={busy || !pick.length} onClick={go}>{busy ? 'Đang lưu…' : `✔ Lưu EIR ${pick.length} cont`}</button></div>
     </Modal>
   );
 }
