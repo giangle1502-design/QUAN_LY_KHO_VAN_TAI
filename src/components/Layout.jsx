@@ -1,4 +1,3 @@
-import { EcountAutoSO } from '../pages/orders/EcountSales';
 import { useEffect, useRef, useState } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -138,28 +137,24 @@ export default function Layout() {
     ] },
     { key: 'ban', title: '🧾 Bán hàng (SO → xuất)', items: [
       { to: '/don-hang?tab=SO&new=1', cls: noActive, ico: '➕', label: 'Lập SO mới', show: canSO },
-      { to: '/don-hang?tab=SO&scan=1', cls: noActive, ico: '📷', label: 'Lập SO từ ảnh Biên bản giao hàng (Ecount)', show: canSO },
-      { to: '/don-hang/ecount', ico: '🤖', label: 'Đơn bán từ Ecount (robot)', show: isAdmin },
-      { to: '/du-kien-xuat?new=1', cls: noActive, ico: '➕', label: 'Tạo dự kiến xuất', show: canSO },
+      { to: '/du-kien-xuat?new=1', cls: noActive, ico: '➕', label: hasRole('ke_toan') ? 'Lập DO' : 'Tạo dự kiến xuất', show: canSO },
       { to: '/don-hang?tab=SO', cls: orderTab('SO'), ico: '🧾', label: 'Danh sách SO đã tạo' },
       { to: '/du-kien-xuat', ico: '📅', label: 'Dự kiến xuất kho (Sale)' },
       { to: '/kho/out', cls: srcTab(false), ico: '📤', label: 'Lập phiếu xuất kho', show: hasRole('thu_kho') },
       { to: '/don-hang?tab=DO', cls: slipTab('DO', ''), ico: '🚚', label: 'Danh sách đơn hàng xuất kho DO' },
-      { to: '/xe/giao-hang', ico: '✅', label: 'Xác nhận giao hàng', show: isAdmin },
+      { to: '/xe/giao-hang', ico: '✅', label: 'Xác nhận giao hàng', show: hasRole('van_tai') },
       { to: '/don-hang?tab=DRT', cls: orderTab('DRT'), ico: '↩️', label: 'Danh sách SO trả hàng (DRT)' },
       { to: '/kho/in?src=so', cls: srcTab('so'), ico: '↩️', label: 'Thu hồi / khách trả hàng (MVT 651)', show: isAdmin },
       { to: '/dm/partners?nhom=kh', ico: '🤝', label: 'Khách hàng / NCC · khách hàng' },
     ] },
     { key: 'mua', title: '🛒 Mua hàng (PO → nhập)', items: [
       { to: '/don-hang?tab=PO&new=1', cls: noActive, ico: '➕', label: 'Lập PO mới', show: canSO },
-      { to: '/don-hang?tab=PO&scan=1', cls: noActive, ico: '📷', label: 'Lập PO từ ảnh Phiếu đề nghị nhập kho (Ecount)', show: canSO },
       { to: '/don-hang?tab=PO', cls: orderTab('PO'), ico: '🛒', label: 'Đơn mua (PO)' },
       { to: '/phan-bo', ico: '📋', label: 'Kế hoạch phân bổ hàng mua' },
       { to: '/kho/in', cls: srcTab(false), ico: '📝', label: 'Lập phiếu nhập kho', show: isAdmin },
       { to: '/don-hang?tab=cho-nhap', cls: slipTab('cho-nhap', ''), ico: '📥', label: 'IB · Danh sách đơn chờ nhập' },
       { to: '/don-hang?tab=RTV', cls: orderTab('RTV'), ico: '↩️', label: 'Danh sách PO trả hàng NCC (RTV)' },
       { to: '/dm/partners?nhom=ncc', ico: '🤝', label: 'Khách hàng / NCC · nhà cung cấp' },
-      { to: '/kho/nhan-hang', ico: '📥', label: 'Nhận hàng (chờ nhập)', show: hasRole('thu_kho') },
     ] },
     { key: 'sto', title: '🔁 Chuyển kho (STO)', items: [
       { to: '/don-hang?tab=STO&new=1', cls: noActive, ico: '➕', label: 'Lập STO mới', show: hasRole('kinh_doanh', 'ke_toan', 'thu_kho') },
@@ -220,8 +215,8 @@ export default function Layout() {
     { key: 'c:kho', title: '🏭 Kho', items: ['/kho/ton', '/kho/phieu', '/kho/move', '/kho/kiem-ke'] },
   ] : [
     ...(isSaleMe ? [{ key: 'c:sale', title: '💼 Sale control', items: ['/sale/khach-hang?tab=tiep-can', '/sale/khach-hang?tab=da-chot', '/sale/hoat-dong', '/bao-cao/phan-tich-ban-hang'] }] : []),
-    { key: 'c:ban', title: '🧾 Bán hàng', items: ['/don-hang?tab=SO&new=1', '/don-hang?tab=SO&scan=1', '/du-kien-xuat?new=1', '/don-hang?tab=DO', '/du-kien-xuat', '/don-hang?tab=SO'] },
-    { key: 'c:mua', title: '🛒 Mua hàng', items: ['/don-hang?tab=PO&new=1', '/don-hang?tab=PO&scan=1', '/don-hang?tab=PO', '/phan-bo', '/don-hang?tab=cho-nhap'] },
+    { key: 'c:ban', title: '🧾 Bán hàng', items: ['/don-hang?tab=SO&new=1', '/du-kien-xuat?new=1', '/don-hang?tab=DO', '/du-kien-xuat', '/don-hang?tab=SO'] },
+    { key: 'c:mua', title: '🛒 Mua hàng', items: ['/don-hang?tab=PO&new=1', '/don-hang?tab=PO', '/phan-bo', '/don-hang?tab=cho-nhap'] },
     { key: 'c:sto', title: '🔁 Chuyển kho', items: ['/don-hang?tab=STO&new=1', '/don-hang?tab=STO', '/don-hang?tab=cho-nhap&loai=STO'] },
     { key: 'c:kho', title: '🏭 Kho', items: ['/kho/out', '/kho/in', '/kho/ton', '/kho/phieu', '/don-hang?tab=can-doi'] },
   ];
@@ -408,6 +403,7 @@ export default function Layout() {
         <nav>
           <NavLink to="/van-tai?tab=chuyen" onClick={close}><span className="ico">🚛</span>Vận chuyển</NavLink>
           <NavLink to="/van-tai?tab=tinh-trang" onClick={close}><span className="ico">🚦</span>Tình trạng xe</NavLink>
+          <NavLink to="/xe/giao-hang" onClick={close}><span className="ico">✅</span>Xác nhận giao hàng</NavLink>
           <NavLink to="/dm/vehicles" onClick={close}><span className="ico">🚚</span>Xe của đơn vị</NavLink>
           <NavLink to="/dm/drivers" onClick={close}><span className="ico">🧑‍✈️</span>Tài xế của đơn vị</NavLink>
           {can3PL && <NavLink to="/dm/threepl" onClick={close}><span className="ico">🤝</span>3PL</NavLink>}
@@ -533,7 +529,6 @@ export default function Layout() {
         </div>
         <PhotoRetentionBanner />
         <Outlet key={fmtKey} />
-        <EcountAutoSO />
       </main>
     </div>
   );

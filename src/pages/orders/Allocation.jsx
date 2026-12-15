@@ -22,11 +22,13 @@ import { orderCols } from '../../lib/colOrder';
 import Select from '../../components/Select';
 import { isSaleUser, salesFor } from '../../lib/plasticSales';
 
+// PO nhập khẩu đã có tờ khai (PO Nội địa không phân bổ)
+export const hasCustoms = (o) => !!String(o?.customsNo || '').trim() && norm(o?.importKind || '') !== 'noi dia';
 const n = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? 0 : Number(v));
 const kg = (v) => fmtNum(n(v), 2);
 const tn = (v) => `= ${fmtNum(n(v) / 1000, 3)} tấn`;
 
-// Trang Kế hoạch phân bổ hàng mua: tab Kế hoạch (các dòng phân bổ) và Hàng mua chưa phân bổ (dòng PO còn phần chưa chia)
+// Trang Kế hoạch phân bổ hàng mua: tab Kế hoạch (các dòng phân bổ) và Tờ khai chưa phân bổ (dòng PO còn phần chưa chia)
 export default function Allocation() {
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') === 'chua' ? 'chua' : 'ke-hoach';
@@ -40,7 +42,8 @@ export default function Allocation() {
   const orderMap = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
   const allocs = allocState.rows;
   const allocated = useMemo(() => allocatedByPoLine(allocs), [allocs]);
-  const pos = useMemo(() => orders.filter((o) => o.type === 'PO' && o.status !== 'cancelled' && !o.direct), [orders]);
+  // LE 14/12/2026: phân bổ chỉ cho hàng nhập khẩu nằm ở kho Cảng / kho Ngoại quan = PO đã có SỐ TỜ KHAI (PO nội địa không phân bổ)
+  const pos = useMemo(() => orders.filter((o) => o.type === 'PO' && o.status !== 'cancelled' && !o.direct && hasCustoms(o)), [orders]);
   const received = usePoReceipts(pos);
   useFillReceived(allocs, received, canManage, user);
   const ctx = { canManage, user, cats, orderMap, orders, allocs, allocated, co, received };
@@ -52,10 +55,10 @@ export default function Allocation() {
         <h1>📋 Kế hoạch phân bổ hàng mua</h1>
         <div className="seg">
           <button type="button" className={tab === 'ke-hoach' ? 'on' : ''} onClick={() => setParams({ tab: 'ke-hoach' })}>Kế hoạch phân bổ</button>
-          <button type="button" className={tab === 'chua' ? 'on' : ''} onClick={() => setParams({ tab: 'chua' })}>Hàng mua chưa phân bổ{nOpenPo ? ` (${nOpenPo})` : ''}</button>
+          <button type="button" className={tab === 'chua' ? 'on' : ''} onClick={() => setParams({ tab: 'chua' })}>🔎 Tờ khai chưa phân bổ{nOpenPo ? ` (${nOpenPo})` : ''}</button>
         </div>
       </div>
-      <p className="hint">Mỗi dòng PO được chia thành các dòng kế hoạch theo cont. 1 cont có thể gồm nhiều mã hàng (nhiều dòng PO): các mã cùng số cont được gom thành 1 cont, sửa điểm giao một lần ở dòng cont. Dòng <b>giao khách</b> sẽ thành đơn bán (SO) xuất từ nơi nhận hàng, dòng <b>về kho mình</b> thành lệnh chuyển kho (STO) từ nơi nhận hàng tới kho đó. Nơi nhận = kho nhập trên dòng PO (kho cảng / KNQ); hàng đã nhập kho thì tự lấy kho và vị trí đã nhập, không phải chọn lại.</p>
+      <p className="hint">Giống sheet <b>COST CONT</b>: chỉ PO nhập khẩu <b>đã có số tờ khai</b> (hàng ở kho Cảng / kho Ngoại quan) mới phân bổ. Gõ <b>số tờ khai</b> ở ô 🔎 để chọn PO và đưa vào kế hoạch (chia cont, số lượng mỗi cont). Mỗi dòng PO được chia thành các dòng kế hoạch theo cont. 1 cont có thể gồm nhiều mã hàng (nhiều dòng PO): các mã cùng số cont được gom thành 1 cont, sửa điểm giao một lần ở dòng cont. Dòng <b>giao khách</b> sẽ thành đơn bán (SO) xuất từ nơi nhận hàng, dòng <b>về kho mình</b> thành lệnh chuyển kho (STO) từ nơi nhận hàng tới kho đó. Nơi nhận = kho nhập trên dòng PO (kho cảng / KNQ); hàng đã nhập kho thì tự lấy kho và vị trí đã nhập, không phải chọn lại.</p>
       <ErrorBox error={allocState.error || oErr} />
       {tab === 'chua' ? <OpenPoLines {...ctx} pos={pos} setCo={setCo} /> : <Plan {...ctx} pos={pos} setCo={setCo} />}
     </div>
@@ -136,7 +139,7 @@ function OpenPoLines({ pos, allocated, co, setCo, canManage, user, received, ord
       return { o, l, done, left: Math.max(0, n(l.qtyKg) - done) };
     }))
       .filter((r) => all || r.left > 0.001)
-      .filter((r) => !f || norm([r.o.id, r.o.refNo, r.o.partyCode, r.o.partyName, r.l.item, r.l.itemName, lineWh(r.o, r.l, 'in')].join(' ')).includes(f))
+      .filter((r) => !f || norm([r.o.customsNo, r.o.id, r.o.refNo, r.o.partyCode, r.o.partyName, r.l.item, r.l.itemName, lineWh(r.o, r.l, 'in')].join(' ')).includes(f))
       .sort((a, b) => String(a.l.dueDate || a.o.dueDate || '9999').localeCompare(String(b.l.dueDate || b.o.dueDate || '9999')));
   }, [pos, allocated, co, q, all]);
   const sum = rows.reduce((s, r) => s + r.left, 0);
@@ -154,23 +157,24 @@ function OpenPoLines({ pos, allocated, co, setCo, canManage, user, received, ord
       )}
       <div className="filters">
         <CompanyPicker value={co} onChange={setCo} />
-        <input type="search" placeholder="Tìm số PO, BCT, nhà cung cấp, mã hàng, kho…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input type="search" autoFocus style={{ minWidth: 300 }} placeholder="🔎 Gõ số tờ khai (hoặc Số CT, PO, NCC, mã hàng)…" value={q} onChange={(e) => setQ(e.target.value)} />
         <label className="small"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Hiện cả dòng đã phân bổ hết</label>
         <span className="small" style={{ marginLeft: 'auto' }}>Còn chưa phân bổ: <b>{kg(sum)} kg</b> ({tn(sum)})</span>
       </div>
       <div className="table-wrap">
-        {!rows.length ? <Empty text="Không có dòng PO nào còn chưa phân bổ." /> : (
+        {!rows.length ? <Empty text={q ? `Không có PO nào có tờ khai khớp "${q}" còn chưa phân bổ (PO phải có Số tờ khai, không phải Nội địa).` : 'Không có PO có tờ khai nào còn chưa phân bổ.'} /> : (
           <table>
-            <thead><tr><th title="Chọn để gom vào 1 cont nhiều mã">📦</th><th>Số PO</th><th>Số Ecount / BCT</th><th>Công ty</th><th>Nhà cung cấp</th><th>ETA</th><th>Nơi nhận (kho nhập)</th><th>Mã hàng</th><th>Tên hàng</th>
+            <thead><tr><th title="Chọn để gom vào 1 cont nhiều mã">📦</th><th>Số tờ khai</th><th>Ngày khai</th><th>Luồng</th><th>Số PO</th><th>Số CT</th><th>Pháp nhân</th><th>Nhà cung cấp</th><th>ETA</th><th>Nơi nhận (kho nhập)</th><th>Mã hàng</th><th>Tên hàng</th>
               <th className="num">Đặt (kg)</th><th className="num">Đã nhận (kg)</th><th className="num">Đã phân bổ (kg)</th><th className="num">Chưa phân bổ (kg)</th><th></th></tr></thead>
             <tbody>{rows.map(({ o, l, done, left }) => (
               <tr key={poKey(o.id, l.no)} className={pick[poKey(o.id, l.no)] ? 'picked' : ''}>
                 <td>{canManage && left > 0.001 && <input type="checkbox" checked={!!pick[poKey(o.id, l.no)]} onChange={() => togglePick(poKey(o.id, l.no))} />}</td>
+                <td className="mono nowrap"><b>{o.customsNo}</b></td><td className="nowrap">{fmtDate(o.customsDate)}</td><td>{o.customsLane || ''}</td>
                 <td className="mono nowrap">{o.id}</td><td className="mono">{o.refNo}</td><td><b>{o.company}</b></td><td>{o.partyName || o.partyCode}</td>
                 <td className="nowrap">{fmtDate(l.dueDate || o.dueDate)}</td><td>{rcv(o, l) ? <>{rcv(o, l).warehouse}{rcv(o, l).location ? ` · ${rcv(o, l).location}` : ''} <span className="small" style={{ color: 'var(--green)' }}>đã nhập</span></> : lineWh(o, l, 'in') || <span className="req">chưa ghi kho nhập</span>}</td>
                 <td>{l.item}</td><td>{l.itemName}</td><td className="num">{kg(l.qtyKg)}</td><td className="num">{kg(l.doneKg)}</td>
                 <td className="num">{kg(done)}</td><td className="num"><b>{kg(left)}</b><div className="small">{tn(left)}</div></td>
-                <td>{canManage && left > 0.001 && <button className="btn sm primary" onClick={() => setSplit({ o, l, left })}>Phân bổ</button>}</td>
+                <td>{canManage && left > 0.001 && <button className="btn sm primary" onClick={() => setSplit({ o, l, left })}>➕ Đưa vào phân bổ</button>}</td>
               </tr>
             ))}</tbody>
           </table>
@@ -394,17 +398,16 @@ const EXTRA_COLS = [
   { key: 'detentionDate', label: 'Hạn lưu cont' },
   { key: 'shippingLine', label: 'Hãng tàu (PO)' },
   { key: 'bookingNo', label: 'Số Booking / Bill (PO)' },
-  { key: 'customsNo', label: 'Số tờ khai (PO)' },
-  { key: 'customsLane', label: 'Luồng tờ khai (PO)' },
+  { key: 'pledge', label: 'Hàng cầm (PO)' },
 ];
 const CONT_INFO = ['contType', 'demurrageDate', 'detentionDate'];
 const CONT_TYPES = ["20'DC", "40'DC", "40'HC", "45'HC", "20'RF", "40'RF"];
 
-function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canManage, user }) {
+function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canManage, user, received }) {
   const { isSuper, isAdmin } = useApp();
   const tr = useAllocTransport(allocs, orderMap);
   const [give, setGive] = useState(null); // dòng chờ giao vận tải → hộp Giao đơn vị vận tải
-  const [xHidden, setXHidden] = usePref('alloc-extra-hidden', ['shippingLine', 'bookingNo', 'customsNo', 'customsLane', 'detentionDate']);
+  const [xHidden, setXHidden] = usePref('alloc-extra-hidden2', []);
   const [xOrder, setXOrder] = usePref('alloc-extra-order', []);
   const extras = orderCols(EXTRA_COLS, xOrder).filter((c) => !xHidden.includes(c.key));
   const [q, setQ] = useState('');
@@ -478,7 +481,7 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
   };
   const cancel = async (a) => {
     setErr('');
-    if (!window.confirm(`Hủy dòng kế hoạch ${a.item} ${kg(a.qtyKg)} kg${a.contNo ? ` (cont ${a.contNo})` : ''}? Phần này quay lại "Hàng mua chưa phân bổ".`)) return;
+    if (!window.confirm(`Hủy dòng kế hoạch ${a.item} ${kg(a.qtyKg)} kg${a.contNo ? ` (cont ${a.contNo})` : ''}? Phần này quay lại "Tờ khai chưa phân bổ".`)) return;
     try { await cancelAllocation(a, user); } catch (e) { setErr(e.message); }
   };
   const remove = async (a) => {
@@ -528,6 +531,7 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
   const whs = (cats.warehouses || []).filter((w) => w.active !== false);
   return (
     <div>
+      {canManage && <TkSearch pos={pos} allocated={allocated} received={received} orders={orders} allocs={allocs} user={user} />}
       <div className="stats">
         <div className="stat"><div className="stat-label">Số dòng đang hiển thị</div><div className="stat-value">{rows.length}</div></div>
         <div className="stat"><div className="stat-label">Tổng số lượng</div><div className="stat-value">{kg(sum)} kg</div><div className="stat-sub">{tn(sum)}</div></div>
@@ -566,12 +570,13 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
       <datalist id="dl-cont-types">{CONT_TYPES.map((x) => <option key={x} value={x} />)}</datalist>
       <datalist id="dl-alloc-soldto">{(cats.soldto || []).filter((c) => c.active !== false).map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</datalist>
       <div className="table-wrap">
-        {!rows.length ? <Empty text={filter === 'draft' ? 'Chưa có dòng kế hoạch nháp. Vào tab "Hàng mua chưa phân bổ" để chia dòng PO, hoặc bấm "＋ Cont nhiều mã hàng".' : 'Không có dòng nào.'} /> : (
+        {!rows.length ? <Empty text={filter === 'draft' ? 'Chưa có dòng kế hoạch nháp. Vào tab "Tờ khai chưa phân bổ" để chia dòng PO, hoặc bấm "＋ Cont nhiều mã hàng".' : 'Không có dòng nào.'} /> : (
           <table className="alloc-table">
             <thead><tr>
               <th>{canManage && ready.length > 0 && <input type="checkbox" checked={allOn} title="Chọn mọi dòng đủ thông tin" onChange={() => setSel(allOn ? new Set() : new Set(ready.map((a) => a._id)))} />}</th>
-              <th>Số cont</th><th>Ngày giao</th><th>Nơi nhận / vị trí</th><th>Điểm giao</th><th>Khách hàng / Kho đến</th><th>Mã giao</th><th>Nhà vận chuyển</th>
-              <th>PO / BCT</th><th>Công ty</th><th>Mã hàng</th><th className="num">Số lượng (kg)</th><th>Ghi chú</th><th>Trạng thái</th>{extras.map((c) => <th key={c.key}>{c.label}</th>)}<th></th>
+              <th>Số CT / PO</th><th>Pháp nhân</th><th>NCC</th><th>Số tờ khai</th><th>Ngày khai</th><th>Luồng</th><th>Mã hàng</th><th className="num">SL 1 cont (kg)</th>
+              <th>Số cont</th><th>Ngày giao</th><th title="Nơi nhận hàng (kho Cảng / Ngoại quan) và vị trí">Điểm lấy cont</th><th>Điểm giao</th><th>Khách hàng / Kho đến</th><th>Mã giao</th><th>Nhà vận chuyển</th>
+              <th>Ghi chú</th><th>Trạng thái</th>{extras.map((c) => <th key={c.key}>{c.label}</th>)}<th></th>
             </tr></thead>
             <tbody>{groups.map((g) => {
               const rowProps = (a, sub) => ({
@@ -579,7 +584,7 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
                 checked: sel.has(a._id), onCheck: () => toggle(a._id), save: (p) => save(a, p), setQty: (v) => setQty(a, v),
                 onCancel: () => cancel(a), onRemove: () => remove(a), onAttach: () => setAttach(a),
                 onDetach: () => detachFromOrder(a, user).catch((e) => setErr(e.message)),
-                extra: extraCells(a),
+                extra: extraCells(a), po: poOf(a),
               });
               if (g.rows.length === 1) return <AllocRow {...rowProps(g.rows[0], false)} />;
               const okRows = g.rows.filter((a) => !missingForOrder(a));
@@ -587,7 +592,7 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
               return [
                 <ContRow key={g.key} g={g} canManage={canManage} cats={cats} whs={whs}
                   checked={on} onCheck={() => setSel((s0) => { const x = new Set(s0); okRows.forEach((a) => (on ? x.delete(a._id) : x.add(a._id))); return x; })}
-                  save={(p) => saveGroup(g, p)} onAdd={() => setContAdd(g)} extra={extraCells(null, g)} />,
+                  save={(p) => saveGroup(g, p)} onAdd={() => setContAdd(g)} extra={extraCells(null, g)} po={poOf(g.rows[0])} />,
                 ...g.rows.map((a) => <AllocRow {...rowProps(a, true)} />),
               ];
             })}</tbody>
@@ -684,8 +689,53 @@ function LocCell({ wh, value, edit, locs, onChange, mixed }) {
   );
 }
 
+// 🔎 Tìm theo số tờ khai (LE 14/12/2026): gõ số tờ khai → chọn dòng PO → ➕ Đưa vào phân bổ (chia cont)
+function TkSearch({ pos, allocated, received, orders, allocs, user }) {
+  const [q, setQ] = useState('');
+  const [split, setSplit] = useState(null);
+  const f = norm(q).replace(/\s+/g, '');
+  const hits = f.length < 3 ? [] : pos.filter((o) => norm(o.customsNo || '').replace(/\s+/g, '').includes(f)).flatMap((o) => o.lines.map((l) => {
+    const done = allocated.get(poKey(o.id, l.no)) || 0;
+    return { o, l, done, left: Math.max(0, n(l.qtyKg) - done) };
+  })).slice(0, 30);
+  return (
+    <div className="cont-callout" style={{ marginBottom: 10 }}>
+      <b>🔎 Đưa PO vào phân bổ theo số tờ khai:</b>{' '}
+      <input type="search" style={{ minWidth: 260 }} placeholder="Gõ số tờ khai (ít nhất 3 số)…" value={q} onChange={(e) => setQ(e.target.value)} />
+      {f.length >= 3 && !hits.length && <span className="small"> Không có PO nào có tờ khai khớp (PO phải có Số tờ khai, không phải Nội địa).</span>}
+      {hits.length > 0 && (
+        <div className="table-wrap" style={{ marginTop: 6 }}>
+          <table>
+            <thead><tr><th>Số tờ khai</th><th>Ngày khai</th><th>Số CT</th><th>PO</th><th>Pháp nhân</th><th>NCC</th><th>Mã hàng</th><th className="num">Tổng đơn (kg)</th><th className="num">Đã phân bổ</th><th className="num">Còn (kg)</th><th></th></tr></thead>
+            <tbody>{hits.map(({ o, l, done, left }) => (
+              <tr key={poKey(o.id, l.no)}>
+                <td className="mono"><b>{o.customsNo}</b></td><td>{fmtDate(o.customsDate)}</td><td className="mono">{o.refNo}</td><td className="mono">{o.id}</td><td>{o.company}</td><td>{o.partyCode}</td>
+                <td>{l.item}<div className="small">{l.itemName}</div></td><td className="num">{kg(l.qtyKg)}</td><td className="num">{kg(done)}</td><td className="num"><b>{kg(left)}</b></td>
+                <td>{left > 0.001 ? <button className="btn sm primary" onClick={() => setSplit({ o, l, left })}>➕ Đưa vào phân bổ</button> : <span className="small">đã phân bổ hết</span>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+      {split && <SplitModal {...split} user={user} orders={orders} allocs={allocs} rcv={receivedAt(received, { poId: split.o.id, poLine: split.l.no })} onClose={() => setSplit(null)} />}
+    </div>
+  );
+}
+
+// Cột theo sheet COST CONT lấy từ PO: NCC, Số tờ khai, Ngày khai, Luồng
+function TkCells({ po, sup }) {
+  return (
+    <>
+      <td className="small">{po.partyCode || sup || ''}</td>
+      <td className="mono nowrap"><b>{po.customsNo || ''}</b></td>
+      <td className="nowrap">{fmtDate(po.customsDate)}</td>
+      <td>{po.customsLane || ''}</td>
+    </>
+  );
+}
+
 // Dòng tiêu đề của 1 cont nhiều mã hàng: sửa điểm giao một lần cho cả cont
-function ContRow({ g, canManage, cats, whs, checked, onCheck, save, onAdd, extra }) {
+function ContRow({ g, canManage, cats, whs, checked, onCheck, save, onAdd, extra, po = {} }) {
   const v = contView(g.rows);
   const drafts = g.rows.filter((a) => ['draft', 'kept'].includes(a.st));
   const edit = canManage && drafts.length === g.rows.length;
@@ -695,11 +745,12 @@ function ContRow({ g, canManage, cats, whs, checked, onCheck, save, onAdd, extra
   return (
     <tr className="cont-head">
       <td>{canManage && g.rows.some((a) => !missingForOrder(a)) && <input type="checkbox" checked={checked} title="Chọn cả cont" onChange={onCheck} />}</td>
-      <SharedCells v={v} edit={edit} editCarrier={canManage && g.rows.some((a) => ['draft', 'ordered', 'partial'].includes(a.st))} save={save} cats={cats} whs={whsForCo(whs, g.rows[0].company, [v.fromWarehouse, v.toWarehouse])} co={g.rows[0].company} />
-      <td className="mono small">{pos.join(', ')}</td>
+      <td className="mono small">{[...new Set(g.rows.map((a) => a.bct).filter(Boolean))].join(', ')}<div>{pos.join(', ')}</div></td>
       <td><b>{g.rows[0].company}</b></td>
+      <TkCells po={po} sup={g.rows[0].supplierName || g.rows[0].supplier} />
       <td><b>📦 Cont {g.rows.length} mã hàng</b><div className="small">{[...new Set(g.rows.map((a) => a.item))].join(', ')}</div></td>
       <td className="num"><b>{kg(total)}</b><div className="small">{tn(total)}</div></td>
+      <SharedCells v={v} edit={edit} editCarrier={canManage && g.rows.some((a) => ['draft', 'ordered', 'partial'].includes(a.st))} save={save} cats={cats} whs={whsForCo(whs, g.rows[0].company, [v.fromWarehouse, v.toWarehouse])} co={g.rows[0].company} />
       <td className="small">{edit ? 'Sửa ở dòng này áp cho mọi mã trong cont' : ''}</td>
       <td>{sts.map((k) => <span key={k} className={'badge ' + (ALLOC_STATUS[k]?.tone || '')} style={{ marginRight: 4 }}>{ALLOC_STATUS[k]?.label}</span>)}</td>
       {extra}
@@ -709,7 +760,7 @@ function ContRow({ g, canManage, cats, whs, checked, onCheck, save, onAdd, extra
 }
 
 // 1 dòng kế hoạch (1 mã hàng của 1 dòng PO). sub = mã hàng nằm trong cont nhiều mã (điểm giao sửa ở dòng cont)
-function AllocRow({ a, sub, edit, canManage, cats, whs, checked, onCheck, save, setQty, onCancel, onRemove, onAttach, onDetach, extra }) {
+function AllocRow({ a, sub, edit, canManage, cats, whs, checked, onCheck, save, setQty, onCancel, onRemove, onAttach, onDetach, extra, po = {} }) {
   const miss = missingForOrder(a);
   const st = ALLOC_STATUS[a.st];
   const blur = (k, conv = (v) => v.trim()) => (e) => { const v = conv(e.target.value); if (v !== (a[k] ?? '')) save({ [k]: v }); };
@@ -717,12 +768,13 @@ function AllocRow({ a, sub, edit, canManage, cats, whs, checked, onCheck, save, 
   return (
     <tr className={sub ? 'cont-item' : ''} style={{ opacity: a.st === 'cancelled' ? 0.55 : 1 }}>
       <td>{!sub && canManage && !miss && <input type="checkbox" checked={checked} onChange={onCheck} />}</td>
-      {sub ? <td colSpan={7} className="small" style={{ paddingLeft: 24 }}>↳ {a.contNo ? `cont ${a.contNo}` : ''}</td>
-        : <SharedCells v={a} edit={edit} editCarrier={canManage && ['draft', 'ordered', 'partial'].includes(a.st)} save={save} cats={cats} whs={whsForCo(whs, a.company, [a.fromWarehouse, a.toWarehouse])} co={a.company} />}
-      <td className="mono nowrap">{a.poId}{a.bct ? <div className="small">BCT {a.bct}</div> : null}</td>
+      <td className="mono nowrap">{a.bct ? <b>{a.bct}</b> : null}<div className="small">{a.poId}</div></td>
       <td><b>{a.company}</b></td>
+      <TkCells po={po} sup={a.supplierName || a.supplier} />
       <td>{a.item}<div className="small">{a.itemName}</div></td>
       <td className="num">{edit ? <input type="number" step="any" style={{ width: 100, textAlign: 'right' }} defaultValue={a.qtyKg} key={'q' + a.qtyKg} onBlur={(e) => { if (n(e.target.value) !== n(a.qtyKg) && !setQty(e.target.value)) e.target.value = a.qtyKg; }} /> : kg(a.qtyKg)}<div className="small">{tn(a.qtyKg)}</div></td>
+      {sub ? <td colSpan={7} className="small" style={{ paddingLeft: 24 }}>↳ {a.contNo ? `cont ${a.contNo}` : ''}</td>
+        : <SharedCells v={a} edit={edit} editCarrier={canManage && ['draft', 'ordered', 'partial'].includes(a.st)} save={save} cats={cats} whs={whsForCo(whs, a.company, [a.fromWarehouse, a.toWarehouse])} co={a.company} />}
       <td>{edit ? <input style={{ width: 140 }} defaultValue={a.note} key={'n' + a.note} onBlur={blur('note')} /> : <span className="small">{a.note}</span>}</td>
       <td>
         <span className={'badge ' + (st?.tone || '')}>{st?.label}</span>

@@ -106,6 +106,8 @@ export function pendingDispatch({ orders, plans, allocs, moves, trips, shipto = 
     if (!OPEN_PLAN.includes(p.status)) continue;
     const o = oMap.get(p.orderId);
     if (!o || !OPEN_STATUSES.includes(o.status)) continue;
+    // Dự kiến của Sale chưa xác nhận DO: chưa giao vận tải (kế toán kho xác nhận DO, chọn vận tải trước)
+    if (p.kind === 'sale') { for (const l of p.lines || []) take(`${o.id}#${l.orderLine}`, Math.max(0, n(l.qtyKg) - n(l.doneKg))); continue; }
     const groups = new Map();
     for (const l of p.lines || []) {
       const ol = o.lines.find((x) => x.no === l.orderLine);

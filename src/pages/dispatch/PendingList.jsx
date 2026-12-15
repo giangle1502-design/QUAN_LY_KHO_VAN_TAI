@@ -141,8 +141,9 @@ export default function PendingList({ kind }) {
     const same = party.size === 1 && co.size === 1 && kinds.size === 1;
     if (!same) return { ok: false, why: 'Chỉ gộp 1 phiếu các đơn cùng khách / NCC (hoặc cùng tuyến STO) và cùng công ty.' };
     if (isOut) {
-      const plans = selRows.flatMap((r) => (r.plans || []).filter((p) => (p.lines || []).some((l) => planLeft(l) > 0.001)).map((p) => p.id));
-      if (plans.length && selRows.every((r) => (r.plans || []).length)) return { ok: true, to: `/kho/out?plans=${plans.join(',')}`, label: '📤 Lập phiếu xuất gộp (1 xe)' };
+      const plans = selRows.flatMap((r) => (r.plans || []).filter((p) => p.kind !== 'sale' && (p.lines || []).some((l) => planLeft(l) > 0.001)).map((p) => p.id));
+      if (plans.length && selRows.every((r) => (r.plans || []).some((p) => p.kind !== 'sale'))) return { ok: true, to: `/kho/out?plans=${plans.join(',')}`, label: '📤 Lập phiếu xuất gộp (1 xe)' };
+      if (selRows.some((r) => r.type === 'SO')) return { ok: false, why: 'Có SO chưa có DO: kế toán kho lập DO cho từng SO trước, rồi mới gộp phiếu xuất.' };
       return { ok: true, to: `/kho/out?order=${selRows[0].id}`, label: '📤 Lập phiếu xuất gộp (1 xe)', hint: 'Mở phiếu đơn đầu, bấm "🔎 Chọn nhiều đơn" để thêm các đơn còn lại.' };
     }
     return { ok: true, to: `/kho/in?order=${selRows[0].id}${selRows[0].type === 'DRT' ? '&src=drt' : ''}`, label: '📥 Lập phiếu nhập gộp (1 xe)', hint: 'Mở phiếu đơn đầu, bấm "🔎 Chọn nhiều đơn" để thêm các đơn còn lại.' };

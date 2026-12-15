@@ -1,3 +1,4 @@
+import { goodsStatusOf } from '../../lib/muaImport';
 import { notifyOrder } from '../../lib/chat';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
@@ -20,7 +21,6 @@ import { vnDate } from '../../lib/trips';
 import { fmtNum } from '../../lib/utils';
 import Select from '../../components/Select';
 import PlateDriver from '../../components/PlateDriver';
-import { ScanPanel } from '../../components/ScanSlip';
 import { PLASTIC_TYPES, customerSales, isSaleUser, itemAllowed, saleSeesCustomer, saleTypes, salesFor, typesOf } from '../../lib/plasticSales';
 
 // Đơn bán (SO) / đơn mua (PO) gồm 2 phần:
@@ -74,7 +74,16 @@ function orderChanges(order, head, lines, headFields, lineFields) {
   return out;
 }
 
-// draft (tùy chọn): đơn nháp đọc từ ảnh phiếu Ecount (components/ScanSlip.jsx) → điền sẵn, hiện bảng đối chiếu với ảnh
+// PO theo sheet MUA (LE 14/12/2026): Số CT là ô đầu tiên; thứ tự ô theo cột sheet MUA
+const PO_REF_FIELD = { key: 'refNo', label: 'Số CT', type: 'text', help: 'Số chứng từ (cột Số CT sheet MUA)' };
+const MUA_ORDER = ['refNo', 'company', 'importKind', 'partyCode', 'currency', 'fxRate', 'contractDate', 'contractNo', 'origin', 'bank', 'lcDate', 'lcNo',
+  'customsDate', 'customsNo', 'port', 'shippingLine', 'bookingNo', 'bctNote', 'paymentDue', 'paymentTerm', 'incoterm', 'lcStatus', 'pledge', 'customsStatus', 'customsLane',
+  'localFee', 'localFeeInvoice', 'insuranceFee', 'insuranceInvoice'];
+const sortMua = (fs) => {
+  const at = (f) => { const i = MUA_ORDER.indexOf(f.key); return i < 0 ? 999 : i; };
+  return fs.map((f, i) => [f, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map(([f]) => f);
+};
+
 export default function SOForm({ type = 'SO', order, onClose, draft }) {
   const cfg = CFG[type];
   const sto = type === 'STO';
@@ -82,7 +91,8 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
   // Chỉ các trường người dùng được xem (trường riêng tư, công thức dùng trường riêng tư bị ẩn).
   // Trường "sale phụ trách xem được" (vd. Giá bán): sale chỉ nhập / xem trong đơn của mình
   const me = { isAdmin, email, role, saleAdmin: role === 'kinh_doanh' && !salesOnly, ownSale: order ? order.sales === email : role === 'kinh_doanh' };
-  const headFields = visibleFields(fieldsOf(cfg.head), me, fieldsOf(cfg.line)).filter((f) => !f.hidden);
+  // PO (LE 14/12/2026): form giống sheet MUA → các trường thông tin nhập khẩu (cột sheet MUA) luôn hiện trên form
+  const headFields = visibleFields(fieldsOf(cfg.head), me, fieldsOf(cfg.line)).filter((f) => !f.hidden || (type === 'PO' && f.grid));
   // SO: kho xuất không bắt buộc, không mặc định, không tự lấy theo liên kết (đến ngày giao mới biết hàng ở kho nào → chọn ở phiếu xuất)
   const lineFields = visibleFields(fieldsOf(cfg.line), me, fieldsOf(cfg.head)).filter((f) => !f.hidden)
     .map((f) => (type === 'SO' && f.key === 'warehouse' ? { ...f, required: false, default: undefined, link: undefined } : f));
@@ -261,7 +271,8 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
   // Đơn USD mà có giá nhập tay nhưng chưa có công thức nào nhân tỷ giá → nhắc sửa công thức Thành tiền
   const fxLabel = headFields.find((f) => f.key === 'fxRate')?.label || 'Tỷ giá (VNĐ/USD)';
   const fxMissing = usd && lineFields.some((f) => f.type === 'currency') && !lineFields.some((f) => usesFx(f, lists));
-  const shownHead = headFields.filter((f) => f.key !== 'fxRate' || usd);
+  // PO: thứ tự ô theo cột sheet MUA (Số CT, Pháp nhân, Hình thức, NCC, …), các ô khác (ngày tạo, sale, ghi chú…) xếp sau
+  const shownHead = type === 'PO' ? sortMua([PO_REF_FIELD, ...headFields].filter((f) => f.key !== 'fxRate' || usd)) : headFields.filter((f) => f.key !== 'fxRate' || usd);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -308,7 +319,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
       }
       out.push({ ...(l.no != null ? { no: l.no } : {}), item: l.item, itemName: itemMap.get(l.item).name, qtyKg: kg,
         dueDate: l.dueDate || '', ...(sto ? { fromWarehouse: l.fromWarehouse, toWarehouse: l.toWarehouse } : { warehouse: l.warehouse || '', shipCode: l.shipCode || '' }),
-        goodsStatus: l.goodsStatus || '', note: String(l.note || '').trim(), ...custom });
+        goodsStatus: l.goodsStatus || (type === 'PO' ? goodsStatusOf(h.pledge) : ''), note: String(l.note || '').trim(), ...custom });
     }
     const changes = order ? orderChanges(order, { ...headCustom, company: h.company, date: h.date, partyCode: h.partyCode, note: String(h.note || '').trim(),
       tolerancePct: h.tolerancePct === '' ? 0 : Number(h.tolerancePct), ...(sto ? {} : autoSale ? { sales: autoSale } : salesOnly ? {} : { sales: String(h.sales || '').trim().toLowerCase() }) },
@@ -324,7 +335,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
       ...sp.head, type, company: h.company, date: h.date, ...(sto ? {} : { sales: autoSale || (salesOnly ? email : String(h.sales || '').trim().toLowerCase()) }),
       ...(sto ? { partyCode: sum.toWarehouses.join(', '), partyName: `Chuyển đến kho ${sum.toWarehouses.map(whName).join(', ')}` }
         : { partyCode: h.partyCode.trim(), partyName: String(h.partyName || recOf.partyCode(h.partyCode.trim())?.name || '').trim() }),
-      refNo: order ? order.refNo || '' : String(h.refNo || '').trim(), ...(h.ecount ? { ecount: h.ecount } : {}), tolerancePct: h.tolerancePct === '' ? 0 : Number(h.tolerancePct), note: String(h.note || '').trim(),
+      refNo: type === 'PO' || !order ? String(h.refNo || '').trim() : order.refNo || '', ...(h.ecount ? { ecount: h.ecount } : {}), tolerancePct: h.tolerancePct === '' ? 0 : Number(h.tolerancePct), note: String(h.note || '').trim(),
       lines: sp.lines, ...sum, transport,
     };
     setBusy(true);
@@ -463,7 +474,6 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
             <Field label="Lý do sửa" required><input value={editReason} onChange={(e) => setEditReason(e.target.value)} placeholder="vd. Sai đơn giá, khách đổi mã giao…" /></Field>
           </div>
         )}
-        {draft && !order && <ScanPanel draft={draft} type={type} h={h} setH={setH} setHead={setHead} lines={lines} setLine={setLine} party={recOf.partyCode} />}
         <div className="so-section">
           <div className="section-head"><span className="grow">Thông tin chung của đơn</span><AddFieldButton formKey={cfg.head} vias={HEAD_VIAS} /></div>
           <div className="form-grid">
@@ -476,7 +486,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
           </div>
         </div>
 
-        {(
+        {type !== 'PO' && (
           <div className="so-section">
             <div className="section-head"><span className="grow">🚚 Vận tải <span className="small" style={{ fontWeight: 400 }}>· không bắt buộc: biết thì điền luôn, chưa biết để trống, sửa sau ({type === 'PO' ? 'phiếu nhập' : 'phiếu xuất'} lập theo đơn tự lấy sẵn{type === 'PO' ? ', in lên phiếu nhập để ký nhận' : ''})</span></span></div>
             <div style={{ display: 'grid', gridTemplateColumns: type === 'PO' ? 'minmax(150px, 0.7fr) minmax(220px, 1fr) 3fr' : 'minmax(220px, 1fr) 3fr', gap: 8, alignItems: 'start' }}>

@@ -158,34 +158,15 @@ service cloud.firestore {
         && request.resource.data.token is string && request.resource.data.token.size() >= 16
         && get(/databases/$(database)/documents/carrierLinks/$(request.resource.data.carrier)).data.get('token', '') == request.resource.data.token;
     }
-    // Robot Ecount (script Tampermonkey trên máy mở Ecount): phiên ẩn danh gắn mã bí mật robotKeys/ecount.token.
-    // Chỉ được tạo phiếu bán mới ở ecountSales (status 'new'), đọc lại phiếu đã có để khỏi gửi trùng; máy quản trị tạo SO.
-    function robotPath() { return /databases/$(database)/documents/robotSessions/$(request.auth.uid); }
-    function robotOk() {
-      return request.auth != null && request.auth.token.get('email', null) == null && exists(robotPath())
-        && get(/databases/$(database)/documents/robotKeys/ecount).data.get('token', '') == get(robotPath()).data.token;
-    }
+    // Robot Ecount đã bỏ (14/12/2026): không cho robot ghi nữa; dữ liệu cũ chỉ quản trị đọc / xóa
     match /robotKeys/{id} {
-      allow read, write: if isAdmin();
+      allow read, delete: if isAdmin();
     }
     match /robotSessions/{uid} {
-      allow get: if request.auth != null && request.auth.uid == uid;
-      allow read: if isAdmin();
-      allow create, update: if request.auth != null && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['token', 'at', 'info'])
-        && request.resource.data.token is string && request.resource.data.token.size() >= 32
-        && get(/databases/$(database)/documents/robotKeys/ecount).data.get('token', '') == request.resource.data.token;
+      allow read, delete: if isAdmin();
     }
     match /ecountSales/{id} {
-      allow read: if isAdmin() || robotOk();
-      allow create: if robotOk() && id.matches('^EC[0-9]{8}-[0-9A-Za-z]+$')
-        && request.resource.data.status == 'new' && request.resource.data.id == id
-        && request.resource.data.keys().hasOnly(['id', 'status', 'source', 'ioDate', 'ioNo', 'soNo', 'slipNo', 'companyCode', 'companyName',
-          'whCode', 'whName', 'custCode', 'custName', 'carrier', 'carrierName', 'plate', 'driver', 'ecountStatus', 'lines', 'at', 'robot']);
-      // Robot báo phiếu đã gửi bị sửa trên Ecount: chỉ ghi bản mới vào pending, máy quản trị xử lý (09/12/2026)
-      allow update: if isAdmin()
-        || (robotOk() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pending', 'pendingState', 'changedAt'])
-          && request.resource.data.pendingState == 'new');
+      allow read, delete: if isAdmin();
     }
     // Mã link tài xế của từng đơn vị: quản trị tạo / đổi; điều phối, 3PL của đơn vị đọc để gửi link
     // Lịch sử số xe → tài xế (gợi ý khi gõ số xe): id = <đơn vị vận tải>__<số xe>

@@ -1,4 +1,3 @@
-import EcountSales from './pages/orders/EcountSales';
 import { useState } from 'react';
 import WarehouseGroups from './pages/stock/WarehouseGroups';
 import { Navigate, Route, Routes } from 'react-router-dom';
@@ -96,13 +95,12 @@ export default function App() {
         {hasRole('bao_ve', 'thu_kho') && <Route path="xe/dang-ky" element={<Register />} />}
         {hasRole('bao_ve') && <Route path="xe/bao-ve" element={<Guard />} />}
         {hasRole('thu_kho') && <Route path="xe/thu-kho" element={<Dock />} />}
-        {isAdmin && <Route path="xe/giao-hang" element={<Delivery />} />}
+        {(isAdmin || role === 'van_tai') && <Route path="xe/giao-hang" element={<Delivery />} />}
         <Route path="xe/tong-quan" element={<Overview />} />
         <Route path="dieu-phoi" element={<DispatchBoard />} />
         <Route path="dieu-phoi/cho-xuat" element={<PendingList key="out" kind="out" />} />
         <Route path="dieu-phoi/cho-nhap" element={<PendingList key="in" kind="in" />} />
         <Route path="don-hang" element={<Orders />} />
-        {isAdmin && <Route path="don-hang/ecount" element={<EcountSales />} />}
         <Route path="phan-bo" element={<Allocation />} />
         <Route path="du-kien-xuat" element={<ShipPlans />} />
         <Route path="bao-cao" element={<Navigate to="/bao-cao/ton-theo-kho" />} />

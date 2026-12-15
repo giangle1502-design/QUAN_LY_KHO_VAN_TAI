@@ -900,9 +900,15 @@ function Form({ type }) {
       const main = ps.find((p) => p.id === first.planIds[0]);
       setShipPlan({ ...main, key: planParam, ship: first.ship, planIds: first.planIds, need: first.plan });
       setGroupPlans(ps);
-      pickOrder(first.orderId, { plan: first.plan, force: true, extra: rest.map((e) => ({ orderId: e.orderId, plan: e.plan, planIds: e.planIds })) });
+      // Dự kiến của Sale chưa xác nhận DO: chưa lập phiếu xuất được
+      const sp = ps.find((p) => p.kind === 'sale');
+      if (sp) return setErr(`${sp.id} là dự kiến xuất của Sale, chưa xác nhận DO. Kế toán kho mở Dự kiến xuất kho (Sale) → ✔ Xác nhận DO (chọn kho, vận tải) rồi mới lập phiếu xuất.`);
+      // Kho xuất kế toán kho đã chọn trên DO: 1 kho cho mọi dòng thì chọn sẵn kho đó
+      const doWhs = [...new Set(ps.flatMap((p) => (p.lines || []).filter((l) => planLeft(l) > 0.001).map((l) => l.warehouse || '')))];
+      const doWh = doWhs.length === 1 && doWhs[0] ? doWhs[0] : '';
+      pickOrder(first.orderId, { plan: first.plan, force: true, ...(doWh ? { wh: doWh } : {}), extra: rest.map((e) => ({ orderId: e.orderId, plan: e.plan, planIds: e.planIds })) });
       setHead((h) => ({ ...h, shipCode: first.ship || h.shipCode, note: h.note || [...new Set(ps.map((p) => p.note).filter(Boolean))].join('; ') }));
-      setFillNote(`Lập theo dự kiến xuất ${ps.map((p) => p.id).join(', ')} của Sale${list.length > 1 ? ` (1 xe gộp ${list.length} đơn: ${list.map((e) => e.orderId).join(', ')})` : ''}.`);
+      setFillNote(`Lập theo DO ${ps.map((p) => p.id).join(', ')}${list.length > 1 ? ` (1 xe gộp ${list.length} đơn: ${list.map((e) => e.orderId).join(', ')})` : ''}.`);
     }).catch((e) => setErr(e.message));
   }, [planParam, shipParam, ordersLoading]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -989,6 +995,12 @@ function Form({ type }) {
       const gone = extra.find((e, i) => !exOrders[i]);
       if (gone) return setErr(`Đơn gộp thêm ${gone.orderId} không còn mở (đã ${type === 'in' ? 'nhận' : 'giao'} đủ / đóng): bỏ đơn đó ra.`);
       const all = [order, ...exOrders];
+      // 14/12/2026: mọi SO phải qua DO (lệnh giao hàng) rồi mới lập phiếu xuất: phiếu xuất SO chỉ lập từ Danh sách DO
+      if (type === 'out') {
+        const doOf = (oid) => (shipPlan && shipPlan.orderId === oid ? shipPlan.planIds || [shipPlan.id] : (() => { const e = extra.find((x) => x.orderId === oid); return e ? e.planIds || (e.planId ? [e.planId] : []) : []; })());
+        const noDo = all.filter((o) => o.type === 'SO' && !doOf(o.id).length);
+        if (noDo.length) return setErr(`${noDo.map((o) => o.id).join(', ')} chưa có DO. Mọi SO phải lập DO (lệnh giao hàng) trước: vào Danh sách đơn hàng xuất kho DO, bấm 📤 Lập phiếu xuất ở dòng DO.`);
+      }
       const used = {};
       const st = (l) => (type === 'out' ? (l._rel ? [releaseStatusOfWh(warehouses.find((w) => w.code === l._wh) || wh), 'HTC'] : l.goodsStatus) : '');
       // Phiếu xuất nhiều kho: gắn dòng đơn theo kho của dòng tồn; dòng đơn ghi kho khác (người lập đã chọn kho khác) thì gắn theo mã hàng
@@ -1708,6 +1720,7 @@ function Form({ type }) {
       )}
       {shipPlan && shipPlan.orderId === head.orderId && <div className={type === 'out' ? 'out-note' : 'ok-box'} style={{ marginBottom: 10 }}>📅 Lập theo <Link to="/du-kien-xuat">dự kiến xuất {groupPlans.length > 1 ? groupPlans.map((p) => p.id).join(', ') : shipPlan.id}</Link> · ngày {shipPlan.date}{shipPlan.ship ? ` · mã giao ${shipPlan.ship}` : ''}: {(shipPlan.lines || []).filter((l) => planLeft(l) > 0.001 && (!shipPlan.ship || (l.shipCode || '') === shipPlan.ship)).map((l) => `${l.item} ${fmtNum(planLeft(l), 2)} kg${l.packing ? ` (${l.packing})` : ''}`).join(', ')}</div>}
       {fillNote && <div className={type === 'out' ? 'out-note' : 'hint'} style={{ marginBottom: 10 }}>{fillNote}</div>}
+      {type === 'out' && order?.type === 'SO' && !shipPlan && <div className="warn-box" style={{ marginBottom: 10 }}>⚠ {order.id} là SO: phiếu xuất SO chỉ lập từ DO. Vào <Link to="/don-hang?tab=DO">Danh sách đơn hàng xuất kho DO</Link> bấm <b>📤 Lập phiếu xuất</b> ở dòng DO; SO chưa có DO thì kế toán kho lập DO trước.</div>}
       {noWhOrder && (whCode
         ? <div className="hint" style={{ marginBottom: 10 }}>🏬 Đơn <b>{order.id}</b> chưa chỉ định kho nhập: hàng nhập vào kho <b>{whCode}</b> (đổi ở ô Kho nếu khác). Lưu phiếu xong, đơn tự ghi kho {whCode} cho các dòng chưa có kho.</div>
         : <div className="warn-box" style={{ marginBottom: 10 }}>🏬 Đơn <b>{order.id}</b> chưa chỉ định kho nhập: <b>chọn kho ở ô Kho</b> phía trên, rồi chọn vị trí cho từng dòng.</div>)}

@@ -14,6 +14,10 @@ export const PLAN_STATUS = {
   cancelled: { label: 'Đã hủy', tone: 'gray' },
 };
 export const OPEN_PLAN = ['open', 'partial'];
+// 14/12/2026: dự kiến xuất do Sale lập (kind 'sale') chưa phải DO: chờ kế toán kho ✔ Xác nhận DO (chọn kho, vận tải).
+// DO = kind 'do' hoặc bản ghi cũ không có kind
+export const isSalePlan = (p) => p?.kind === 'sale';
+export const isDoPlan = (p) => !isSalePlan(p);
 
 const n = (v) => Number(v) || 0;
 const nowISO = () => new Date().toISOString();
