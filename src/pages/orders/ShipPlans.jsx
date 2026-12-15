@@ -16,6 +16,7 @@ import { Empty, ErrorBox, Field, Modal } from '../../components/ui';
 import { WithAdd } from '../../components/FormTools';
 import Select from '../../components/Select';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
+import { PlanSwapModal } from '../stock/SwapItem';
 
 const kg = (v) => fmtNum(Number(v) || 0, 2);
 const r3 = (x) => Math.round(x * 1000) / 1000;
@@ -57,6 +58,7 @@ export default function ShipPlans() {
   const saleName = (p) => p.salesName || users.find((u) => (u._id || u.email) === p.sales)?.name || p.sales || '';
   const [params, setParams] = useSearchParams();
   const [fStatus, setFStatus] = useState('open');
+  const [swap, setSwap] = useState(null);
   const [q, setQ] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -173,7 +175,10 @@ export default function ShipPlans() {
                       <td rowSpan={ls.length}>{p.partyCode}<div className="small">{p.partyName}</div></td>
                     </>}
                     <td title={l.shipAddress || ''}>{l.shipCode}{l.shipAddress && <div className="small">{l.shipAddress}</div>}</td>
-                    <td>{l.item}<div className="small">{l.itemName}</div></td>
+                    <td>{l.item}<div className="small">{l.itemName}</div>
+                      {l.swapFrom && <div className="small" title="Đã đổi mã từ dòng SO cũ">🔁 thay cho {l.swapFrom.item}</div>}
+                      {open && canPlan && planLeft(l) > 0.001 && soFree(p, l) > 0.001 && OPEN_STATUSES.includes(soMap.get(p.orderId)?.status)
+                        && <button className="btn ghost sm" title="Đổi sang mã thay thế: dự kiến / DO đổi sang mã mới, SO thêm dòng mã mới và trừ số lượng mã cũ (ghi lịch sử)" onClick={() => setSwap({ p, l })}>🔁 Đổi mã</button>}</td>
                     <td>{l.packing || ''}</td>
                     <td className="num">{kg(l.qtyKg)}</td>
                     <td className="num">{Number(l.doneKg) ? kg(l.doneKg) : ''}</td>
@@ -212,6 +217,7 @@ export default function ShipPlans() {
           </table>
         )}
       </div>
+      {swap && <PlanSwapModal plan={swap.p} line={swap.l} order={soMap.get(swap.p.orderId)} onClose={() => setSwap(null)} onDone={() => setSwap(null)} />}
       {edit && <PlanForm plan={edit.id ? edit : null} orderId={edit.orderId || ''} plans={plans}
         onClose={() => { setEdit(null); if (params.get('so') || params.get('new') || confirmId) setParams({}); }} />}
     </div>
