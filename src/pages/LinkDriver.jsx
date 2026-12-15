@@ -111,8 +111,20 @@ export default function LinkDriver() {
     try { const out = []; for (const f of files) out.push(await compressImage(f)); setPhotos((p) => [...p, ...out].slice(0, 4)); } catch (e) { setErr(e.message); }
   };
 
+  // Job do điều phối xếp thứ tự: tài xế đi theo thứ tự điểm. Khóa riêng bước lấy hàng và bước giao hàng
+  // (cho phép lấy A, lấy B rồi mới giao A, giao B). Không gom Job thì tài xế tự chọn đơn làm trước.
+  const PICK = ['arrive', 'loaded'];
+  const seqBlock = (t, st) => {
+    if (!t.jobId || !st || st === 'reg') return '';
+    const drop = !PICK.includes(st);
+    const prev = trips.filter((y) => y.id !== t.id && y.jobId === t.jobId && (Number(y.jobSeq) || 0) < (Number(t.jobSeq) || 0) && !['completed', 'cancelled'].includes(y.status))
+      .filter((y) => { const ns = nextStep(y); if (!ns) return false; return drop ? dropKey(y) !== dropKey(t) : ['reg', ...PICK].includes(ns); })
+      .sort((a, b) => (Number(a.jobSeq) || 0) - (Number(b.jobSeq) || 0));
+    return prev.length ? `Làm theo thứ tự điều phối: ${drop ? 'giao' : 'lấy hàng'} điểm ${prev[0].jobSeq} (${prev[0].id}) trước` : '';
+  };
+
   const card = (t, claim) => {
-    const st = claim ? 'reg' : stepOf(t); const blocked = st && !claim && stepBlocked(t, st);
+    const st = claim ? 'reg' : stepOf(t); const blocked = st && !claim && (seqBlock(t, st) || stepBlocked(t, st));
     const isOpen = open?.t.id === t.id;
     const label = claim ? `✋ Nhận chuyến này cho xe ${plate}` : st === 'reg' ? (t.plate ? '🪪 Đăng ký tài xế' : STEPS.reg) : STEPS[st];
     return (
