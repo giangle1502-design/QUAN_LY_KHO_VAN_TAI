@@ -1,6 +1,6 @@
 import { allGroups, whGroupsReady, buysInto, buyWhText, companyOfWh, groupByCode, groupOf, locWh, locsOfWh, printsLabels, siblingsOf, whsForCo, whsOfLocWh } from '../../lib/whGroups';
 import { vehicleFill } from '../../lib/plates';
-import { MV_FORM, blockLocSet, inBlockLoc, kindOf, withBlock } from '../../catalogs';
+import { MV_FORM, blockLocSet, inBlockLoc, kindOf, statusChoices } from '../../catalogs';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { RETURN_CONDITIONS } from '../../lib/orders';
 import { notifySlip } from '../../lib/chat';
@@ -115,7 +115,7 @@ function Form({ type }) {
   const items = useCollection('items').rows;
   const whLocations = locsOfWh(useCollection('locations').rows, whCode);
   const statusRows = useCollection('goodsStatus').rows;
-  const statuses = useMemo(() => withBlock(statusRows), [statusRows]);
+  const statuses = useMemo(() => statusChoices(statusRows), [statusRows]);
   const pledgees = useCollection('pledgees').rows;
   const suppliers = useCollection('suppliers').rows;
   const soldto = useCollection('soldto').rows;
@@ -359,7 +359,7 @@ function Form({ type }) {
     // SO trả hàng: hàng hư hỏng / cần kiểm tra → gợi ý vị trí khu hàng block (TTHH giữ nguyên)
     const toBlock = o.type === 'DRT' && l.condition === RETURN_CONDITIONS[1];
     const blockLoc = toBlock ? locations.find((x) => x.blockStock && !x.locked)?.code || '' : '';
-    return { ...newLine(), item: l.item, orderLine: l.no, bags, pallets: suggestPallets(it, bags), kg, ...(l.goodsStatus && l.goodsStatus !== 'BLK' ? { goodsStatus: l.goodsStatus } : {}), ...(toBlock ? { toBlock: true, location: blockLoc } : {}) };
+    return { ...newLine(), item: l.item, orderLine: l.no, bags, pallets: suggestPallets(it, bags), kg, ...(l.goodsStatus ? { goodsStatus: l.goodsStatus } : {}), ...(toBlock ? { toBlock: true, location: blockLoc } : {}) };
   });
   // Kế hoạch phân bổ đã ghi vị trí nhận (kho cảng, kho mua nội địa): chia dòng theo vị trí, điền sẵn vị trí
   const splitAlloc = async (o, next, tw) => {
@@ -773,7 +773,7 @@ function Form({ type }) {
   // Hàng HTC của pháp nhân khác công ty xuất: đang cầm cố cho pháp nhân đó, không chuyển pháp nhân được → khóa
   const htcOtherCo = (r) => type === 'out' && !isSTO && r?.goodsStatus === 'HTC' && !!head.company && !!r.company && r.company !== head.company;
   const releasable = (r) => type === 'out' && !isSTO && r?.goodsStatus === 'HTC' && !htcOtherCo(r);
-  // BLK (Block): hàng không bán được, chỉ chuyển kho / chuyển vị trí
+  // Hàng ở khu hàng block: không bán được, chỉ chuyển kho / chuyển vị trí
   const blockLocs = useMemo(() => blockLocSet(locations), [locations]);
   const isRTV = order?.type === 'RTV';
   const blocked = (r) => type === 'out' && !isSTO && (htcOtherCo(r) || (!isRTV && inBlockLoc(r, blockLocs)) || (!releasable(r) && statusMap.get(r.goodsStatus)?.allowOutbound === false));
