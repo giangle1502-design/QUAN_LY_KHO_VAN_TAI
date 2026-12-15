@@ -1,5 +1,5 @@
 import { locOfWh } from './whGroups';
-import { OPEN_STATUSES, leftKg, lineDue, lineShip, lineTo, lineWh } from './orders';
+import { OPEN_STATUSES, leftKg, lineDue, lineShip, lineTo, lineWh, splitConts } from './orders';
 import { OPEN_PLAN } from './shipPlans';
 
 // ============================================================================
@@ -120,7 +120,7 @@ export function pendingDispatch({ orders, plans, allocs, moves, trips, shipto = 
       const gk = `${l.shipCode || ''}|${wh}|${carrier}`;
       const g = groups.get(gk) || { key: `plan:${p.id}:${gk}`, src: 'plan', srcId: p.id, srcLabel: `📦 DO ${p.id}`, plan: p, orderId: o.id, orderType: o.type, company: o.company || '',
         date: p.date || '', warehouse: wh, partyCode: o.partyCode || '', partyName: o.partyName || '', shipCode: l.shipCode || '', address: l.shipAddress || addr(l.shipCode), carrier, items: [] };
-      g.items.push({ orderId: o.id, no: l.orderLine, item: l.item, itemName: l.itemName || '', kg, planId: p.id, shipCode: l.shipCode || '', address: g.address, partyCode: g.partyCode, partyName: g.partyName });
+      g.items.push({ orderId: o.id, no: l.orderLine, item: l.item, itemName: l.itemName || '', kg, planId: p.id, contNo: lineCont(o, ol), shipCode: l.shipCode || '', address: g.address, partyCode: g.partyCode, partyName: g.partyName });
       groups.set(gk, g);
     }
     rows.push(...groups.values());
@@ -139,7 +139,7 @@ export function pendingDispatch({ orders, plans, allocs, moves, trips, shipto = 
     const party = sto ? { partyCode: a.toWarehouse || (ol ? lineTo(o, ol) : ''), partyName: `Kho ${a.toWarehouse || (ol ? lineTo(o, ol) : '')}` } : { partyCode: o.partyCode || '', partyName: o.partyName || '' };
     rows.push({ key: `alloc:${a._id || a.id}`, src: 'alloc', srcId: a._id || a.id, srcLabel: `📋 Phân bổ ${a.poId}${a.contNo ? ` · cont ${a.contNo}` : ''}`, orderId: o.id, orderType: o.type, company: o.company || '',
       date: a.date || '', warehouse: a.fromWarehouse || (ol ? lineWh(o, ol, 'out') : ''), ...party, shipCode: a.shipCode || '', address: addr(a.shipCode), carrier: a.carrier,
-      items: [{ orderId: o.id, no: a.orderLine, item: a.item, itemName: a.itemName || '', kg, allocId: a._id || a.id, shipCode: a.shipCode || '', address: addr(a.shipCode), ...party,
+      items: [{ orderId: o.id, no: a.orderLine, item: a.item, itemName: a.itemName || '', kg, allocId: a._id || a.id, contNo: splitConts([a.contNo]).join(', ') || lineCont(o, ol), shipCode: a.shipCode || '', address: addr(a.shipCode), ...party,
         ...(a.fromLocation ? { location: a.fromLocation } : {}), ...(sto && a.toLocation ? { toLocation: a.toLocation } : {}) }] });
   }
 
@@ -153,7 +153,7 @@ export function pendingDispatch({ orders, plans, allocs, moves, trips, shipto = 
       if (kg <= 0.5) continue;
       const it = items.find((x) => x.no === l.orderLine && x.item === l.item);
       if (it) { it.kg += kg; if (l.location && !String(it.location || '').split(',').includes(l.location)) it.location = it.location ? `${it.location},${l.location}` : l.location; }
-      else items.push({ orderId: m.orderId, no: l.orderLine, item: l.item, itemName: l.itemName || '', kg, movementId: m.id, shipCode: m.shipCode || '', address: addr(m.shipCode), location: l.location || '',
+      else items.push({ orderId: m.orderId, no: l.orderLine, item: l.item, itemName: l.itemName || '', kg, movementId: m.id, contNo: lineCont(o, o?.lines?.find((x) => x.no === l.orderLine)), shipCode: m.shipCode || '', address: addr(m.shipCode), location: l.location || '',
         partyCode: m.partyCode || o?.partyCode || '', partyName: m.partyName || o?.partyName || '' });
     }
     if (!items.length) continue;
@@ -179,7 +179,7 @@ export function pendingDispatch({ orders, plans, allocs, moves, trips, shipto = 
       const g = og.get(gk) || { key: `order:${o.id}:${gk}`, src: 'order', srcId: o.id, srcLabel: `${sto ? '🔁 STO' : '🧾 SO'} ${o.id}${sto ? '' : ' · chưa có DO'}`, orderId: o.id, orderType: o.type, company: o.company || '',
         date: lineDue(o, l) || '', warehouse: wh, ...party, shipCode: ship, address: addr(ship), carrier: car, sales: o.sales || '', salesName: o.salesName || '', orderRef: o.refNo || '', items: [] };
       if (lineDue(o, l) && (!g.date || lineDue(o, l) < g.date)) g.date = lineDue(o, l);
-      g.items.push({ orderId: o.id, no: l.no, item: l.item, itemName: l.itemName || '', kg: rest, shipCode: ship, address: addr(ship), packing: l.packing || '', ...party });
+      g.items.push({ orderId: o.id, no: l.no, item: l.item, itemName: l.itemName || '', kg: rest, contNo: lineCont(o, l), shipCode: ship, address: addr(ship), packing: l.packing || '', ...party });
       og.set(gk, g);
     }
     rows.push(...og.values());
@@ -192,8 +192,17 @@ export function pendingDispatch({ orders, plans, allocs, moves, trips, shipto = 
     if (!plate || (tr.carrier && r.carrier && tr.carrier !== r.carrier)) return null;
     return { plate, vehicleType: tr.vehicleType || '', driverName: tr.driverName || '', idCard: tr.idCard || '', driverPhone: tr.driverPhone || '' };
   };
-  return rows.map((r) => ({ ...r, kg: r.items.reduce((s, i) => s + i.kg, 0), vehicle: vehicleOf(r) }))
+  return rows.map((r) => ({ ...r, kg: r.items.reduce((s, i) => s + i.kg, 0), vehicle: vehicleOf(r), conts: splitConts(r.items.map((i) => i.contNo)) }))
     .sort((a, b) => String(a.date || '9999').localeCompare(String(b.date || '9999')) || a.key.localeCompare(b.key));
+}
+// Số cont của 1 dòng đơn (PO/STO lập từ file MUA ghi theo dòng); dòng không có thì lấy ô Số cont của đơn
+// (phần 🚚 Vận tải / đơn lập từ phân bổ). LE 15/12/2026: điều phối vận tải cần thấy số cont
+export const lineCont = (o, l) => splitConts([l?.contNo || l?.container]).join(', ') || splitConts([o?.transport?.contNo, o?.contNo, o?.container]).join(', ');
+// Số cont của chuyến: ghi khi tạo chuyến (trip.contNo, lines[].contNo); chuyến cũ chưa ghi thì tính từ đơn (nếu đọc được)
+export function tripConts(t, oMap) {
+  const own = splitConts([t?.contNo, ...(t?.lines || []).map((l) => l.contNo)]);
+  if (own.length || !oMap) return own;
+  return splitConts((t?.lines || []).map((l) => { const o = oMap.get(l.orderId); return o ? lineCont(o, o.lines?.find((x) => x.no === l.orderLine)) : ''; }));
 }
 export const SRC_LABEL = { plan: '📦 DO', alloc: '📋 Kế hoạch phân bổ', px: '📤 Phiếu xuất', order: '🧾 SO / STO chưa có DO' };
 // Điểm giao của 1 dòng chờ vận tải: 1 Shipment chỉ đi 1 điểm giao (nhiều điểm giao = ghép Job)

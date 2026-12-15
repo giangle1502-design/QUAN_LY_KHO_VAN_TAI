@@ -528,8 +528,9 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
         {type !== 'PO' && (
           <div className="so-section">
             <div className="section-head"><span className="grow">🚚 Vận tải <span className="small" style={{ fontWeight: 400 }}>· không bắt buộc: biết thì điền luôn, chưa biết để trống, sửa sau ({type === 'PO' ? 'phiếu nhập' : 'phiếu xuất'} lập theo đơn tự lấy sẵn{type === 'PO' ? ', in lên phiếu nhập để ký nhận' : ''})</span></span></div>
-            <div style={{ display: 'grid', gridTemplateColumns: type === 'PO' ? 'minmax(150px, 0.7fr) minmax(220px, 1fr) 3fr' : 'minmax(220px, 1fr) 3fr', gap: 8, alignItems: 'start' }}>
-              {type === 'PO' && <label className="field"><span>Số cont</span><input value={tr.contNo || ''} placeholder="VD: TGCU2383607" onChange={(e) => patchTr({ contNo: e.target.value.toUpperCase() })} /></label>}
+            <div style={{ display: 'grid', gridTemplateColumns: ['PO', 'STO'].includes(type) ? 'minmax(150px, 0.7fr) minmax(220px, 1fr) 3fr' : 'minmax(220px, 1fr) 3fr', gap: 8, alignItems: 'start' }}>
+              {/* STO lấy cont ở cảng (Cát Lái → Đức Hòa): điều phối vận tải, tài xế cần thấy số cont (LE 15/12/2026) */}
+              {['PO', 'STO'].includes(type) && <label className="field"><span>Số cont</span><input value={tr.contNo || ''} placeholder="VD: TGCU2383607" onChange={(e) => patchTr({ contNo: e.target.value.toUpperCase() })} /></label>}
               <label className="field"><span>Đơn vị vận tải</span>
                 <WithAdd cat="carriers" onAdded={(id, r) => patchTr({ carrier: id, carrierName: r?.name || '' })}>
                   <Select value={tr.carrier} onChange={(e) => patchTr({ carrier: e.target.value, carrierName: carriers.find((c) => c.code === e.target.value)?.name || '' })}>

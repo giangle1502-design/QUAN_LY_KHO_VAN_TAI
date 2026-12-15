@@ -61,7 +61,7 @@ export default function Dispatch({ orders, trips, onSplit }) {
   const need = all.filter((r) => !r.carrier).length;
   const ready = all.length - need;
   const rows = all.filter((r) => (f.st === 'all' || (f.st === 'need' ? !r.carrier : !!r.carrier)) && (!f.src || r.src === f.src) && (!f.type || r.orderType === f.type) && (!f.carrier || r.carrier === f.carrier)
-    && (!f.q || norm([r.srcLabel, r.orderId, r.partyCode, r.partyName, r.shipCode, r.warehouse, r.carrier, ...r.items.map((i) => `${i.item} ${i.itemName}`)].join(' ')).includes(norm(f.q))));
+    && (!f.q || norm([r.srcLabel, r.orderId, ...(r.conts || []), r.partyCode, r.partyName, r.shipCode, r.warehouse, r.carrier, ...r.items.map((i) => `${i.item} ${i.itemName}`)].join(' ')).includes(norm(f.q))));
   const chosen = rows.filter((r) => sel[r.key]);
   const run = async (fn, ok) => {
     setErr(''); setMsg(''); setBusy(true);
@@ -162,7 +162,7 @@ export default function Dispatch({ orders, trips, onSplit }) {
               return (
                 <tr key={r.key} className={sel[r.key] ? 'picked' : ''}>
                   <td><input type="checkbox" checked={!!sel[r.key]} onChange={() => setSel((s) => ({ ...s, [r.key]: !s[r.key] }))} /></td>
-                  <td className="small"><b>{r.srcLabel}</b>{r.src !== 'order' ? <div className="mono">{r.orderId}</div> : null}{r.plan?.parentDo ? <div className="small">tách từ {r.plan.parentDo}</div> : null}</td>
+                  <td className="small"><b>{r.srcLabel}</b>{r.src !== 'order' ? <div className="mono">{r.orderId}</div> : null}{r.conts?.length ? <div className="mono cont-no">📦 {r.conts.join(', ')}</div> : null}{r.plan?.parentDo ? <div className="small">tách từ {r.plan.parentDo}</div> : null}</td>
                   <td>{r.date ? fmtDate(r.date) : <span className="small">–</span>}</td>
                   <td>{r.warehouse ? warehouses.find((w) => w.code === r.warehouse)?.name || r.warehouse : <span className="small">chưa có kho</span>}</td>
                   <td>{pointText(r)}{r.address ? <div className="small">{r.address}</div> : null}</td>
@@ -253,7 +253,7 @@ function ShipmentModal({ rows, carrier, warehouses, points, shipto, asDO, onClos
       <p className="small">1 Shipment = 1 xe, 1 điểm giao: <b>{pointText(first)}</b>{first.address ? ` · ${first.address}` : ''} · lấy hàng ở kho <b>{warehouses.find((w) => w.code === first.warehouse)?.name || first.warehouse || '–'}</b></p>
       <div className="table-wrap"><table>
         <thead><tr><th>DO / nguồn</th><th>Hàng</th><th className="num">Tấn</th></tr></thead>
-        <tbody>{rows.map((r) => <tr key={r.key}><td>{r.srcLabel}</td><td className="small">{r.items.map((i) => `${i.item} ${t3(i.kg)} t`).join(' · ')}</td><td className="num">{t3(r.kg)}</td></tr>)}</tbody>
+        <tbody>{rows.map((r) => <tr key={r.key}><td>{r.srcLabel}{r.conts?.length ? <div className="mono cont-no">📦 {r.conts.join(', ')}</div> : null}</td><td className="small">{r.items.map((i) => `${i.item} ${t3(i.kg)} t`).join(' · ')}</td><td className="num">{t3(r.kg)}</td></tr>)}</tbody>
         <tfoot><tr><td colSpan={2}><b>Tổng Shipment</b></td><td className="num"><b>{t3(total)}</b></td></tr></tfoot>
       </table></div>
       <div className="form-grid" style={{ marginTop: 10 }}>

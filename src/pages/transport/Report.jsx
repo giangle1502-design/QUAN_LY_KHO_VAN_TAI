@@ -3,7 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { useCollection } from '../../lib/hooks';
 import { STAGES, ST, STATUS_META, fmtTime, vnDate } from '../../lib/trips';
 import { tripKg } from '../../lib/transport';
-import { kindText, placeOf } from '../../lib/dispatch';
+import { kindText, placeOf, tripConts } from '../../lib/dispatch';
 import { exportSheets } from '../../lib/excel';
 import { fmtDate, fmtNum } from '../../lib/utils';
 import { Pipeline, StatusBadge } from '../../components/TripBits';
@@ -43,7 +43,7 @@ export default function TripReport({ trips, priv }) {
   const [open, setOpen] = useState(null);
   const [from, to] = preset === 'custom' ? [custom.from, custom.to] : rangeOf(preset);
   const carOf = (t) => carriers.find((c) => c.code === t.carrier) || { kind: t.carrierKind };
-  const hay = (t) => [t.id, t.plate, t.driverName, t.driverPhone, t.carrierName, t.warehouse, priv[t.id]?.threeplName,
+  const hay = (t) => [t.id, t.contNo, t.plate, t.driverName, t.driverPhone, t.carrierName, t.warehouse, priv[t.id]?.threeplName,
     ...(t.lines || []).flatMap((l) => [l.orderId, l.partyCode, l.partyName, l.shipCode, l.item])].join(' ').toLowerCase();
   const inScope = useMemo(() => trips.filter((t) => (!from || dayOf(t) >= from) && (!to || dayOf(t) <= to) && (!carrier || t.carrier === carrier)
     && (!q || hay(t).includes(q.toLowerCase()))), [trips, from, to, carrier, q, priv]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -55,7 +55,7 @@ export default function TripReport({ trips, priv }) {
 
   const excel = () => exportSheets(`Bao_cao_tinh_trang_xe_${from || 'all'}_${to || ''}`, {
     'Tình trạng xe': rows.map((t) => ({
-      'Mã chuyến': t.id, 'Ngày': dayOf(t), 'Công ty': t.company || '', 'Điểm nhận': t.pickupName || t.warehouseName || t.warehouse || '', 'Số xe': t.plate || '', 'Tài xế': t.driverName || '', 'ĐT tài xế': t.driverPhone || '', CCCD: t.idCard || '',
+      'Mã chuyến': t.id, 'Số cont': tripConts(t).join(', '), 'Ngày': dayOf(t), 'Công ty': t.company || '', 'Điểm nhận': t.pickupName || t.warehouseName || t.warehouse || '', 'Số xe': t.plate || '', 'Tài xế': t.driverName || '', 'ĐT tài xế': t.driverPhone || '', CCCD: t.idCard || '',
       'Đơn vị vận tải': carrierCodeOf(t), Loại: kindText(carOf(t)), ...(can3PL ? { '3PL': priv[t.id]?.threeplName || '' } : {}),
       Kho: t.warehouse, 'Đơn hàng': (t.orderIds || []).join(', '), 'Khách hàng / nơi giao': parties(t), 'Số tấn': +(tripKg(t) / 1000).toFixed(3), Cửa: t.dock || '',
       'Trạng thái': t.selfPickup && t.status === ST.COMPLETED ? 'Khách đã lấy xong' : STATUS_META[t.status]?.label || t.status,
