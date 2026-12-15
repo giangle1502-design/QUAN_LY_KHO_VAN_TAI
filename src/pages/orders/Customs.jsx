@@ -10,7 +10,7 @@ import { fmtTime } from '../../lib/trips';
 import { CloseButton, ErrorBox } from '../../components/ui';
 import { CompanyPicker } from '../../components/TripBits';
 import Select from '../../components/Select';
-import { ContShare, CustomsBadge, EirModal, FileLinks } from '../../components/CustomsBits';
+import { BulkEirModal, ContShare, CustomsBadge, EirModal, FileLinks } from '../../components/CustomsBits';
 import { ReportTable, toSheet } from '../reports/Reports';
 
 // ============================================================================
@@ -53,6 +53,8 @@ export default function Customs() {
   const [agentF, setAgentF] = useState('');
   const [q, setQ] = useState(params.get('q') || '');
   const [modal, setModal] = useState(null);
+  const [bulk, setBulk] = useState(null); // nhập EIR nhiều cont 1 lần
+  const [pick, setPick] = useState(() => new Set());
   const [err, setErr] = useState('');
   useCustomsSync(all, office && (isAdmin || hasRole('ke_toan')), user);
 
@@ -83,11 +85,17 @@ export default function Customs() {
     try { await recallCustoms(c, user); } catch (e) { setErr(e.message); }
   };
   const canAgent = (c) => (agentMode && c.agent === myCarrier) || isAdmin;
+  // Cont chờ khai cùng PO (Bộ CT) + cùng đơn vị khai HQ: nhập EIR cả PO 1 lần
+  const samePo = (r) => mine.filter((c) => c.status === 'waiting' && c.agent === r.agent && (c.bcts || c.poIds || []).some((b) => (r.bcts || r.poIds || []).includes(b)));
+  const togglePick = (id) => setPick((s0) => { const x = new Set(s0); if (x.has(id)) x.delete(id); else x.add(id); return x; });
+  const picked = mine.filter((c) => pick.has(c.id) && c.status === 'waiting' && canAgent(c));
   const COLS = [
+    { key: 'pick', label: '☑ Chọn', excel: () => '', render: (r) => (r.status === 'waiting' && canAgent(r) ? <input type="checkbox" checked={pick.has(r.id)} onChange={() => togglePick(r.id)} title="Chọn để nhập EIR nhiều cont 1 lần" /> : null) },
     { key: 'stLabel', label: 'Tình trạng', nowrap: true, render: (r) => <CustomsBadge st={r.status} /> },
     { key: 'act', label: 'Thao tác', excel: () => '', render: (r) => (
       <span className="actions nowrap">
         {canAgent(r) && r.status === 'waiting' && <button className="btn sm primary" onClick={() => setModal({ c: r, mode: 'eir' })}>🧾 Nhập EIR</button>}
+        {canAgent(r) && r.status === 'waiting' && samePo(r).length > 1 && <button className="btn sm" title="Các cont cùng PO, cùng điểm hạ rỗng: 1 file PDF lệnh hạ rỗng cho tất cả" onClick={() => setBulk(samePo(r))}>🧾 Cả PO ({samePo(r).length} cont)</button>}
         {canAgent(r) && r.status === 'waiting' && <button className="btn sm danger" onClick={() => setModal({ c: r, mode: 'fail' })}>✖ Không lấy được</button>}
         {canAgent(r) && r.status === 'done' && <button className="btn sm" onClick={() => setModal({ c: r, mode: 'eir' })}>✎ Sửa EIR</button>}
         {r.status === 'done' && <ContShare c={r} carrier={r.carrier} />}
@@ -139,10 +147,12 @@ export default function Customs() {
       <div className="filters">
         {office && <CompanyPicker value={co} onChange={setCo} />}
         {office && <Select value={agentF} onChange={(e) => setAgentF(e.target.value)}><option value="">Mọi đơn vị khai HQ</option>{agents.map((c) => <option key={c.code} value={c.code}>{c.code} – {c.name}</option>)}</Select>}
+        {picked.length > 0 && <button className="btn primary" onClick={() => setBulk(picked)}>🧾 Nhập EIR {picked.length} cont đã chọn</button>}
         <input type="search" style={{ flex: 1, minWidth: 260 }} placeholder="🔎 Số cont, Mã EIR, Số PO (Bộ CT), tờ khai, mã hàng, nơi giao…" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       <ErrorBox error={error || err} />
       <ReportTable id="khai-hq" cols={COLS} rows={rows} defaultSort={[]} empty={tab === 'waiting' ? 'Không có cont nào chờ khai Hải Quan.' : 'Không có dữ liệu.'} />
+      {bulk && <BulkEirModal list={bulk} onClose={(ok) => { setBulk(null); if (ok) setPick(new Set()); }} />}
       {modal && <EirModal c={modal.c} mode={modal.mode} allocMap={allocMap} onClose={() => setModal(null)} />}
     </div>
   );

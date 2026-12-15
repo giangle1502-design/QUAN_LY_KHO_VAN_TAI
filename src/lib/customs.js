@@ -99,10 +99,9 @@ export async function fileUrl(fid) {
 }
 
 // Đơn vị khai HQ nhập Mã EIR (lấy đúng cont hoặc sửa số cont) + lệnh hạ rỗng + file
-export async function saveEir(c, f, newFiles, user) {
+// Lưu file (chia phần nếu lớn) dưới mã {baseId}_{n}. shared = 1 file dùng chung cho nhiều cont (không xóa khi 1 cont bỏ file)
+async function uploadFiles(c, newFiles, user, shared = false) {
   const at = nowISO();
-  const contNo = String(f.contNo || '').trim().toUpperCase();
-  const changed = contNo !== (c.contNo || '');
   const start = (c.files || []).reduce((m, x) => Math.max(m, Number(String(x.id).split('_').pop()) || 0), 0);
   const added = [];
   for (let i = 0; i < newFiles.length; i++) {
@@ -115,8 +114,16 @@ export async function saveEir(c, f, newFiles, user) {
         ? { customsId: c.id, name: newFiles[i].name, type: newFiles[i].type, data: part, parts, by: user.email, at }
         : { customsId: c.id, data: part, part: k, by: user.email, at });
     }
-    added.push({ id: fid, name: newFiles[i].name, type: newFiles[i].type, parts });
+    added.push({ id: fid, name: newFiles[i].name, type: newFiles[i].type, parts, ...(shared ? { shared: true } : {}) });
   }
+  return added;
+}
+
+export async function saveEir(c, f, newFiles, user, { preAdded, notify = true } = {}) {
+  const at = nowISO();
+  const contNo = String(f.contNo || '').trim().toUpperCase();
+  const changed = contNo !== (c.contNo || '');
+  const added = preAdded || await uploadFiles(c, newFiles, user);
   const files = [...(c.files || []).filter((x) => !(f.removeFiles || []).includes(x.id)), ...added];
   const b = writeBatch(db);
   b.update(doc(db, 'customsConts', c.id), {
@@ -127,12 +134,35 @@ export async function saveEir(c, f, newFiles, user) {
   });
   for (const id of c.allocIds || []) b.update(doc(db, 'allocations', id), { contNo, customsStatus: 'done', eir: String(f.eir || '').trim(), updatedAt: at, updatedBy: user.email });
   await b.commit();
-  for (const fid of f.removeFiles || []) await deleteFile(fid, (c.files || []).find((x) => x.id === fid)?.parts || 1);
+  for (const fid of f.removeFiles || []) {
+    const x = (c.files || []).find((y) => y.id === fid);
+    if (x && !x.shared) await deleteFile(fid, x.parts || 1);
+  }
+  if (!notify) return changed ? `${c.contNo || '(trống)'} → ${contNo}` : '';
   const msg = changed
     ? `🛃 ${c.agent} lấy cont KHÁC: ${c.contNo || '(trống)'} → ${contNo} · EIR ${f.eir}. Đã cập nhật số cont vào kế hoạch phân bổ, đơn và Shipment.`
     : `🛃 ${c.agent} đã có EIR cont ${contNo}: ${f.eir}`;
   await notifyUsers([c.sentBy], msg, { event: 'customs_done', ref: c.id, link: '/khai-hai-quan?tab=done' }, user);
 }
+// Đơn vị khai HQ cập nhật 1 lần cho nhiều cont (VD cùng 1 PO, cùng điểm hạ rỗng): 1 file PDF lệnh hạ rỗng,
+// nơi / hạn hạ rỗng dùng chung; Mã EIR và số cont từng cont. items: [{ c, contNo, eir }]
+export async function saveEirBulk(items, common, newFiles, user) {
+  if (!items.length) return;
+  const added = await uploadFiles(items[0].c, newFiles, user, items.length > 1);
+  const changes = [];
+  for (const it of items) {
+    const ch = await saveEir(it.c, { ...common, contNo: it.contNo, eir: it.eir, agentNote: common.agentNote ?? it.c.agentNote }, [], user,
+      { preAdded: added, notify: false });
+    if (ch) changes.push(ch);
+  }
+  const bySender = new Map();
+  for (const it of items) bySender.set(it.c.sentBy, [...(bySender.get(it.c.sentBy) || []), it]);
+  for (const [to, list] of bySender) {
+    await notifyUsers([to], `🛃 ${list[0].c.agent} đã có EIR ${list.length} cont: ${list.map((x) => `${String(x.contNo).toUpperCase()} (${x.eir})`).join(', ')}`
+      + (changes.length ? `. Đổi cont: ${changes.join(', ')} – đã cập nhật kế hoạch, đơn và Shipment.` : ''), { event: 'customs_done', link: '/khai-hai-quan?tab=done' }, user);
+  }
+}
+
 async function deleteFile(fid, parts = 1) {
   try { for (let k = 1; k <= parts; k++) await deleteDoc(doc(db, 'customsFiles', k === 1 ? fid : `${fid}~${k}`)); } catch (e) { console.warn(e); }
 }
