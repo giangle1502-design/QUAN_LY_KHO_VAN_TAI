@@ -79,7 +79,7 @@ export default function LinkDriver() {
   // Job (1 xe nhiều Shipment): các Shipment của Job đứng liền nhau theo thứ tự tài xế đi
   const mine = (pk ? trips.filter((t) => plateKey(t.plate) === pk && !['completed', 'cancelled'].includes(t.status)) : [])
     .sort((a, b) => String(a.jobId || a.id).localeCompare(String(b.jobId || b.id)) || (Number(a.jobSeq) || 0) - (Number(b.jobSeq) || 0));
-  const free = trips.filter((t) => !t.plate && t.status === 'planned');
+  // Tài xế chỉ thấy chuyến điều phối đã chỉ định cho biển số xe mình; chuyến chưa gán xe không hiện, không tự nhận
   const done = pk ? trips.filter((t) => plateKey(t.plate) === pk && t.status === 'completed').slice(-3).reverse() : [];
   // Xe nội bộ / xe nhà GHA: điều phối chưa ghi tài xế thì tài xế tự đăng ký họ tên, CCCD trước khi chạy
   const stepOf = (t) => { const st = nextStep(t); return st === 'arrive' && needsId(t) && !t.driverName ? 'reg' : st; };
@@ -199,8 +199,7 @@ export default function LinkDriver() {
         Hiện chưa có chuyến nào được giao cho <b>{carrierName}</b>. Hàng chỉ định cho đơn vị vận tải chỉ hiện ở đây sau khi quản trị bấm <b>Gửi vận tải</b> (Vận chuyển → DO / STO chờ vận tải).</p>}
       {!pk ? <p>Nhập số xe để thấy chuyến của xe bạn.</p> : <>
         <p className="small">Bấm nút xanh theo thứ tự: Đến điểm nhận hàng → Lấy hàng xong → Đến điểm giao hàng → Hoàn thành (chụp phiếu giao).</p>
-        {mine.length ? mine.map((t) => card(t)) : <p>Xe <b>{plate}</b> chưa có chuyến đang chạy.</p>}
-        {free.length > 0 && <><h3 style={{ margin: '14px 0 6px' }}>Chuyến chờ nhận ({free.length})</h3>{free.map((t) => card(t, true))}</>}
+        {mine.length ? mine.map((t) => card(t)) : <p>Xe <b>{plate}</b> chưa được điều phối chỉ định chuyến nào.</p>}
         {done.length > 0 && <><h3 style={{ margin: '14px 0 6px' }}>Đã giao gần đây</h3>{done.map((t) => <div key={t.id} className="small">✓ {t.id} · {fmtTime(t.driverDeliveredAt || t.deliveryCompleteTime)} · {t.lines.map((l) => l.partyName).join(', ')}</div>)}</>}
       </>}
     </div>
