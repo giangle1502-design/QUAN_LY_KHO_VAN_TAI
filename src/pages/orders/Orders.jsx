@@ -216,7 +216,7 @@ function OrderList({ type, initialQ = '', startNew = false, onNewDone }) {
       { key: 'date', label: 'Ngày tạo đơn', type: 'date' },
       { key: 'dueDate', label: so ? 'Ngày giao (sớm nhất)' : pl ? 'ETA (sớm nhất)' : 'Ngày chuyển (sớm nhất)', type: 'date' },
       ...(sto ? [] : [{ key: 'partyCode', label: `Mã ${meta.partyLabel}`, type: 'text' }, { key: 'partyName', label: `Tên ${meta.partyLabel}`, type: 'text' }, { key: 'sales', label: 'Sale phụ trách', type: 'text' }]),
-      { key: 'refNo', label: 'Số Ecount', type: 'text' },
+      { key: 'refNo', label: type === 'PO' ? 'Số CT' : 'Số Ecount', type: 'text' },
       { key: 'note', label: 'Ghi chú đơn', type: 'text' },
       { key: 'createdBy', label: 'Người lập', type: 'text' },
       ...headSeen.filter((f) => f.type !== 'formula' || f.resultType),
@@ -280,7 +280,7 @@ function OrderList({ type, initialQ = '', startNew = false, onNewDone }) {
   const cols = [
     { key: 'id', label: 'Số đơn', locked: true, cls: 'mono nowrap', render: (o) => <>{o.id}{o.direct ? <span className="badge" title="Lập tự động khi nhập kho trực tiếp" style={{ marginLeft: 4 }}>trực tiếp</span> : null}{o.fromPo ? <span className="badge" title={`Tự lập từ ${o.fromPo} (file MUA)`} style={{ marginLeft: 4 }}>từ {o.fromPo}</span> : null}</> },
     { key: 'company', label: 'Công ty', render: (o) => <CompanyBadge code={o.company} /> },
-    { key: 'refNo', label: 'Số Ecount', cls: 'mono', render: (o) => o.refNo, hideDefault: true },
+    { key: 'refNo', label: type === 'PO' ? 'Số CT' : 'Số Ecount', cls: 'mono', render: (o) => o.refNo, hideDefault: true },
     { key: 'date', label: 'Ngày tạo đơn', cls: 'nowrap', date: true, render: (o) => fmtDate(o.date) },
     { key: 'conts', ...(type === 'PO' ? {} : { extra: true }), label: 'Số cont', cls: 'mono small', sortVal: (o) => orderConts(o).join(', '), render: (o) => orderConts(o).join(', ') },
     ...(sto ? [] : [{ key: 'party', label: meta.partyLabel, cls: 'nowrap', sortVal: (o) => partyText(o), render: (o) => partyText(o) }, { key: 'sales', label: 'Sale phụ trách', cls: 'small', render: (o) => o.sales || '' }]),
@@ -523,7 +523,7 @@ function OrderDetail({ o, onClose, onEdit }) {
       {canManage && o.status !== 'cancelled' && <button className="btn primary sm" style={{ float: 'right', marginLeft: 8 }} onClick={onEdit}
         title={isOpen ? 'Sửa đơn' : 'Sửa giá, thông tin đơn đã hoàn tất / đã đóng (ghi lý do, lưu lịch sử)'}>✏️ Sửa đơn</button>}
       <p>
-        {o.poStage ? <PoStageBadge stage={o.poStage} /> : <OrderStatus status={o.status} />} {o.refNo ? <> · Số Ecount <b className="mono">{o.refNo}</b></> : null} · Ngày {fmtDate(o.date)}
+        {o.poStage ? <PoStageBadge stage={o.poStage} /> : <OrderStatus status={o.status} />} {o.refNo ? <> · {o.type === 'PO' ? 'Số CT' : 'Số Ecount'} <b className="mono">{o.refNo}</b></> : null} · Ngày {fmtDate(o.date)}
         {' · '}{meta.partyLabel}: <b>{sto ? partyText(o) : `${o.partyCode} ${o.partyName}`}</b>{o.sales ? <> · Sale: <b>{o.sales}</b></> : null}
         {headCustom.map((f) => <span key={f.key}> · {f.label}: <b>{displayValue(f, hv(f), false, unitOf(f))}</b></span>)}
         {Number(o.tolerancePct) ? ` · Dung sai ${o.tolerancePct}%` : ''}

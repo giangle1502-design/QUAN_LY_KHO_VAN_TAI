@@ -214,7 +214,7 @@ export function AddFieldButton({ formKey, vias = [], label = '+ Thêm trường'
     try {
       await setDoc(doc(db, 'settings', 'fields'), patch, { merge: true });
       await clearChoices(formKey);
-      setOpen(false); setF(EMPTY); setEditing(null);
+      setOpen(false); setListOpen(false); setF(EMPTY); setEditing(null); // lưu xong quay về form ban đầu (LE 15/12/2026)
     } catch (e) { setErr(e.message); }
     setBusy(false);
   };

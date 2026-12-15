@@ -5,6 +5,7 @@ import { db } from '../firebase';
 import { EDITABLE_STATUSES, ORDER_STATUS, OPEN_STATUSES, createOrder, statusOf, summarizeLines } from './orders';
 import { secretId, splitSecrets } from './orderSecrets';
 import { toNumber, toYmd } from './excel';
+import { autoPoStatus } from './muaImport';
 
 const n = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? 0 : Number(v));
 const EPS = 0.0005;
@@ -121,7 +122,7 @@ export async function createFromDraft(d, { headFields, lineFields, type = 'PO', 
   for (const f of headFields) if (f.type !== 'formula' && !f.system && d.head[f.key] !== undefined) headVals[f.key] = d.head[f.key];
   const sp = splitSecrets(headFields, lineFields, headVals, [line]);
   const data = {
-    ...sp.head, type, company: d.head.company, date: d.head.date || new Date().toISOString().slice(0, 10),
+    ...sp.head, ...(type === 'PO' ? autoPoStatus(sp.head) : {}), type, company: d.head.company, date: d.head.date || new Date().toISOString().slice(0, 10),
     partyCode: d.head.partyCode, partyName: names.party(d.head.partyCode), sales: String(d.head.sales || '').trim().toLowerCase(),
     refNo: String(d.head.refNo || '').trim(), tolerancePct: n(d.head.tolerancePct), note: String(d.head.note || '').trim(),
     lines: sp.lines, ...summarizeLines(sp.lines),

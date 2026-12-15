@@ -115,3 +115,16 @@ export function pickOption(v, options = []) {
   return options.find((o) => norm(o) === k) || v;
 }
 
+
+// Tình trạng LC / tờ khai tự theo số (LE 15/12/2026): có Số LC = Đã mở, chưa có = Chưa mở (giữ "Đã thanh toán" nếu đã chọn);
+// có Số tờ khai = Đã khai, chưa có = Chưa khai (giữ "Đã thông quan" nếu đã chọn). Trả về các trường cần đổi.
+export function autoPoStatus(h = {}) {
+  const out = {};
+  const lc = String(h.lcNo ?? '').trim();
+  const lcS = h.lcStatus || '';
+  if (lc ? !lcS || norm(lcS) === 'chua mo' : lcS !== 'Chưa mở') out.lcStatus = lc ? 'Đã mở' : 'Chưa mở';
+  const tk = String(h.customsNo ?? '').trim();
+  const tkS = h.customsStatus || '';
+  if (tk ? !tkS || norm(tkS) === 'chua khai' : tkS !== 'Chưa khai') out.customsStatus = tk ? 'Đã khai' : 'Chưa khai';
+  return out;
+}

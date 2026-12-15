@@ -6,6 +6,7 @@ import { EDITABLE_STATUSES, ORDER_STATUS, OPEN_STATUSES, leftKg } from '../../li
 import { PO_STAGE, PoStageBadge } from '../../lib/poStage';
 import { fmtTime } from '../../lib/trips';
 import { DRAFT_REQUIRED, createFromDraft, draftMissing, parseCell, saveGridEdits } from '../../lib/orderGrid';
+import { autoPoStatus } from '../../lib/muaImport';
 import { addChoice, canChoose, defaultsOf, isPrivate } from '../../lib/fields';
 import { moneyUnit } from '../../lib/currency';
 import { usePref } from '../../lib/prefs';
@@ -37,12 +38,12 @@ const REF_NO = { key: 'refNo', label: 'Số Ecount / Số CT', type: 'text' };
 // Số cont theo dòng PO (nhập từ file MUA / bổ sung số cont), sửa được trên bảng (LE 07/12/2026)
 const CONT_NO = { key: 'contNo', label: 'Số cont', type: 'text', builtin: true };
 // Thứ tự cột mặc định theo sheet MUA
-const MUA_ORDER = ['x:id', 'h:date', 'h:refNo', 'l:contNo', 'h:company', 'h:importKind', 'h:orderKind', 'h:partyCode', 'x:partyName', 'l:item', 'x:itemName', 'l:qtyKg', '@lineCustom',
-  'h:currency', 'h:fxRate', 'h:contractDate', 'h:contractNo', 'h:origin', 'h:bank', 'h:lcDate', 'h:lcNo', 'h:customsDate', 'h:customsNo', 'h:port', 'h:shippingLine',
-  'h:bookingNo', 'l:dueDate', 'h:bctNote', 'h:paymentDue', 'h:paymentTerm', 'h:incoterm', 'h:lcStatus', 'h:pledge', 'h:customsStatus', 'h:customsLane',
-  'h:localFee', 'h:localFeeInvoice', 'h:insuranceFee', 'h:insuranceInvoice', 'l:warehouse', 'l:goodsStatus', 'l:packing', 'x:done', 'x:left', 'x:status',
+const MUA_ORDER = ['x:id', 'h:orderKind', 'h:date', 'h:refNo', 'l:contNo', 'h:company', 'h:importKind', 'h:partyCode', 'x:partyName', 'l:item', 'x:itemName', 'l:origin', 'l:qtyKg',
+  'l:goodsStatus', 'l:port', '@lineCustom', 'h:currency', 'h:fxRate', 'h:contractDate', 'h:contractNo', 'h:bank', 'h:lcDate', 'h:lcNo', 'h:lcStatus',
+  'h:customsDate', 'h:customsNo', 'h:customsLane', 'h:customsStatus', 'h:bookingNo', 'l:dueDate', 'h:bctNote', 'h:paymentDue', 'h:paymentTerm', 'h:incoterm',
+  'h:localFee', 'h:localFeeInvoice', 'h:insuranceFee', 'h:insuranceInvoice', 'l:warehouse', 'l:packing', 'x:done', 'x:left', 'x:status',
   'h:sales', 'h:tolerancePct', 'h:note', 'l:note', 'x:qtyT'];
-const HIDE_DEFAULT = ['h:orderKind', 'h:sales', 'h:tolerancePct', 'h:note', 'l:note', 'l:packing', 'x:qtyT'];
+const HIDE_DEFAULT = ['h:sales', 'h:tolerancePct', 'h:note', 'l:note', 'l:packing', 'x:qtyT'];
 const keyOf = (oid, no, k) => `${oid}|${no ?? 'h'}|${k}`;
 const same = (a, b) => String(a ?? '') === String(b ?? '');
 
@@ -247,7 +248,13 @@ export default function OrderGrid({ type = 'PO', view, allOrders, headSeen, line
     }
     const extra = f.key === 'partyCode' ? { partyName: names.party(value) } : f.key === 'item' ? { itemName: names.item(value) } : undefined;
     enqueue(row.o, { level: col.level, no: row.l?.no, key: f.key, value, label: f.label, extra, secret: isPrivate(f) ? f : null });
-  }, [cellEditable, enqueue, names, role, isAdmin, canDesign]); // eslint-disable-line react-hooks/exhaustive-deps
+    // PO: sửa Số LC / Số tờ khai → Tình trạng LC / tờ khai tự theo (LE 15/12/2026)
+    if (type === 'PO' && col.level === 'head' && ['lcNo', 'customsNo'].includes(f.key)) {
+      for (const [k, v] of Object.entries(autoPoStatus({ ...row.o, [f.key]: value }))) {
+        enqueue(row.o, { level: 'head', key: k, value: v, label: headFields.find((x) => x.key === k)?.label || k });
+      }
+    }
+  }, [cellEditable, enqueue, names, role, isAdmin, canDesign, type, headFields]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Dòng nháp → lập PO khi đủ thông tin và đã rời dòng ----
   const blankDraft = useCallback((o) => {

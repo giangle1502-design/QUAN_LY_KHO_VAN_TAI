@@ -152,7 +152,7 @@ export async function createOrder(o, user, secrets, hook) {
     const at = new Date().toISOString();
     const lines = o.lines.map((l, i) => ({ ...l, no: i + 1, doneKg: 0, ...(o.type === 'STO' ? { receivedKg: 0 } : {}) }));
     tx.set(doc(db, 'orders', id), {
-      ...o, id, lines, nextLineNo: lines.length + 1, status: 'open', createdAt: at, createdBy: user.email, updatedAt: at, updatedBy: user.email,
+      ...o, id, ...(o.type === 'PO' && !String(o.refNo || '').trim() ? { refNo: id } : {}), lines, nextLineNo: lines.length + 1, status: 'open', createdAt: at, createdBy: user.email, updatedAt: at, updatedBy: user.email,
       history: [{ at, by: user.email, byName: user.name, action: 'Lập đơn' }],
     });
     writeSecrets(tx, { id, type: o.type, sales: o.sales }, lines, secrets, user.email);

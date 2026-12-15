@@ -617,34 +617,34 @@ export const FORM_DEFS = [
 // Trường thông tin nhập khẩu của PO (cột sheet MUA): hidden = ẩn trên form lập đơn; grid = hiện sẵn ở Dạng bảng
 const muaF = (key, label, type, more = {}) => ({ key, label, type, hidden: true, grid: true, ...more });
 export const PO_IMPORT_FIELDS = [
+  // Thứ tự theo LE 15/12/2026: LC (Ngày mở → Số → Tình trạng), tờ khai (Ngày khai → Số → Luồng → Tình trạng).
+  // Xuất xứ, Cảng nhập, Cầm hàng (= TTHH) chuyển xuống dòng hàng; bỏ Hãng tàu
   muaF('importKind', 'Hình thức', 'select', { options: ['Nhập khẩu', 'Nội địa'], addable: true }),
   muaF('contractDate', 'Ngày hợp đồng', 'date'),
   muaF('contractNo', 'Số hợp đồng (Mã HĐ)', 'text'),
-  muaF('origin', 'Xuất xứ (ORIG)', 'text'),
   muaF('bank', 'Ngân hàng giao dịch', 'select', { options: [], addable: true }),
   muaF('lcDate', 'Ngày mở LC', 'date'),
   muaF('lcNo', 'Số LC', 'text'),
-  muaF('lcStatus', 'Tình trạng LC', 'select', { options: ['Chưa mở', 'Đã mở', 'Đã thanh toán'], addable: true }),
+  muaF('lcStatus', 'Tình trạng LC', 'select', { options: ['Chưa mở', 'Đã mở', 'Đã thanh toán'], addable: true, help: 'Tự điền: có Số LC = Đã mở, chưa có = Chưa mở (chọn Đã thanh toán khi đã thanh toán)' }),
   muaF('customsDate', 'Ngày khai HQ', 'date'),
   muaF('customsNo', 'Số tờ khai', 'text'),
-  muaF('customsStatus', 'Tình trạng tờ khai', 'select', { options: ['Chưa khai', 'Đã khai', 'Đã thông quan'], addable: true }),
   muaF('customsLane', 'Luồng tờ khai', 'select', { options: ['Xanh', 'Vàng', 'Đỏ'], addable: true }),
-  muaF('port', 'Cảng nhập', 'select', { options: [], addable: true }),
-  muaF('shippingLine', 'Hãng tàu', 'select', { options: [], addable: true }),
+  muaF('customsStatus', 'Tình trạng tờ khai', 'select', { options: ['Chưa khai', 'Đã khai', 'Đã thông quan'], addable: true, help: 'Tự điền: có Số tờ khai = Đã khai, chưa có = Chưa khai (chọn Đã thông quan khi hàng đã thông quan)' }),
   muaF('bookingNo', 'Số Booking / Bill', 'text'),
   muaF('bctNote', 'Ghi chú BCT', 'text'),
   muaF('paymentDue', 'Hạn thanh toán', 'date'),
   muaF('paymentTerm', 'Điều kiện thanh toán (Payment term)', 'select', { options: ['LC AT SIGHT', 'LC30', 'LC60', 'LC90', 'TT', 'DP'], addable: true }),
   muaF('incoterm', 'Incoterm', 'select', { options: ['CIF', 'CFR', 'FOB', 'EXW', 'DAP', 'DAT', 'DDP'], addable: true }),
-  muaF('pledge', 'Cầm hàng', 'select', { options: ['Cầm hàng', 'Không'], addable: true }),
   muaF('localFee', 'Phí local', 'currency'),
   muaF('localFeeInvoice', 'Hóa đơn phí local', 'text'),
   muaF('insuranceFee', 'Phí bảo hiểm', 'currency'),
   muaF('insuranceInvoice', 'Hóa đơn phí bảo hiểm', 'text'),
 ];
+// Trường tự thêm (custom) ở phần chung PO trùng tên trường có sẵn, hoặc trùng trường đã chuyển xuống dòng hàng / đã bỏ → không hiện
+export const PO_HEAD_DROP_LABELS = ['xuat xu', 'xuat xu (orig)', 'orig', 'cang nhap', 'hang tau', 'cam hang'];
 FORM_DEFS.push(
   {
-    key: 'poHead', group: 'Biểu mẫu đơn hàng', icon: '🧾', title: 'Đơn mua (PO) – phần chung', short: 'PO phần chung', form: true,
+    key: 'poHead', group: 'Biểu mẫu đơn hàng', icon: '🧾', title: 'Đơn mua (PO) – phần chung', short: 'PO phần chung', form: true, dedupeLabels: true,
     fields: [
       { key: 'date', label: 'Ngày tạo đơn', type: 'date', required: true },
       { key: 'company', label: 'Công ty mua', type: 'ref', ref: 'companies', required: true },
@@ -670,7 +670,9 @@ FORM_DEFS.push(
       { key: 'itemName', label: 'Tên hàng', type: 'text', system: true },
       { key: 'qtyKg', label: 'Số lượng (kg)', type: 'number', required: true },
       { key: 'qtyT', label: 'Số lượng (tấn)', type: 'number', system: true, help: 'Tự quy đổi từ số kg; dùng được trong công thức (vd. đơn giá theo tấn)' },
-      { key: 'goodsStatus', label: 'TTHH khi nhập', type: 'select', options: ['KTC', 'HTC', 'DGC'], help: 'Điền sẵn tình trạng trên phiếu nhập kho' },
+      { key: 'origin', label: 'Xuất xứ (ORIG)', type: 'text' },
+      { key: 'goodsStatus', label: 'TTHH (cầm hàng)', type: 'select', options: ['KTC', 'HTC', 'DGC'], help: 'KTC = không thế chấp, HTC = hàng thế chấp (cột Cầm hàng sheet MUA). Điền sẵn tình trạng trên phiếu nhập kho' },
+      { key: 'port', label: 'Cảng nhập', type: 'text', help: 'Chọn vị trí của Kho chung cảng (bấm + để thêm cảng mới). Chọn cảng thì Kho nhập tự điền kho cảng của công ty mua' },
       { key: 'packing', label: 'Kiện / Xá', type: 'select', options: ['Kiện', 'Xá'], help: 'Kiện = hàng có pallet (thủ kho kiểm tra pallet gỗ hay nhựa khi nhập, xuất); Xá = hàng rời không pallet' },
       { key: 'note', label: 'Ghi chú', type: 'text' },
     ],

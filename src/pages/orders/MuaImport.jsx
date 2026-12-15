@@ -6,7 +6,7 @@ import { splitSecrets } from '../../lib/orderSecrets';
 import { defaultsOf } from '../../lib/fields';
 import { guessMoneyFields, isMoneyField } from '../../lib/orderMoney';
 import { matchParty } from '../../lib/docScan';
-import { MUA_HEAD_KEYS, pickOption, readMuaFile } from '../../lib/muaImport';
+import { autoPoStatus, MUA_HEAD_KEYS, pickOption, readMuaFile } from '../../lib/muaImport';
 import { fmtDate, fmtNum, matchQ, today } from '../../lib/utils';
 import { WithAdd } from '../../components/FormTools';
 import Select from '../../components/Select';
@@ -55,6 +55,7 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
   const priceOpts = useMemo(() => lineSeen.filter((f) => isMoneyField(f) && f.type !== 'formula'), [lineSeen]);
   const [priceKey, setPriceKey] = useState(() => guessMoneyFields(lineSeen, ['gia mua', 'gia nhap']).price || '');
   const headKeys = useMemo(() => new Set(headSeen.map((f) => f.key)), [headSeen]);
+  const lineKeys = useMemo(() => new Set(lineSeen.map((f) => f.key)), [lineSeen]);
   const supName = useMemo(() => new Map(suppliers.map((s) => [s.code, s.name || ''])), [suppliers]);
   const itemName = useMemo(() => new Map(items.map((s) => [s.code, s.name || ''])), [items]);
 
@@ -126,9 +127,11 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
           const v = r0.head?.[k];
           if (f && headKeys.has(k) && v !== '' && v != null) headVals[k] = f.type === 'select' ? pickOption(v, f.options) : v;
         }
+        Object.assign(headVals, autoPoStatus(headVals));
         const lines = g.map((r) => ({
           item: r.item, itemName: itemName.get(r.item) || r.itemName || '', qtyKg: Math.round(Number(r.qtyKg) * 1000) / 1000,
           dueDate: r.eta || '', warehouse: '', goodsStatus: r.goodsStatus || '', packing: '',
+          ...(lineKeys.has('origin') && r.head?.origin ? { origin: r.head.origin } : {}), ...(lineKeys.has('port') && r.head?.port ? { port: r.head.port } : {}),
           note: mergeAll && g.length > 1 ? `Số CT ${r.bct}` : '',
           ...(priceKey && r.price !== '' ? { [priceKey]: Number(r.price) } : {}),
         }));
