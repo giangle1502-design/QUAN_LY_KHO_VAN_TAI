@@ -618,6 +618,8 @@ service cloud.firestore {
       // Thủ kho thiết lập quy cách đóng gói của mã hàng ngay trên phiếu nhập (chỉ các trường quy cách) — LE 15/12/2026
       allow update: if coll == 'items' && hasRole('thu_kho')
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bagWeight', 'bagsPerLayer', 'layersPerPallet', 'palletWeight', 'updatedAt', 'updatedBy']);
+      // Quy cách riêng theo NCC (nút Fix pallet trên phiếu nhập): thủ kho / kế toán / kinh doanh ghi packBy của mã hàng
+      allow update: if coll == 'items' && hasRole('thu_kho') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['packBy']);
       // Kế toán quản lý bảng giá cước
       allow create, update: if coll == 'freightRates' && hasRole('ke_toan');
       // Điểm nhận hàng (cảng…): điều phối vận tải, kế toán thêm nhanh khi nhập chuyến

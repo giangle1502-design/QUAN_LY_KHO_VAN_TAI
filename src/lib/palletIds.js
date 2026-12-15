@@ -66,6 +66,17 @@ export async function enablePalletIds(user) {
   }
 }
 
+// ---------- Quy cách riêng của dòng nhập ----------
+// Cùng mã hàng nhưng NCC giao / kho chất lại khác quy cách (VD hàng xá chất 8 lớp thay vì 12): dòng phiếu nhập ghi
+// pack = { bagsPerLayer, layersPerPallet } (nút Fix ở ô Pallet). Chỉ dùng cho dòng đó, không đổi quy cách mã hàng.
+export const hasPack = (line) => !!(num(line?.pack?.bagsPerLayer) && num(line?.pack?.layersPerPallet));
+export function withPack(item, line) {
+  if (!item || !hasPack(line)) return item;
+  const { bagsPerLayer, layersPerPallet } = line.pack;
+  const pw = num(bagsPerLayer) * num(layersPerPallet) * num(item.bagWeight);
+  return { ...item, bagsPerLayer: num(bagsPerLayer), layersPerPallet: num(layersPerPallet), palletWeight: pw || null };
+}
+
 // ---------- Chia kg thành pallet ----------
 // Kg của 1 pallet full theo quy cách mã hàng
 export function fullPalletKg(item) {
@@ -74,7 +85,8 @@ export function fullPalletKg(item) {
 }
 
 // Chia 1 dòng phiếu nhập thành các pallet: mỗi pallet full 1 nhãn, phần lẻ 1 nhãn riêng
-export function splitPallets(line, item) {
+export function splitPallets(line, item0) {
+  const item = withPack(item0, line);
   const kg = Math.abs(num(line.kg));
   const bags = Math.abs(num(line.bags));
   const per = fullPalletKg(item);

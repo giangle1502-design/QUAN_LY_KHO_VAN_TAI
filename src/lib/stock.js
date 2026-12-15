@@ -5,7 +5,7 @@ import { applyOrder, applyPoReturn, drtToSo, summarizeLines } from './orders';
 import { palletEffects, palletManaged, readPallets } from './pallets';
 import { locWh } from './whGroups';
 import { fmtNum } from './utils';
-import { fitPids, palletAllocator, splitKg, splitPallets, sumKg, takeFromPids, usesPalletIds } from './palletIds';
+import { fitPids, palletAllocator, withPack, splitKg, splitPallets, sumKg, takeFromPids, usesPalletIds } from './palletIds';
 
 // ============================================================================
 // Tồn kho: mỗi dòng tồn = 1 document `stock/{kho__vị trí__mã hàng__lot__tình trạng}`
@@ -447,8 +447,10 @@ export function suggestPallets(item, bags) {
 }
 // Số pallet chiếm vị trí của 1 dòng nhập / dòng tồn: số pallet đã ghi; chưa ghi thì quy đổi từ số bao
 // (bao/pallet) hoặc số kg (kg/pallet theo quy cách mã hàng). Không đủ quy cách: 0
-export function estPallets(item, { kg, bags, pallets } = {}) {
+export function estPallets(item0, line = {}) {
+  const { kg, bags, pallets } = line;
   if (n(pallets) > 0) return n(pallets);
+  const item = withPack(item0, line); // dòng có quy cách riêng (Fix) thì quy đổi theo quy cách đó
   const per = n(item?.bagsPerLayer) * n(item?.layersPerPallet);
   if (per && n(bags) > 0) return Math.ceil((n(bags) / per) * 100) / 100;
   const pw = n(item?.palletWeight) || per * n(item?.bagWeight);
