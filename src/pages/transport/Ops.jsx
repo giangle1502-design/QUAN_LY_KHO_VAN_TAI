@@ -6,7 +6,7 @@ import { arrayUnion, collection, doc, getDoc, getDocs, limit, query, updateDoc, 
 import { db } from '../../firebase';
 import { useApp } from '../../context/AppContext';
 import { useCollection, useMyWarehouses, useOpWarehouse, useTrips } from '../../lib/hooks';
-import { ST, STATUS_META, afterExit, afterProcess, destPhase, fmtTime, inYard, isUnloading, matchesTrip, nowISO, vnDate, waitingIn, yardWh } from '../../lib/trips';
+import { ST, STATUS_META, afterExit, afterProcess, destPhase, fmtTime, inYard, isUnloading, matchesTrip, nowISO, tripContList, vnDate, waitingIn, yardWh } from '../../lib/trips';
 import { plateKey } from '../../lib/transport';
 import { fmtDate } from '../../lib/utils';
 import { TripCard, WarehousePicker } from '../../components/TripBits';
@@ -127,6 +127,7 @@ function GuardCard({ trips, stt, time, children, note }) {
       <div className="guard-top">
         {stt ? <span className="guard-stt">{stt}</span> : null}
         <span className="guard-plate">{t.plate || '(chưa có số xe)'}</span>
+        {tripContList(trips).length ? <span className="guard-cont mono" title="Số cont">📦 {tripContList(trips).join(', ')}</span> : null}
         <span className={'badge ' + (isUnloading(t) || destPhase(t) ? 'teal' : 'blue')}>{isUnloading(t) || destPhase(t) ? '⬇ Giao hàng vào kho' : '⬆ Lấy hàng'}</span>
       </div>
       <div className="guard-info">
@@ -344,7 +345,7 @@ export function Guard() {
           <div className="section-head" style={{ marginTop: 16 }}>Thứ tự xe đã đăng ký (thủ kho gọi vào cửa theo số này) <span className="count">{queue.length}</span></div>
           {queue.length ? (
             <div className="guard-queue">
-              {queue.map((g, i) => <div key={g[0].id}><span className="guard-stt sm">{i + 1}</span><b className="plate">{g[0].plate}</b> <span className="small">{fmtTime(minOf(g, 'gateConfirmTime'))}</span></div>)}
+              {queue.map((g, i) => <div key={g[0].id}><span className="guard-stt sm">{i + 1}</span><b className="plate">{g[0].plate}</b>{tripContList(g).length ? <> <span className="mono cont-no">📦 {tripContList(g).join(', ')}</span></> : null} <span className="small">{fmtTime(minOf(g, 'gateConfirmTime'))}</span></div>)}
             </div>
           ) : <Empty text="Chưa có xe nào đang chờ thủ kho." />}
           {isAdmin ? <div className="small" style={{ marginTop: 12 }}>Xe không có trong danh sách (xe nhập hàng, khách đến không báo trước): <Link to="/xe/dang-ky">+ Đăng ký xe tại cổng</Link></div> : null}
@@ -488,6 +489,7 @@ export function Dock() {
               <div key={`${d.warehouse}__${d.code}`} className={`dock-cell${by ? ' busy' : ''}`} title={d.name || ''}>
                 <b>Cửa {d.code}</b>
                 <span className="small">{by ? `${by.plate} · ${tabOf(by) === 'nhap' ? 'nhập' : 'lấy'}` : 'Trống'}</span>
+                {by && tripContList(by).length ? <span className="small mono cont-no">📦 {tripContList(by).join(', ')}</span> : null}
               </div>
             );
           })}

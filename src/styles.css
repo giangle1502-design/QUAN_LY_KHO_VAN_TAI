@@ -1129,6 +1129,7 @@ table.out-table select.need, table.out-table .need { border-color: var(--amber);
 .guard-card { background: #fff; border: 2px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
 .guard-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .guard-plate { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 28px; font-weight: 800; letter-spacing: 1px; background: #fffbe6; border: 2px solid #e6d27a; border-radius: 8px; padding: 2px 12px; }
+.guard-cont { font-size: 20px; font-weight: 800; color: #0b3d91; letter-spacing: .5px; background: #eef4ff; border: 2px solid #9db8e8; border-radius: 8px; padding: 2px 10px; }
 .guard-stt { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; background: #1f2937; color: #fff; font-weight: 800; font-size: 18px; }
 .guard-stt.sm { width: 28px; height: 28px; font-size: 14px; margin-right: 8px; }
 .guard-info { margin: 8px 0; font-size: 15px; line-height: 1.6; }

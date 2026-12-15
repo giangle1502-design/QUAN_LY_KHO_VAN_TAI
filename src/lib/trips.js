@@ -115,9 +115,14 @@ export async function reserveCodes(code, count = 1) {
   });
 }
 
+// Số cont của 1 hay nhiều chuyến (cùng xe): trip.contNo + lines[].contNo, không trùng, chữ hoa
+// (LE 15/12/2026: bảo vệ, thủ kho cần thấy số cont bên cạnh số xe)
+export const tripContList = (trips) => [...new Set([].concat(trips || []).flatMap((t) => [t?.contNo, ...(t?.lines || []).map((l) => l.contNo)])
+  .flatMap((x) => String(x || '').split(/[,;\n]+/)).map((x) => x.trim().toUpperCase()).filter(Boolean))];
+
 export function matchesTrip(t, q) {
   if (!q) return true;
-  const hay = [t.id, t.plate, t.driverName, t.idCard, t.carrierName, t.warehouse, t.dock,
+  const hay = [t.id, t.plate, ...tripContList(t), t.driverName, t.idCard, t.carrierName, t.warehouse, t.dock,
     ...(t.lines || []).flatMap((l) => [l.id, l.partyCode, l.partyName, l.shipCode])].join(' ').toLowerCase();
   return hay.includes(q.toLowerCase());
 }
