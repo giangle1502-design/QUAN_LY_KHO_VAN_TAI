@@ -2020,14 +2020,14 @@ function PartyLocAdd({ whCode, party, locations, onAdded }) {
 }
 
 // Thứ tự nhập: Số kg → Pallet → Số bao (kg là đơn vị chính; tấn, pallet là quy đổi); sửa ô nào thì hai ô kia tự tính lại
-function QtyFields({ l, onKg, onPallets, onBags }) {
+function QtyFields({ l, onKg, onPallets, onBags, palletExtra }) {
   return (
     <>
       <Field label="Số kg">
         <input type="number" step="any" value={l.kgTxt ?? (l.kg === '' || l.kg == null ? '' : parseFloat(num(l.kg).toFixed(3)))} onChange={(e) => onKg(e.target.value)} />
         {num(l.kg) > 0 && <small className="small">= {fmtNum(num(l.kg) / 1000, 3)} tấn</small>}
       </Field>
-      <Field label="Pallet"><input type="number" step="any" value={l.pallets} onChange={(e) => onPallets(e.target.value)} /></Field>
+      <Field label="Pallet"><input type="number" step="any" value={l.pallets} onChange={(e) => onPallets(e.target.value)} />{palletExtra}</Field>
       <Field label="Số bao"><input type="number" step="any" value={l.bags} onChange={(e) => onBags(e.target.value)} /></Field>
     </>
   );
@@ -2040,6 +2040,7 @@ export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap
   const it0 = itemMap.get(l.item);
   // Quy cách của dòng: quy cách riêng (Fix) nếu có, không thì quy cách mã hàng
   const it = withPack(it0, l);
+  const [panel, setPanel] = useState(''); // '' | 'spec' (quy cách mã hàng) | 'pack' (Fix quy cách riêng dòng)
   const pCode = String(party || '').trim();
   // Quy cách riêng lần trước của NCC này cho mã này: tự điền khi dòng chưa có (người dùng vẫn đổi / bỏ được)
   const memo = pCode && it0?.packBy?.[pCode];
@@ -2114,9 +2115,15 @@ export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap
           </WithAdd>
         </Field>
       )}
-      <QtyFields l={l} onKg={setKg} onPallets={setPallets} onBags={setBags} />
-      {it0 && <ItemSpec it={it0} onSaved={onSpec} />}
-      {it0 && <LinePack it0={it0} l={l} set={set} party={pCode} />}
+      <QtyFields l={l} onKg={setKg} onPallets={setPallets} onBags={setBags} palletExtra={it0 && (
+        // Nút ngay dưới ô Pallet: ⚙ thiết lập quy cách mã hàng (mã chưa có), 🔧 Fix quy cách riêng dòng này
+        <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 3 }}>
+          {!hasSpecOf(it0) && <button type="button" className="btn sm primary" title="Mã hàng chưa có quy cách: thiết lập ngay, lưu vào danh mục Mã hàng" onClick={() => setPanel(panel === 'spec' ? '' : 'spec')}>⚙ Quy cách</button>}
+          <button type="button" className={`btn sm${hasPack(l) ? ' primary' : ''}`} title="Hàng về khác quy cách: số bao/lớp, số lớp/pallet riêng dòng này (không đổi quy cách mã hàng)" onClick={() => setPanel(panel === 'pack' ? '' : 'pack')}>🔧 Fix</button>
+        </span>
+      )} />
+      {it0 && <ItemSpec it={it0} onSaved={onSpec} open={panel === 'spec'} setOpen={(v) => setPanel(v ? 'spec' : '')} />}
+      {it0 && <LinePack it0={it0} l={l} set={set} party={pCode} open={panel === 'pack'} setOpen={(v) => setPanel(v ? 'pack' : '')} />}
       {cap?.over && <CapWarn cap={cap} onSplit={onSplit} />}
     </div>
   );
@@ -2132,9 +2139,8 @@ function packPatch(it0, l, pack) {
 
 // Nút Fix: hàng về khác quy cách mã hàng (NCC khác, hàng xá chất lại…) → nhập số bao/lớp, số lớp/pallet cho riêng dòng này.
 // Không đổi quy cách mã hàng. Nhớ theo mã hàng + NCC để lần sau NCC đó giao mã đó tự điền.
-function LinePack({ it0, l, set, party }) {
+function LinePack({ it0, l, set, party, open, setOpen }) {
   const { email } = useApp();
-  const [open, setOpen] = useState(false);
   const [f, setF] = useState({ bagsPerLayer: '', layersPerPallet: '' });
   const [err, setErr] = useState('');
   const on = hasPack(l);
@@ -2181,11 +2187,10 @@ function LinePack({ it0, l, set, party }) {
 
 // Quy cách mã hàng ngay trên dòng phiếu nhập: mã chưa có quy cách thì mở sẵn ô nhập, lưu thẳng vào danh mục Mã hàng
 // (không phải quay lại danh mục). Pallet của dòng tự tính lại theo quy cách vừa lưu.
-const hasSpec = (it) => !!(num(it?.bagsPerLayer) * num(it?.layersPerPallet) || num(it?.palletWeight));
-export function ItemSpec({ it, onSaved }) {
+const hasSpecOf = (it) => !!(num(it?.bagsPerLayer) * num(it?.layersPerPallet) || num(it?.palletWeight));
+export function ItemSpec({ it, onSaved, open, setOpen }) {
   const { email, isAdmin, hasRole } = useApp();
-  const missing = !hasSpec(it);
-  const [open, setOpen] = useState(false);
+  const missing = !hasSpecOf(it);
   const [f, setF] = useState({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
