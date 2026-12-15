@@ -6,7 +6,7 @@ import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { RETURN_CONDITIONS } from '../../lib/orders';
 import { notifySlip } from '../../lib/chat';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore';
+import { FieldPath, collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { applyMovementToOrderPlans, applyMovementToPlan, cutPlanShort, planLeft, OPEN_PLAN } from '../../lib/shipPlans';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
@@ -31,6 +31,7 @@ import { CloseButton, ErrorBox, Field, Modal, noSel } from '../../components/ui'
 import { QuickAdd, WithAdd } from '../../components/FormTools';
 import { ItemCode, ItemStockModal } from '../../components/ItemStock';
 import PalletChoice from '../../components/PalletChoice';
+import { hasPack, withPack } from '../../lib/palletIds';
 import { cleanPallets, packingMode, palletError, palletLater, palletManaged } from '../../lib/pallets';
 import { OVER_CAP_CONFIRM, OVER_CAP_MSG, capacityCheck, chooseLocationAt, hasCapacity, splitByCapacity, withStockOccupancy, DIFF_ITEM_MSG, otherItemsAt } from '../../lib/capacity';
 import Select from '../../components/Select';
@@ -968,7 +969,7 @@ function Form({ type }) {
           return setErr(no + `nhập số pallet (vị trí ${l.location} tính sức chứa theo pallet; mã ${l.item} chưa khai báo quy cách bao/pallet để tự quy đổi).`);
         out.push({ ...(l.orderLine != null ? { orderLine: l.orderLine } : {}), ...(l.orderId ? { _oid: l.orderId } : {}), ...(l.toBlock ? { toBlock: true } : {}), item: l.item, itemName: itemMap.get(l.item).name, lot: l.lot.trim(), mfgDate: l.mfgDate, expDate: l.expDate,
           location: l.location, goodsStatus: l.goodsStatus, pledgee: l.goodsStatus === 'HTC' ? l.pledgee : '', company: l.company || head.company,
-          bags: num(l.bags), pallets: inPallets, kg: num(l.kg) });
+          bags: num(l.bags), pallets: inPallets, kg: num(l.kg), ...(hasPack(l) ? { pack: l.pack } : {}) });
         continue;
       }
       const r = stockById.get(l.stockId);
@@ -2036,7 +2037,16 @@ function QtyFields({ l, onKg, onPallets, onBags }) {
 export const defaultPledgee = (pledgees) => (pledgees || []).find((p) => /tech|\btcb\b/i.test(`${p.code} ${p.name}`))?.code || '';
 
 export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap, onSplit, onLocation, party }) {
-  const it = itemMap.get(l.item);
+  const it0 = itemMap.get(l.item);
+  // Quy cách của dòng: quy cách riêng (Fix) nếu có, không thì quy cách mã hàng
+  const it = withPack(it0, l);
+  const pCode = String(party || '').trim();
+  // Quy cách riêng lần trước của NCC này cho mã này: tự điền khi dòng chưa có (người dùng vẫn đổi / bỏ được)
+  const memo = pCode && it0?.packBy?.[pCode];
+  useEffect(() => {
+    if (!memo || hasPack(l) || l.packOff) return;
+    set(packPatch(it0, l, { bagsPerLayer: num(memo.bagsPerLayer), layersPerPallet: num(memo.layersPerPallet) }));
+  }, [l.item, pCode, memo?.bagsPerLayer, memo?.layersPerPallet]); // eslint-disable-line react-hooks/exhaustive-deps
   // Hàng HTC chưa chọn bên nhận thế chấp (đơn ghi HTC, hoặc đơn chưa ghi rồi chọn HTC khi nhập): tự điền Tech
   const techPl = defaultPledgee(pledgees);
   useEffect(() => {
@@ -2052,7 +2062,7 @@ export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap
   };
   // Vừa lưu quy cách cho mã hàng: tính lại pallet / bao của dòng theo quy cách mới
   const onSpec = (spec) => {
-    const x = { ...it, ...spec };
+    const x = withPack({ ...it0, ...spec }, l);
     const bags = num(l.bags) ? num(l.bags) : num(l.kg) && num(x.bagWeight) ? r3(num(l.kg) / num(x.bagWeight)) : '';
     const pallets = bags !== '' ? suggestPallets(x, bags) : estPallets(x, { kg: l.kg });
     set({ ...(bags !== '' ? { bags } : {}), ...(pallets ? { pallets } : {}) });
@@ -2065,7 +2075,7 @@ export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap
   return (
     <div className="mv-grid">
       <Field label="Mã hàng" required>
-        <WithAdd cat="items" onAdded={(id) => set({ item: id })}><input list="dl-mv-item" value={l.item} onChange={(e) => { const x = itemMap.get(e.target.value); set({ item: e.target.value, ...(x && l.bags ? { pallets: suggestPallets(x, l.bags), kg: kgOf(x, l.bags), kgTxt: undefined } : {}) }); }} /></WithAdd>
+        <WithAdd cat="items" onAdded={(id) => set({ item: id })}><input list="dl-mv-item" value={l.item} onChange={(e) => { const x = itemMap.get(e.target.value); set({ item: e.target.value, ...(e.target.value !== l.item ? { pack: null, packOff: false } : {}), ...(x && l.bags ? { pallets: suggestPallets(x, l.bags), kg: kgOf(x, l.bags), kgTxt: undefined } : {}) }); }} /></WithAdd>
         {it && <small className="small">{it.name}</small>}
       </Field>
       <Field label="Lot" required={lotRequired(it)} help={lotRequired(it) ? 'Mã bắt buộc quản lý lot' : ''}><input value={l.lot} title={lotRequired(it) ? LOT_REQ_HINT : ''} onChange={(e) => set({ lot: e.target.value })} /></Field>
@@ -2105,8 +2115,66 @@ export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap
         </Field>
       )}
       <QtyFields l={l} onKg={setKg} onPallets={setPallets} onBags={setBags} />
-      {it && <ItemSpec it={it} onSaved={onSpec} />}
+      {it0 && <ItemSpec it={it0} onSaved={onSpec} />}
+      {it0 && <LinePack it0={it0} l={l} set={set} party={pCode} />}
       {cap?.over && <CapWarn cap={cap} onSplit={onSplit} />}
+    </div>
+  );
+}
+
+// Đặt / bỏ quy cách riêng của dòng và tính lại pallet (bao giữ nguyên; chưa có bao thì quy đổi từ kg)
+function packPatch(it0, l, pack) {
+  const x = withPack(it0, { pack });
+  const bags = num(l.bags) ? num(l.bags) : num(l.kg) && num(x?.bagWeight) ? r3(num(l.kg) / num(x.bagWeight)) : '';
+  const pallets = bags !== '' ? suggestPallets(x, bags) : estPallets(x, { kg: l.kg });
+  return { pack, packOff: !pack, ...(bags !== '' ? { bags } : {}), pallets: pallets || (pack ? '' : l.pallets) };
+}
+
+// Nút Fix: hàng về khác quy cách mã hàng (NCC khác, hàng xá chất lại…) → nhập số bao/lớp, số lớp/pallet cho riêng dòng này.
+// Không đổi quy cách mã hàng. Nhớ theo mã hàng + NCC để lần sau NCC đó giao mã đó tự điền.
+function LinePack({ it0, l, set, party }) {
+  const { email } = useApp();
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ bagsPerLayer: '', layersPerPallet: '' });
+  const [err, setErr] = useState('');
+  const on = hasPack(l);
+  useEffect(() => { if (open) { setF({ bagsPerLayer: l.pack?.bagsPerLayer ?? '', layersPerPallet: l.pack?.layersPerPallet ?? '' }); setErr(''); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const per = num(f.bagsPerLayer) * num(f.layersPerPallet);
+  const desc = (p) => { const b = num(p.bagsPerLayer) * num(p.layersPerPallet); const kg = b * num(it0.bagWeight); return `${fmtNum(p.bagsPerLayer)} bao/lớp × ${fmtNum(p.layersPerPallet)} lớp = ${fmtNum(b)} bao/pallet${kg ? ` (${fmtNum(kg)} kg)` : ''}`; };
+  const save = () => {
+    if (!(num(f.bagsPerLayer) > 0 && num(f.layersPerPallet) > 0)) return setErr('Nhập số bao/lớp và số lớp/pallet (> 0)');
+    const pack = { bagsPerLayer: num(f.bagsPerLayer), layersPerPallet: num(f.layersPerPallet) };
+    set(packPatch(it0, l, pack)); setOpen(false);
+    // Nhớ theo NCC (lỗi quyền thì bỏ qua, dòng vẫn dùng quy cách riêng)
+    if (party) updateDoc(doc(db, 'items', String(it0.code).replace(/\//g, '_')), new FieldPath('packBy', party), { ...pack, at: new Date().toISOString(), by: email }).catch(() => {});
+    return null;
+  };
+  if (!open) {
+    return (
+      <div className="small" style={{ gridColumn: '1 / -1', color: on ? 'var(--amber)' : undefined }}>
+        {on ? <>📦 Quy cách riêng dòng này: <b>{desc(l.pack)}</b>{party && it0.packBy?.[party] ? ` · theo lần giao trước của ${party}` : ''} </> : <>Hàng về khác quy cách mã hàng? </>}
+        <button type="button" className={`btn sm${on ? ' primary' : ''}`} title="Số bao/lớp, số lớp/pallet của riêng dòng này (không đổi quy cách mã hàng)" onClick={() => setOpen(true)}>🔧 Fix pallet</button>
+        {on && <button type="button" className="btn sm" onClick={() => set(packPatch(it0, l, null))}>Dùng quy cách mã hàng</button>}
+      </div>
+    );
+  }
+  const inp = (k, label) => (
+    <label className="small" style={{ display: 'inline-flex', flexDirection: 'column', gap: 2 }}>{label}
+      <input type="number" step="any" min="0" autoFocus={k === 'bagsPerLayer'} value={f[k]} style={{ width: 100 }} onChange={(e) => setF((o) => ({ ...o, [k]: e.target.value }))}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } }} />
+    </label>
+  );
+  const kg = per * num(it0.bagWeight);
+  const total = per ? (num(l.bags) ? num(l.bags) / per : kg && num(l.kg) ? num(l.kg) / kg : 0) : 0;
+  return (
+    <div className="card" style={{ gridColumn: '1 / -1', margin: 0, padding: 8, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+      <b className="small" style={{ width: '100%' }}>🔧 Quy cách riêng dòng {it0.code} (chỉ dòng này, không đổi quy cách mã hàng{party ? `; nhớ cho lần sau ${party} giao mã này` : ''})</b>
+      {inp('bagsPerLayer', 'Số bao/lớp')}
+      {inp('layersPerPallet', 'Số lớp/pallet')}
+      {per > 0 && <span className="small">= {fmtNum(per)} bao{kg ? `, ${fmtNum(kg)} kg` : ''}/pallet{total ? <> → cần <b>{fmtNum(Math.ceil(total * 100) / 100, 2)} pallet</b></> : ''}</span>}
+      <button type="button" className="btn sm primary" onClick={save}>Áp dụng</button>
+      <button type="button" className="btn sm" onClick={() => setOpen(false)}>Hủy</button>
+      {err && <small className="small" style={{ color: 'var(--red)', width: '100%' }}>{err}</small>}
     </div>
   );
 }

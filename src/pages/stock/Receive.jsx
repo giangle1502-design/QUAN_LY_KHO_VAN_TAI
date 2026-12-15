@@ -179,7 +179,7 @@ function ReceiveForm({ id }) {
       if (pc.orderId && ol == null) return setErr(no + `mã hàng ${l.item} không có trong phiếu / đơn ${pc.orderId}.`);
       out.push({ _mv: pc.id, ...(ol != null ? { orderLine: ol } : {}), item: l.item, itemName: itemMap.get(l.item).name, lot: String(l.lot || '').trim(), mfgDate: l.mfgDate || '', expDate: l.expDate || '',
         location: l.location, goodsStatus: l.goodsStatus, pledgee: l.goodsStatus === 'HTC' ? l.pledgee : '', company: l.company || mv.company || '',
-        bags: num(l.bags), pallets: inPallets, kg: num(l.kg) });
+        bags: num(l.bags), pallets: inPallets, kg: num(l.kg), ...(l.pack?.bagsPerLayer && l.pack?.layersPerPallet ? { pack: l.pack } : {}) });
     }
     if (caps.some((c) => c?.over) && !overOk) return setErr(`${OVER_CAP_MSG}. Chia thành nhiều dòng hoặc tích "${OVER_CAP_CONFIRM}".`);
     if (!out.length) return setErr('Nhập số thực nhận cho ít nhất 1 dòng (hàng không về thì báo quản trị hủy phiếu).');
