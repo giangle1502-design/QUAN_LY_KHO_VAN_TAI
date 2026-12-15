@@ -1,3 +1,4 @@
+import PrintBtn from '../../components/PrintBtn';
 import WhBadge from '../../components/WhBadge';
 import DatePresets, { thisMonth } from '../../components/DatePresets';
 import { printsLabels, whFullName } from '../../lib/whGroups';
@@ -212,10 +213,10 @@ export default function SlipList({ kind, loai = '' }) {
       <>
         {m.status === 'pending' && hasRole('thu_kho') && <Link className="btn sm primary" to={`/kho/nhan-hang/${m.id}`}>📥 Nhận hàng</Link>}
         {m.status === 'wait_release' && <Link className="btn sm" to="/kho/giai-chap">🔓 Giải chấp</Link>}
-        <Link className="btn sm" to={`/kho/phieu/${m.id}/in`} target="_blank">🖨</Link>
-        {m.type === 'out' && <Link className="btn sm" to={`/kho/phieu/${m.id}/soan`} target="_blank" title="Phiếu soạn hàng">📋</Link>}
+        {m.type === 'out' ? <PrintBtn m={m} kind="px">🖨</PrintBtn> : <Link className="btn sm" to={`/kho/phieu/${m.id}/in`} target="_blank">🖨</Link>}
+        {m.type === 'out' && <PrintBtn m={m} kind="soan">📋</PrintBtn>}
         {m.type === 'out' && r.o?.type === 'SO' && <DrtFromMove mv={m} so={r.o} />}
-        {m.type === 'in' && m.status === 'posted' && printsLabels(m.warehouse) && <Link className="btn sm" to={`/kho/phieu/${m.id}/nhan`} target="_blank" title="In nhãn pallet">🏷️</Link>}
+        {m.type === 'in' && m.status === 'posted' && printsLabels(m.warehouse) && <PrintBtn m={m} kind="nhan">🏷️</PrintBtn>}
         {canEditSlip(m, { isAdmin, hasRole, inMyWarehouses }) && <button type="button" className="btn sm" onClick={() => setEdit(m.id)}>✏️ Sửa</button>}
       </>
     );

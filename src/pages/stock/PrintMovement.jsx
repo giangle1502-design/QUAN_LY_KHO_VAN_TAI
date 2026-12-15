@@ -16,6 +16,7 @@ import Select from '../../components/Select';
 import { useCollection } from '../../lib/hooks';
 import { lotRequired } from '../../lib/lots';
 import { SlipQr } from '../../lib/qr';
+import PrintBtn, { PrintNowBtn, printCountOf, printTitle } from '../../components/PrintBtn';
 
 // Phiếu giao hàng in 3 liên giống hệt nhau (không ghi liên nào giao vận tải / khách / kho giữ, người dùng tự chia)
 const COPIES = [{ key: 'l1', label: '' }, { key: 'l2', label: '' }, { key: 'l3', label: '' }];
@@ -52,19 +53,24 @@ export default function PrintMovement({ pick = false }) {
     }).catch(() => setM(null));
   }, [id, ver, alone]);
 
-  // In phiếu soạn hàng: ghi lại ai in, lúc nào (lần đầu giữ nguyên) — Ecount sửa phiếu sau khi in soạn thì cảnh báo thay vì tự sửa
+  // In phiếu soạn hàng / phiếu xuất kho: ghi lại ai in, lúc nào (lần đầu giữ nguyên), đếm số lần in để tô màu nút in
+  // (chưa in đỏ, in lần đầu xanh, in lại vàng). Ecount sửa phiếu sau khi in soạn thì cảnh báo thay vì tự sửa.
   useEffect(() => {
-    if (!pick || !m || m.type !== 'out') return undefined;
+    if (!m || m.type !== 'out') return undefined;
+    const pre = pick ? 'pick' : 'slip';
     let done = false;
     const log = () => {
       if (done) return; done = true;
       const ids = [...new Set((m.groupMoves || []).map((x) => x.id).filter(Boolean).concat(m.groupMoves?.length ? [] : [m.id || id]))];
       const at = new Date().toISOString();
       for (const mid of ids) {
-        const first = (m.groupMoves || []).find((x) => x.id === mid)?.pickPrintedAt || (mid === id ? m.pickPrintedAt : '');
-        updateDoc(doc(db, 'movements', mid), { pickPrintedAt: first || at, pickPrintedBy: email || '', pickPrintedByName: name || '', pickPrintCount: increment(1) })
-          .catch((e) => console.warn('Không ghi được lần in phiếu soạn', mid, e)); // eslint-disable-line no-console
+        const src = (m.groupMoves || []).find((x) => x.id === mid) || (mid === id ? m : {});
+        updateDoc(doc(db, 'movements', mid), {
+          [`${pre}PrintedAt`]: src[`${pre}PrintedAt`] || at, [`${pre}PrintedBy`]: src[`${pre}PrintedBy`] || email || '',
+          [`${pre}PrintedByName`]: src[`${pre}PrintedByName`] || name || '', [`${pre}LastPrintedAt`]: at, [`${pre}PrintCount`]: increment(1),
+        }).catch((e) => console.warn('Không ghi được lần in', pre, mid, e)); // eslint-disable-line no-console
       }
+      setM((x) => (x ? { ...x, [`${pre}PrintCount`]: (Number(x[`${pre}PrintCount`]) || 0) + 1, [`${pre}PrintedAt`]: x[`${pre}PrintedAt`] || at, [`${pre}LastPrintedAt`]: at } : x));
       setTimeout(() => { done = false; }, 5000);
     };
     window.addEventListener('beforeprint', log);
@@ -83,9 +89,10 @@ export default function PrintMovement({ pick = false }) {
   const toolbar = (
     <>
       <Link className="btn" to="/kho/phieu">← Phiếu kho</Link>
-      <button className="btn primary" onClick={() => window.print()}>🖨 In / Lưu PDF</button>
+      {m.type === 'out' ? <PrintNowBtn n={printCountOf(m, pick ? 'soan' : 'px')} title={printTitle(m, pick ? 'soan' : 'px')} onClick={() => window.print()}>🖨 In / Lưu PDF</PrintNowBtn>
+        : <button className="btn primary" onClick={() => window.print()}>🖨 In / Lưu PDF</button>}
       {m.type === 'in' && m.status === 'posted' && printsLabels(m.warehouse) && <Link className="btn" to={`/kho/phieu/${m.id}/nhan`}>🏷️ In nhãn pallet</Link>}
-      {m.type === 'out' && (pick ? <Link className="btn" to={`/kho/phieu/${m.id}/in`}>📄 Phiếu xuất kho</Link> : <Link className="btn" to={`/kho/phieu/${m.id}/soan`}>📋 Phiếu soạn hàng</Link>)}
+      {m.type === 'out' && (pick ? <PrintBtn m={m} kind="px" sm={false} target={undefined}>📄 Phiếu xuất kho</PrintBtn> : <PrintBtn m={m} kind="soan" sm={false} target={undefined}>📋 Phiếu soạn hàng</PrintBtn>)}
       {m.type === 'out' && !pick && (
         <label className="small">Số liên <Select value={nCopies} onChange={(e) => { const p = new URLSearchParams(params); p.set('lien', e.target.value); setParams(p, { replace: true }); }}>
           <option value="3">3 liên (mặc định)</option><option value="2">2 liên</option><option value="1">1 liên</option>

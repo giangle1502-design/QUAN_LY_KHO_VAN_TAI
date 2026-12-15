@@ -1,3 +1,4 @@
+import PrintBtn from '../../components/PrintBtn';
 import WhBadge from '../../components/WhBadge';
 import { printsLabels, whFullNames } from '../../lib/whGroups';
 import CompanyBadge from '../../components/CompanyBadge';
@@ -573,7 +574,8 @@ function OrderDetail({ o, onClose, onEdit }) {
               <td className="mono">{m.tripId}</td>
               <td className="num">{t(m.lines.reduce((s, l) => s + Math.abs(Number(l.kg) || 0), 0))} kg</td>
               <td>{m.status === 'cancelled' ? <span className="badge red">Đã hủy</span>
-                : m.type === 'in' && printsLabels(m.warehouse) ? <Link className="btn sm" to={`/kho/phieu/${m.id}/nhan`} target="_blank">🏷️ In nhãn</Link> : ''}</td>
+                : m.type === 'in' && printsLabels(m.warehouse) ? <PrintBtn m={m} kind="nhan">🏷️ In nhãn</PrintBtn>
+                : m.type === 'out' ? <><PrintBtn m={m} kind="soan">📋 Soạn</PrintBtn> <PrintBtn m={m} kind="px">🖨 Phiếu xuất</PrintBtn></> : ''}</td>
             </tr>
           ))}
         </tbody></table>

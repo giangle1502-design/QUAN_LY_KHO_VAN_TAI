@@ -1295,3 +1295,15 @@ tr.pid-sub > td { padding-top: 0; }
 /* Số cont đậm, nổi: kho nhìn số cont để phân biệt đơn (Đơn chờ nhập, Bàn điều phối) */
 .cont-no { font-weight: 700; color: #0b3d91; font-size: 13.5px; letter-spacing: .3px; }
 td.cont-no { white-space: nowrap; }
+
+/* Nút in theo số lần in: chưa in đỏ, in lần đầu xanh, in lại vàng */
+.btn.print-0 { background: #d32f2f; border-color: #d32f2f; color: #fff; }
+.btn.print-0:hover { background: #b71c1c; }
+.btn.print-1 { background: #2e7d32; border-color: #2e7d32; color: #fff; }
+.btn.print-1:hover { background: #1b5e20; }
+.btn.print-2 { background: #fbc02d; border-color: #f9a825; color: #3e2723; }
+.btn.print-2:hover { background: #f9a825; }
+.btn .print-n { font-weight: 700; }
+.print-legend { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; }
+.print-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; }
+@media print { .btn.print-0, .btn.print-1, .btn.print-2 { display: none; } }
