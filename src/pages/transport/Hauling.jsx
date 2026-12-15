@@ -8,7 +8,7 @@ import { useCollection } from '../../lib/hooks';
 import { usePref } from '../../lib/prefs';
 import { OPEN_STATUSES } from '../../lib/orders';
 import PickupSelect from '../../components/PickupSelect';
-import { enrichLine, pickupFrom, navUrl, placeOf, whOf, whText, isGHA, isInternal, isAdminDone, canProxySteps, kindText, usesVehicleList } from '../../lib/dispatch';
+import { enrichLine, tripConts, pickupFrom, navUrl, placeOf, whOf, whText, isGHA, isInternal, isAdminDone, canProxySteps, kindText, usesVehicleList } from '../../lib/dispatch';
 import Dispatch from './Dispatch';
 import Statements from './Statements';
 import TripReport from './Report';
@@ -82,7 +82,7 @@ export default function Hauling() {
       </div>
       <ErrorBox error={error} />
       {tab === 'cho-giao' && <Dispatch orders={orders} trips={allTrips} onSplit={setSplit} />}
-      {tab === 'chuyen' && <TripList trips={trips} priv={priv} />}
+      {tab === 'chuyen' && <TripList trips={trips} priv={priv} orders={orders} />}
       {tab === 'chi-phi' && <Costs trips={trips} priv={priv} />}
       {tab === 'tinh-trang' && <TripReport trips={trips} priv={priv} />}
       {tab === 'bang-ke' && <Statements trips={trips} priv={priv} />}
@@ -205,7 +205,7 @@ function SplitModal({ rows, carrier, onClose, action = 'Chia xe' }) {
 
 // ---------------------------------------------------------------------------
 // Danh sách chuyến: tiến độ tài xế, làm thay bước, ảnh phiếu, chi phí
-function TripList({ trips, priv }) {
+function TripList({ trips, priv, orders = [] }) {
   const { isAdmin, role, hasRole, can3PL, email, name } = useApp();
   const isCarrier = role === 'van_tai';
   const isTpl = role === 'tpl';
@@ -224,10 +224,26 @@ function TripList({ trips, priv }) {
   const [jobC, setJobC] = useState(null);
   const [okMsg, setOkMsg] = useState('');
   const carOf = (t) => carriers.find((c) => c.code === t.carrier) || { code: t.carrier, kind: t.carrierKind };
+  // Số cont của chuyến (LE 15/12/2026): chuyến cũ chưa ghi cont thì lấy từ đơn, quản trị ghi bổ sung vào chuyến
+  // để đơn vị vận tải / tài xế (không đọc được đơn) cũng thấy
+  const oMap = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
+  const contsOf = (t) => tripConts(t, oMap);
+  const contFilled = useRef(new Set());
+  useEffect(() => {
+    if (!isAdmin || !orders.length) return;
+    for (const t of trips) {
+      if (['completed', 'cancelled'].includes(t.status) || contFilled.current.has(t.id) || tripConts(t).length) continue;
+      const cs = tripConts(t, oMap);
+      if (!cs.length) continue;
+      contFilled.current.add(t.id);
+      updateDoc(doc(db, 'trips', t.id), { contNo: cs.join(', ') }).catch(() => {});
+    }
+  }, [isAdmin, trips, orders, oMap]);
+  const contLine = (t) => { const cs = contsOf(t); return cs.length ? <div>Số cont: <b className="mono cont-no">{cs.join(', ')}</b></div> : null; };
   const list = trips.filter((t) => (!f.from || (t.plannedDate || '') >= f.from || ['planned'].includes(t.status)) && (!f.to || (t.plannedDate || '') <= f.to)
     && (f.status === '' || (f.status === 'active' ? !['completed', 'cancelled'].includes(t.status) : t.status === f.status))
     && (!f.carrier || t.carrier === f.carrier)
-    && (!f.q || [t.id, t.plate, t.driverName, t.idCard, t.warehouse, priv[t.id]?.threeplName, ...(t.lines || []).flatMap((l) => [l.orderId, l.partyName, l.item, l.shipCode])].join(' ').toLowerCase().includes(f.q.toLowerCase())));
+    && (!f.q || [t.id, t.plate, t.driverName, t.idCard, t.warehouse, priv[t.id]?.threeplName, ...contsOf(t), ...(t.lines || []).flatMap((l) => [l.orderId, l.partyName, l.item, l.shipCode])].join(' ').toLowerCase().includes(f.q.toLowerCase())));
   const setFF = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const picked = trips.filter((t) => pick[t.id]);
   const openJob = () => {
@@ -311,6 +327,7 @@ function TripList({ trips, priv }) {
         <div className="trip-card-head"><b className="mono">{t.id}</b><span>{fmtDate(t.plannedDate)}</span></div>{jobBadge(t)}
         <div><span className={'badge ' + (STATUS_META[t.status]?.tone || '')}>{statusText(t)}</span>{t.selfPickup ? <span className="badge" style={{ marginLeft: 4 }}>khách tự lấy</span> : null}{isAdminDone(t) ? <span className="badge" style={{ marginLeft: 4 }}>admin tự hoàn thành</span> : null}</div>
         <div>Đơn hàng: <b>{(t.orderIds || []).join(', ')}</b></div>
+        {contLine(t)}
         {t.company && <div>Công ty xuất hàng: <b>{companyName(t.company)}</b></div>}
         {t.pickup && <div>Điểm nhận hàng: <b>{t.pickupName || t.pickup}</b>{t.pickupAddress ? <div className="small">{t.pickupAddress}</div> : null}</div>}
         <div>{t.pickup ? 'Kho' : 'Điểm nhận hàng'}: <b>{whText(t.warehouse, warehouses) || t.warehouseName}</b>
@@ -343,7 +360,7 @@ function TripList({ trips, priv }) {
         <Select value={f.status} onChange={(e) => setFF('status', e.target.value)}><option value="active">Đang chạy</option><option value="">Tất cả</option>
           {Object.entries(STATUS_META).map(([k, m]) => <option key={k} value={k}>{m.label}</option>)}</Select>
         {!isCarrier && !isTpl && <Select value={f.carrier} onChange={(e) => setFF('carrier', e.target.value)}><option value="">Mọi đơn vị vận tải</option>{carriers.map((c) => <option key={c.code} value={c.code}>{c.code} – {c.name}</option>)}</Select>}
-        <input type="search" placeholder="Tìm chuyến, xe, tài xế, đơn, khách…" value={f.q} onChange={(e) => setFF('q', e.target.value)} />
+        <input type="search" placeholder="Tìm chuyến, cont, xe, tài xế, đơn, khách…" value={f.q} onChange={(e) => setFF('q', e.target.value)} />
         <span className="seg"><button type="button" className={'btn sm' + (view === 'card' ? ' primary' : '')} onClick={() => setView('card')}>▦ Thẻ</button><button type="button" className={'btn sm' + (view === 'table' ? ' primary' : '')} onClick={() => setView('table')}>☰ Bảng</button></span>
         {(isAdmin || isCarrier || isTpl) && <DriverLinkBox compact />}
         {canJob && <button className="btn" disabled={picked.length < 2} onClick={openJob} title="1 xe chạy nhiều Shipment: nhiều điểm lấy (Đức Hòa, Sotrans, Linh Phát…) / nhiều điểm giao">🔗 Ghép Job{picked.length ? ` (${picked.length})` : ''}</button>}
@@ -354,13 +371,13 @@ function TripList({ trips, priv }) {
       {!list.length ? <Empty text="Không có chuyến nào." /> : view === 'card' ? <div className="trip-cards">{list.map(card)}</div> : (
       <div className="table-wrap">
           <table>
-            <thead><tr>{canJob && <th title="Tick để ghép Job"></th>}<th>Shipment</th><th>Ngày đi</th><th>Kho</th><th>Xe · tài xế</th>{!isCarrier && !isTpl && <th>Vận tải</th>}{can3PL && <th>3PL</th>}<th>Giao đến · hàng</th><th className="num">Tấn</th><th>Tiến độ</th>{!isTpl && <th>Chi phí</th>}{(can3PL || isTpl) && <th>Cước 3PL</th>}<th></th></tr></thead>
+            <thead><tr>{canJob && <th title="Tick để ghép Job"></th>}<th>Shipment</th><th>Số cont</th><th>Ngày đi</th><th>Kho</th><th>Xe · tài xế</th>{!isCarrier && !isTpl && <th>Vận tải</th>}{can3PL && <th>3PL</th>}<th>Giao đến · hàng</th><th className="num">Tấn</th><th>Tiến độ</th>{!isTpl && <th>Chi phí</th>}{(can3PL || isTpl) && <th>Cước 3PL</th>}<th></th></tr></thead>
             <tbody>{list.map((t) => {
               const { st, blocked, c, p3, open } = info(t);
               return (
                 <tr key={t.id} style={{ opacity: t.status === 'cancelled' ? 0.5 : 1 }}>
                   {canJob && <td>{t.status === 'planned' && !t.jobId ? <input type="checkbox" checked={!!pick[t.id]} onChange={() => setPick((m) => ({ ...m, [t.id]: !m[t.id] }))} /> : null}</td>}
-                  <td className="mono">{t.id}{t.selfPickup ? <div className="small">khách tự lấy</div> : null}{isAdminDone(t) ? <div className="small">admin tự hoàn thành</div> : null}{jobBadge(t)}</td><td className="nowrap">{fmtDate(t.plannedDate)}</td><td>{t.warehouse}{t.pickup ? <div className="small">⚓ {t.pickupName || t.pickup}</div> : null}</td>
+                  <td className="mono">{t.id}{t.selfPickup ? <div className="small">khách tự lấy</div> : null}{isAdminDone(t) ? <div className="small">admin tự hoàn thành</div> : null}{jobBadge(t)}</td><td className="mono cont-no">{contsOf(t).map((c) => <div key={c}>{c}</div>)}</td><td className="nowrap">{fmtDate(t.plannedDate)}</td><td>{t.warehouse}{t.pickup ? <div className="small">⚓ {t.pickupName || t.pickup}</div> : null}</td>
                   <td>{t.plate ? <b>{t.plate}</b> : <span className="small">{isInternal(c) ? 'chờ tài xế nhóm nhận' : 'chưa có xe'}</span>}{t.driverName ? <div className="small">{t.driverName}{t.driverPhone ? ` · ${t.driverPhone}` : ''}</div> : null}</td>
                   {!isCarrier && !isTpl && <td title={t.carrierName || ''}>{carrierCodeOf(t)}<div className="small">{kindText(c)}</div></td>}
                   {can3PL && <td>{isGHA(c) ? (p3?.threeplName || p3?.threepl || 'Xe nhà GHA') : ''}</td>}

@@ -1,6 +1,7 @@
 import { guardArrival, hasKeeper, locWh, locOfWh } from './whGroups';
 import { collection, doc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore';
 import { enrichLine } from './dispatch';
+import { splitConts } from './orders';
 import { db } from '../firebase';
 import { ST, firstStatus, noYard, nowISO, reserveCodes, vnDate } from './trips';
 import { calcFreight, matchRate } from './freight';
@@ -165,13 +166,15 @@ export async function createPlannedTrips({ wh, carrier, trips }, user, action = 
       idCard: (t.idCard || '').trim(), driverName: (t.driverName || '').trim(), driverPhone: (t.driverPhone || '').trim(),
       plannedDate: t.date, arrivalDate: t.date, arrivalTime: null, note: t.note || '',
       lines: t.lines.map((l) => ({ id: sids[k++], orderId: l.orderId, orderLine: l.no, item: l.item, itemName: l.itemName || '', partyCode: l.partyCode || '', partyName: l.partyName || '',
-        shipCode: l.shipCode || '', address: l.address || '', contact: l.contact || '', ...(l.location ? { location: l.location } : {}), ...(l.toLocation ? { toLocation: l.toLocation } : {}), contactPhone: l.contactPhone || '', mapLink: l.mapLink || '', plannedKg: l.kg, payload: Math.round(l.kg) / 1000, delivered: false, deliveredTime: null,
+        shipCode: l.shipCode || '', address: l.address || '', contact: l.contact || '', ...(l.location ? { location: l.location } : {}), ...(l.toLocation ? { toLocation: l.toLocation } : {}), ...(l.contNo ? { contNo: String(l.contNo).toUpperCase() } : {}), contactPhone: l.contactPhone || '', mapLink: l.mapLink || '', plannedKg: l.kg, payload: Math.round(l.kg) / 1000, delivered: false, deliveredTime: null,
         // Nguồn của phần hàng (để biết dự kiến xuất / phân bổ / phiếu xuất nào đã giao vận tải)
         ...(l.planId ? { planId: l.planId } : {}), ...(l.allocId ? { allocId: l.allocId } : {}), ...(l.movementId ? { movementId: l.movementId } : {}) })),
       company: t.company || '', carrierKind: carrier.kind || '', selfPickup: carrier.kind === 'Khách tự lấy',
       ...(carrier.kind === 'Admin tự hoàn thành' ? { adminDone: true } : {}),
       ...destOf(t.lines, wh.code, whs),
       orderIds: [...new Set(t.lines.map((l) => l.orderId))],
+      // Số cont (LE 15/12/2026: điều phối, tài xế thấy cont cần lấy)
+      ...(splitConts(t.lines.map((l) => l.contNo)).length ? { contNo: splitConts(t.lines.map((l) => l.contNo)).join(', ') } : {}),
       // Trường bổ sung của biểu mẫu chuyến điều phối (+ Thêm trường)
       ...(t.extra || {}),
       status: ST.PLANNED, gateConfirmTime: null, dock: null, dockAssignTime: null, processDoneTime: null, gateExitTime: null, deliveryCompleteTime: null,
