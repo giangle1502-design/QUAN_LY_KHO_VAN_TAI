@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, increment, updateDoc } from 'firebase/firestore';
+import { PrintNowBtn, printCountOf, printTitle } from '../../components/PrintBtn';
 import { db } from '../../firebase';
 import { useApp } from '../../context/AppContext';
 import { fmtDate, fmtNum } from '../../lib/utils';
@@ -18,7 +19,7 @@ export { fullPalletKg, splitPallets };
 // In nhãn nhập kho theo mẫu "In nhãn pallet": nhãn nhiệt 10,2 × 15 cm, mỗi pallet 1 nhãn
 export default function PrintLabels() {
   const { id } = useParams();
-  const { settings, email } = useApp();
+  const { settings, email, name } = useApp();
   const [sp] = useSearchParams();
   const [m, setM] = useState(undefined);
   // ?nhap=1: in từ số liệu thủ kho đang nhập ở màn Nhận hàng (phiếu còn chờ nhận, chưa ghi tồn)
@@ -108,6 +109,13 @@ export default function PrintLabels() {
     // In lại vài nhãn không đổi số liệu nên không khóa lại nút xác nhận.
     if (draft && allChosen) { markLabelsPrinted(id, draft.sig, email); setPrinted(new Date().toISOString()); }
     setLogErr('');
+    // Đếm số lần in nhãn của phiếu để tô màu nút in (chưa in đỏ, lần đầu xanh, in lại vàng)
+    const at = new Date().toISOString();
+    updateDoc(doc(db, 'movements', id), {
+      labelPrintCount: increment(1), labelPrintedAt: m.labelPrintedAt || m.labelsPrintedAt || at,
+      labelPrintedBy: m.labelPrintedBy || email || '', labelPrintedByName: m.labelPrintedByName || name || '', labelLastPrintedAt: at,
+    }).catch((e) => console.warn('Không ghi được số lần in nhãn', id, e)); // eslint-disable-line no-console
+    setM((x) => (x ? { ...x, labelPrintCount: printCountOf(x, 'nhan') + 1, labelPrintedAt: x.labelPrintedAt || x.labelsPrintedAt || at, labelLastPrintedAt: at } : x));
     logLabelPrint({
       moveId: id, keys, nos: formatLabelNos(chosen.map((x) => x.seq)), count: keys.length, total: labels.length,
       full: allChosen, reprint, reason: reprint ? reason.trim() : '', sig, by: email,
@@ -132,7 +140,7 @@ export default function PrintLabels() {
         <Link className="btn" to="/kho/phieu">← Phiếu kho</Link>
         <b>Nhãn nhập kho phiếu {m.id}: in {chosen.length}/{labels.length} nhãn (10,2 × 15 cm)</b>
         <label className="small">Công ty trên nhãn <input value={company} placeholder={owner || settings.companyName} onChange={(e) => setCompany(e.target.value)} /></label>
-        <button className="btn primary" disabled={!chosen.length || (needPids && !pidErr)} onClick={doPrint}>🖨️ {allChosen ? 'In nhãn' : `In lại ${chosen.length} nhãn đã chọn`}</button>
+        <PrintNowBtn n={printCountOf(m, 'nhan')} title={printTitle(m, 'nhan')} disabled={!chosen.length || (needPids && !pidErr)} onClick={doPrint}>🖨️ {allChosen ? 'In nhãn' : `In lại ${chosen.length} nhãn đã chọn`}</PrintNowBtn>
         {pidErr && <div className="error-box" style={{ width: '100%', margin: 0 }}>{pidErr}</div>}
         {needPids && !pidErr && <div className="hint" style={{ width: '100%', margin: 0 }}>Đang cấp mã pallet hàng hóa cho {labels.length} nhãn…</div>}
         {draft && <div className={printed ? 'ok-box' : 'hint'} style={{ width: '100%', margin: 0 }}>
