@@ -24,6 +24,9 @@ export const ORDER_TYPES = {
   // Không phải SO: không doanh thu, không vào báo cáo bán hàng
   RTV: { label: 'PO trả hàng NCC (RTV)', short: 'RTV', party: 'suppliers', partyLabel: 'Nhà cung cấp', moveType: 'out', done: 'Đã xuất trả', left: 'Còn chờ xuất trả', due: 'Ngày trả' },
 };
+// SO chuyển pháp nhân (loại CPN, LE 15/12/2026): công ty xuất (VD PLA) bán cho công ty mua cùng chủ (VD VAP), partyCode = mã công ty mua.
+// Lập SO → DO → phiếu xuất ngay; phiếu xuất không đưa hàng ra khỏi kho: trừ tồn công ty xuất, cộng tồn công ty mua tại đúng kho / vị trí / lot
+export const isLegalSO = (o) => o?.type === 'SO' && o?.orderKind === 'CPN';
 // Lý do trả hàng & tình trạng hàng trả về (DRT)
 export const RETURN_CONDITIONS = ['Bình thường', 'Hư hỏng / cần kiểm tra'];
 // Đơn nào được chọn trên phiếu xuất / phiếu nhập. Phiếu nhập theo SO = hàng khách trả về

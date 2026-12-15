@@ -45,6 +45,12 @@ export function effectsOf(m, sign = 1) {
     // Mã pallet hàng hóa của dòng: phiếu nhập ghi vào tồn; hủy / sửa phiếu xuất trả lại đúng các pallet đã xuất
     const pids = Array.isArray(l.palletIds) && l.palletIds.length ? l.palletIds : null;
     if (m.type === 'in') out.push({ ...base(l), ...q(l, sign), receive: sign > 0, ...(pids && sign > 0 ? { pids } : {}) });
+    if (m.type === 'out' && m.toCompany) {
+      // Chuyển pháp nhân (SO loại CPN): hàng không rời kho, tồn đổi chủ tại chỗ (giữ kho, vị trí, lot, tình trạng, mã pallet).
+      out.push({ ...base(l), ...q(l, -sign), ...(pids && sign < 0 ? { pids } : {}) });
+      out.push({ ...base(l, { company: m.toCompany }), ...q(l, sign) });
+      continue;
+    }
     if (m.type === 'out') out.push({ ...base(l), ...q(l, -sign), ship: sign > 0, ...(pids && sign < 0 ? { pids } : {}) });
     if (m.type === 'adjust') out.push({ ...base(l), ...q(l, sign) });
     if (m.type === 'move') {
@@ -62,6 +68,15 @@ export function effectsOf(m, sign = 1) {
     }
   }
   return out;
+}
+
+// Phiếu chuyển pháp nhân: không chuyển hàng HTC (đang cầm cố), dòng phải là tồn của công ty khác công ty mua
+export function checkLegalMove(m) {
+  if (m.type !== 'out' || !m.toCompany) return;
+  for (const l of m.lines || []) {
+    if (l.goodsStatus === 'HTC') throw new Error(`${l.item} lot ${l.lot || '-'} tại ${l.location} là hàng HTC (đang cầm cố): không chuyển pháp nhân được. Giải chấp trước.`);
+    if ((l.company ?? m.company ?? '') === m.toCompany) throw new Error(`${l.item} lot ${l.lot || '-'} tại ${l.location} đã là tồn của ${m.toCompany}.`);
+  }
 }
 
 // Cấp số phiếu theo Quy tắc mã tự sinh (trong giao dịch)
@@ -142,6 +157,7 @@ export async function confirmIn(id, lines, user, patch = {}) {
 
 async function commit(tx, mv, user, at, newOrder, bump) {
   const id = mv.id;
+  checkLegalMove(mv);
   let direct = null;
   if (newOrder) {
     const po = await nextNo(tx, 'PO');
@@ -265,6 +281,7 @@ export async function editMovement(id, patch, reason, user, { retag } = {}) {
     const what = `Sửa phiếu${reason ? `: ${reason}` : ''} — ${lineDiff(old.lines || [], lines).join('; ') || 'đổi thông tin chung'}`;
     const next = { ...old, ...patch, lines, id, updatedAt: at, updatedBy: user.email, editedAt: at,
       history: [...(old.history || []), { at, by: user.email, byName: user.name, action: what }] };
+    checkLegalMove(next);
     const retags = Object.entries(retag || {}).filter(([, v]) => v?.item);
     const orderRef = old.orderId ? doc(db, 'orders', old.orderId) : null;
     const orderSnap = orderRef ? await tx.get(orderRef) : null;

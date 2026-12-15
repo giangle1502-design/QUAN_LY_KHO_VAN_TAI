@@ -199,7 +199,8 @@ export default function SlipList({ kind, loai = '' }) {
   };
   const actions = (r) => {
     const m = r.m;
-    if (r.virtual === 'plan') return hasRole('thu_kho') ? r.ships.map((sc) => <Link key={sc} className="btn sm primary" to={`/kho/out?plan=${r.plan.id}&ship=${encodeURIComponent(sc)}`}>📤 Lập phiếu xuất{r.ships.length > 1 ? ` (${sc || 'chưa có mã giao'})` : ''}</Link>) : null;
+    // DO chuyển pháp nhân (SO CPN): kế toán cũng lập phiếu xuất (đổi chủ hàng tại chỗ)
+    if (r.virtual === 'plan') return hasRole('thu_kho') || (r.plan.legal && hasRole('ke_toan')) ? r.ships.map((sc) => <Link key={sc} className="btn sm primary" to={`/kho/out?plan=${r.plan.id}&ship=${encodeURIComponent(sc)}`}>📤 Lập phiếu xuất{r.ships.length > 1 ? ` (${sc || 'chưa có mã giao'})` : ''}</Link>) : null;
     if (r.virtual === 'sale') return hasRole('ke_toan') ? <Link className="btn sm primary" to={`/du-kien-xuat?xac-nhan=${r.plan.id}`}>✔ Xác nhận DO</Link> : null;
     // SO chưa có DO: chỉ lập DO (kế toán kho), không lập phiếu xuất thẳng từ SO; STO vẫn lập phiếu xuất
     if (r.virtual === 'order') return r.type === 'SO'

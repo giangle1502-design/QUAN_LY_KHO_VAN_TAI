@@ -20,8 +20,10 @@ export const groupCodes = (companies) => new Set(companies.filter((c) => c.kind 
 
 // Các dòng phiếu xuất lấy tồn của công ty khác công ty xuất
 // Phiếu chọn "Không chuyển pháp nhân" (noTransfer): mỗi pháp nhân tự xuất hóa đơn, không phải chuyển pháp nhân
-export const crossLines = (m) => (m.type === 'out' && m.company && !m.noTransfer
-  ? (m.lines || []).filter((l) => l.company && l.company !== m.company) : []);
+// Phiếu xuất theo SO chuyển pháp nhân (CPN, toCompany): mọi dòng chuyển từ công ty chủ tồn sang công ty mua
+export const ltTo = (m) => m.toCompany || m.company;
+export const crossLines = (m) => (m.type !== 'out' || !ltTo(m) || m.noTransfer ? []
+  : (m.lines || []).map((l) => (m.toCompany && !l.company ? { ...l, company: m.company } : l)).filter((l) => l.company && l.company !== ltTo(m)));
 
 // Tóm tắt: { PLA: kg, DAM: kg }
 export function crossSummary(m) {
@@ -39,13 +41,13 @@ export async function notifyLegalTransfer(m, user, extra = {}) {
   await setDoc(doc(db, 'notices', `LT-${m.id}`), {
     kind: 'legal_transfer', status: 'open', roles: ['ke_toan', 'admin'],
     movementId: m.id, orderId: m.orderId || '', date: m.date || '', warehouse: m.warehouse || '',
-    company: m.company, fromCompanies: froms, byCompany: by, kg: Math.round(kg * 1000) / 1000,
+    company: ltTo(m), fromCompanies: froms, ...(m.toCompany ? { viaSO: true } : {}), byCompany: by, kg: Math.round(kg * 1000) / 1000,
     partyCode: m.partyCode || '', partyName: m.partyName || '',
     lines: crossLines(m).map((l) => ({ item: l.item, itemName: l.itemName || '', lot: l.lot || '', from: l.company, kg: Math.abs(n(l.kg)) })),
     shortWarned: !!extra.shortWarned,
     createdAt: serverTimestamp(), createdBy: user.email, createdByName: user.name || '',
   });  // Tin nhắn hệ thống (mặc định gửi kế toán; quản trị đổi người nhận ở Cấu hình tin nhắn hệ thống)
-  if (!extra.silent) sysNotify('legal_transfer', { id: m.id, orderId: m.orderId || '', partyName: m.partyName || '', warehouse: m.warehouse || '', company: m.company,
+  if (!extra.silent) sysNotify('legal_transfer', { id: m.id, orderId: m.orderId || '', partyName: m.partyName || '', warehouse: m.warehouse || '', company: ltTo(m),
     from: froms.join(', '), date: m.date || '', lines: crossLines(m), link: '/bao-cao/chuyen-phap-nhan' }, user);
 }
 

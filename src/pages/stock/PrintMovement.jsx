@@ -81,6 +81,7 @@ export default function PrintMovement({ pick = false }) {
   const managed = !!wh && palletManaged(wh) && m?.palletTracked !== false;
   // Phiếu soạn hàng: mã bắt buộc quản lý lot phải lấy đúng lot (mã khác lot chỉ để tham khảo)
   const itemRows = useCollection('items').rows;
+  const coRows = useCollection('companies').rows;
   const lotReq = (code) => lotRequired(itemRows.find((x) => x.code === code));
   const choice = useTemplateChoice(m ? docTypeOfMovement(m, pick) : null, { company: m?.company || m?.lines?.find((l) => l.company)?.company, party: m?.partyCode });
 
@@ -103,6 +104,20 @@ export default function PrintMovement({ pick = false }) {
       {choice.select}
     </>
   );
+  // Phiếu xuất chuyển pháp nhân (SO CPN): chỉ công ty xuất, công ty mua và hàng (không khách hàng, điểm giao, vận tải)
+  if (m.type === 'out' && m.toCompany) {
+    const coOf = (c) => coRows.find((x) => x.code === c) || { code: c, name: c };
+    return (
+      <div className="print-page">
+        <div className="no-print toolbar">{toolbar}</div>
+        {(pick ? [null] : COPIES.slice(0, nCopies)).map((c, i) => (
+          <div key={i} className="print-copy">
+            <LegalSlip m={m} from={coOf(m.company)} to={coOf(m.toCompany)} wh={wh} pick={pick} />
+          </div>
+        ))}
+      </div>
+    );
+  }
   const multi = (m.orderIds?.length || 0) > 1;
   // Phiếu gộp nhiều đơn: cộng theo từng đơn (in dưới bảng hàng)
   const byOrder = multi ? m.orderIds.map((oid) => {
@@ -409,6 +424,40 @@ function SlipPallet({ m, managed, onSaved }) {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+// Phiếu xuất kho chuyển pháp nhân: hàng không rời kho, chỉ đổi công ty chủ hàng. Canh giữa, tiêu đề bảng chữ đậm trắng nền đen
+function LegalSlip({ m, from, to, wh, pick }) {
+  const tot = (k) => (m.lines || []).reduce((s, l) => s + (Number(l[k]) || 0), 0);
+  const CoBox = ({ label, c }) => (
+    <td style={{ width: '50%', verticalAlign: 'top', textAlign: 'center', border: '1px solid #999', padding: 8 }}>
+      <div className="small">{label}</div>
+      <div style={{ fontWeight: 700 }}>{c.name || c.code}</div>
+      <div className="small">Mã: {c.code}{c.taxCode ? ` · MST ${c.taxCode}` : ''}</div>
+      {c.address && <div className="small">{c.address}</div>}
+    </td>
+  );
+  return (
+    <div className="legal-slip" style={{ textAlign: 'center' }}>
+      <h2 className="print-title" style={{ marginBottom: 2 }}>{pick ? 'PHIẾU SOẠN HÀNG CHUYỂN PHÁP NHÂN' : 'PHIẾU XUẤT KHO'}</h2>
+      <div className="small" style={{ marginBottom: 8 }}>(Chuyển pháp nhân · hàng giữ nguyên tại kho) · Số <b>{m.id}</b> · Ngày {fmtDate(m.date)}{m.orderId ? ` · Theo ${m.orderId}` : ''}</div>
+      {m.status === 'cancelled' && <div className="error-box">PHIẾU ĐÃ HỦY: {m.cancelReason}</div>}
+      <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 8 }}><tbody><tr>
+        <CoBox label="Công ty xuất" c={from} /><CoBox label="Công ty mua" c={to} />
+      </tr></tbody></table>
+      <div className="small" style={{ marginBottom: 6 }}>Kho: {wh ? `${wh.code || m.warehouse} – ${wh.name || ''}` : m.warehouse}{m.note ? ` · Ghi chú: ${m.note}` : ''}</div>
+      <table className="print-lines" style={{ textAlign: 'center' }}>
+        <thead><tr><th>STT</th><th>Mã hàng</th><th>Tên hàng</th><th>Lot</th><th>Vị trí</th><th>TTHH</th><th>Số bao</th><th>Số lượng (kg)</th></tr></thead>
+        <tbody>{(m.lines || []).map((l, i) => (
+          <tr key={i}><td>{i + 1}</td><td>{l.item}</td><td>{l.itemName}</td><td>{l.lot}</td><td>{l.location}</td><td>{l.goodsStatus}</td><td>{fmtNum(l.bags)}</td><td>{fmtNum(Math.abs(Number(l.kg) || 0), 2)}</td></tr>
+        ))}</tbody>
+        <tfoot><tr><td colSpan={6}><b>Cộng</b></td><td><b>{fmtNum(tot('bags'))}</b></td><td><b>{fmtNum(Math.abs(tot('kg')), 2)}</b><div className="small">= {fmtNum(Math.abs(tot('kg')) / 1000, 3)} tấn</div></td></tr></tfoot>
+      </table>
+      <div className="print-signs">
+        {['Người lập phiếu', 'Kế toán', `Đại diện ${from.code}`, `Đại diện ${to.code}`].map((s) => <div key={s}><b>{s}</b><br /><span className="small">(Ký, ghi rõ họ tên)</span><div className="sign-space" />{s === 'Người lập phiếu' ? m.createdByName : ''}</div>)}
+      </div>
     </div>
   );
 }

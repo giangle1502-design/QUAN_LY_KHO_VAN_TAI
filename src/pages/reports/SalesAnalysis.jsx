@@ -107,7 +107,8 @@ export default function SalesAnalysis({ wh, co, q }) {
   const [showCfg, setShowCfg] = useState(false);
 
   // Mỗi dòng đơn → 1 dòng bán hàng
-  const all = useMemo(() => raw.filter((o) => o.status !== 'cancelled' && o.date).flatMap((o0) => {
+  // SO chuyển pháp nhân (CPN) là bán nội bộ giữa công ty cùng chủ: không tính doanh số
+  const all = useMemo(() => raw.filter((o) => o.status !== 'cancelled' && o.date && o.orderKind !== 'CPN').flatMap((o0) => {
     const o = viewOrder(o0, secMap, headSeen, lineSeen);
     return (o.lines || []).map((l) => {
       const ordered = n(l.qtyKg);

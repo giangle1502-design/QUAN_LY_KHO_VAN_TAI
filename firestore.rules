@@ -424,6 +424,8 @@ service cloud.firestore {
         && (isAdmin() || (inMyWarehouse(request.resource.data.warehouse)
           && ((hasRole('thu_kho') && request.resource.data.type in ['in', 'out', 'move', 'adjust'])
             || (hasRole('ke_toan') && request.resource.data.type == 'status')
+            // Chuyển pháp nhân theo SO loại CPN: kế toán lập phiếu xuất đổi chủ hàng tại chỗ (toCompany)
+            || (hasRole('ke_toan') && request.resource.data.type == 'out' && request.resource.data.get('toCompany', '') != '')
             // Thủ kho xuất bán hàng HTC: phiếu TC giải chấp theo đề nghị
             || (hasRole('thu_kho') && request.resource.data.type == 'status' && request.resource.data.get('releaseId', '') != ''))));
       allow update: if isAdmin()
