@@ -27,6 +27,7 @@ import LegalTransfer from './LegalTransfer';
 import StockInbound, { SaleItemInline } from './StockInbound';
 import StockLedger from './StockLedger';
 import HandlingReport from './HandlingReport';
+import TruckLog from './TruckLog';
 import { AsOfContext, futureOrderQty, useAsOf, useStockAsOf } from '../../lib/stockAsOf';
 import AsOfPicker from '../../components/AsOfPicker';
 
@@ -49,6 +50,7 @@ export const REPORTS = [
   ['phan-tich-ban-hang', '📈', 'Phân tích bán hàng'],
   ['chuyen-phap-nhan', '🏛️', 'Chuyển pháp nhân (VAP / PLA / DAM)'],
   ['bang-ke-boc-xep', '🏗️', 'Bảng kê bốc xếp'],
+  ['xe-ra-vao', '🚚', 'Xe ra vào kho'],
 ];
 
 const n = (v) => Number(v) || 0;
@@ -213,7 +215,7 @@ export default function Reports() {
   const snap = AS_OF_REPORTS.includes(cur[0]);
   const props = { wh, co, q: norm(q) };
   const Body = { 'xuat-nhap-ton': StockLedger, 'ton-theo-kho': ByWarehouse, 'ton-theo-vi-tri': ByLocation, 'ton-theo-trang-thai': ByStatus,
-    'ton-kho-hang-ve': StockInbound, 'ton-cho-sale': ForSales, 'don-chua-giao': OpenSO, 'po-chua-nhap': OpenPO, 'phan-tich-ban-hang': SalesAnalysis, 'ke-hoach-xuat-nhap': IOPlan, 'tong-quan': Overview, 'chuyen-phap-nhan': LegalTransfer, 'bang-ke-boc-xep': HandlingReport }[cur[0]];
+    'ton-kho-hang-ve': StockInbound, 'ton-cho-sale': ForSales, 'don-chua-giao': OpenSO, 'po-chua-nhap': OpenPO, 'phan-tich-ban-hang': SalesAnalysis, 'ke-hoach-xuat-nhap': IOPlan, 'tong-quan': Overview, 'chuyen-phap-nhan': LegalTransfer, 'bang-ke-boc-xep': HandlingReport, 'xe-ra-vao': TruckLog }[cur[0]];
   return (
     <div className="report-page">
       <div className="page-head">

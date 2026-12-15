@@ -1317,3 +1317,20 @@ td.cont-no { white-space: nowrap; }
 .stat.po-rep:hover { box-shadow: 0 1px 6px rgba(0,0,0,.12); }
 .stat.po-rep.on { outline: 2px solid var(--primary); background: #eef4ff; }
 .stat.po-rep .stat-value { font-size: 17px; }
+
+/* Thủ kho: 4 thẻ (xe chờ nhập / xe chờ xuất / xác nhận xe xong / kiểm kê), điện thoại 2 hàng */
+.keeper-tabs { flex-wrap: wrap; }
+@media (max-width: 700px) { .keeper-tabs a.guard-tab { flex: 1 1 calc(50% - 8px); font-size: 15px; padding: 10px 6px; } }
+/* Kiểm kê từng vị trí */
+.kc-card { border: 2px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 10px; background: #fff; }
+.kc-card .kc-actions { display: flex; gap: 8px; margin-top: 10px; }
+.kc-card .kc-actions .btn { flex: 1; font-size: 17px; padding: 12px; }
+.cnt-step-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--primary-soft); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+.cnt-step-loc { font-size: 28px; font-weight: 800; letter-spacing: 1px; }
+.cnt-step-item { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 8px; background: #fff; }
+.cnt-step-item.cnt-ok { border-color: #2e9d5b; background: #f1fbf4; }
+.cnt-step-item.cnt-diff { border-color: var(--red); background: #fff5f5; }
+.cnt-step-row { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.cnt-step-sys { text-align: right; white-space: nowrap; }
+.cnt-step-nav { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 8px 0; background: var(--bg, #f5f7fb); }
+.cnt-step-nav .btn { flex: 1; font-size: 18px; padding: 14px 8px; }

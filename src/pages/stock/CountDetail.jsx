@@ -252,6 +252,18 @@ export function CountMobile() {
   const [keep, setKeep] = useState(() => new Set());
   const user = { email, name };
   const sorted = useMemo(() => [...lines].sort((a, b) => locCmp(a.location, b.location) || String(a.item).localeCompare(String(b.item)) || a.no - b.no), [lines]);
+  // Đếm từng vị trí (mặc định): 1 màn hình = 1 vị trí, nhập xong bấm Tiếp → vị trí kế tiếp. Hoặc xem dạng bảng.
+  const [mode, setMode] = useState('step');
+  const [idx, setIdx] = useState(null);
+  const stops = useMemo(() => {
+    const m = new Map();
+    for (const l of sorted) {
+      const k = `${l.warehouse || ''}|${l.location}`;
+      if (!m.has(k)) m.set(k, { key: k, location: l.location, warehouse: l.warehouse, lines: [] });
+      m.get(k).lines.push(l);
+    }
+    return [...m.values()].sort((a, b) => String(a.warehouse || '').localeCompare(String(b.warehouse || '')) || locCmp(a.location, b.location));
+  }, [sorted]);
   if (count === undefined) return <div className="center">Đang tải…</div>;
   if (!count) return <div className="center">Không tìm thấy phiếu {id}.</div>;
   const p = Progress({ lines });
@@ -281,6 +293,14 @@ export function CountMobile() {
       <ErrorBox error={error || err} />
       <div className="cnt-progress"><div style={{ width: `${p.total ? (p.counted / p.total) * 100 : 0}%` }} /></div>
       <div className="small" style={{ marginBottom: 6 }}>Đã đếm <b>{p.counted}/{p.total}</b> dòng{count.blind ? '' : <> · khớp {p.match} · <b style={{ color: p.diff ? 'var(--red)' : undefined }}>lệch {p.diff}</b></>}</div>
+      <div className="seg" style={{ margin: '6px 0' }}>
+        <button type="button" className={mode === 'step' ? 'on' : ''} onClick={() => setMode('step')}>📍 Từng vị trí</button>
+        <button type="button" className={mode === 'table' ? 'on' : ''} onClick={() => setMode('table')}>▦ Dạng bảng</button>
+      </div>
+      {mode === 'step' ? (
+        <StepCount count={count} stops={stops} idx={idx} setIdx={setIdx} open={open} user={user} multiWh={multiWh}
+          onFinish={finish} onAdd={() => setAdding(true)} counted={p.counted} total={p.total} />
+      ) : (<>
       <input className="cnt-search" type="search" placeholder="🔍 Gõ / quét vị trí hoặc mã hàng" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="seg" style={{ margin: '6px 0' }}>
         <button type="button" className={show === 'todo' ? 'on' : ''} onClick={() => { setShow('todo'); setKeep(new Set()); }}>Chưa đếm ({p.total - p.counted})</button>
@@ -310,7 +330,63 @@ export function CountMobile() {
       )}
       {open && <button className="btn" style={{ width: '100%', marginTop: 8 }} onClick={() => setAdding(true)}>＋ Có hàng không có trên hệ thống</button>}
       {open && <button className="btn primary cnt-next" disabled={!p.counted} onClick={finish}>✔ Đếm xong, gửi quản trị ({p.counted}/{p.total})</button>}
+      </>)}
       {adding && <FoundModal count={count} locs={[...new Set(sorted.map((l) => l.location))]} user={user} onClose={() => setAdding(false)} />}
+    </div>
+  );
+}
+
+// Đếm từng vị trí: Vị trí (to, rõ) → các mã hàng ở vị trí đó, SL tồn hiện tại (trừ khi đếm mù) → ô SL thực kiểm.
+// ← Trước / Tiếp → chuyển vị trí; vị trí cuối có nút Đếm xong, gửi quản trị. Mở lại phiếu: nhảy tới vị trí đầu tiên chưa đếm.
+function StepCount({ count, stops, idx, setIdx, open, user, multiWh, onFinish, onAdd, counted, total }) {
+  if (!stops.length) return <Empty text="Phiếu chưa có dòng nào để đếm." />;
+  const firstTodo = stops.findIndex((s) => s.lines.some((l) => !lineResult(l).counted));
+  const i = Math.min(idx ?? (firstTodo < 0 ? stops.length - 1 : firstTodo), stops.length - 1);
+  const st = stops[i];
+  const left = st.lines.filter((l) => !lineResult(l).counted).length;
+  const go = (k) => { setIdx(k); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  return (
+    <div>
+      <div className="cnt-step-head">
+        <div>
+          <div className="small">Vị trí {i + 1} / {stops.length}{multiWh ? ` · ${lineWh(st.lines[0], count)}` : ''}</div>
+          <div className="cnt-step-loc">{st.location || '(chưa có vị trí)'}</div>
+        </div>
+        <Select value={String(i)} onChange={(e) => go(Number(e.target.value))} style={{ maxWidth: 170 }}>
+          {stops.map((s, k) => {
+            const todo = s.lines.some((l) => !lineResult(l).counted);
+            return <option key={s.key} value={k}>{todo ? '○' : '✓'} {s.location}{multiWh ? ` (${s.warehouse})` : ''}</option>;
+          })}
+        </Select>
+      </div>
+      {st.lines.map((l) => {
+        const r = lineResult(l);
+        return (
+          <div key={l.no} className={`cnt-step-item ${r.counted ? (count.blind || r.match ? 'cnt-ok' : 'cnt-diff') : ''}`}>
+            <div className="cnt-step-row">
+              <div>
+                <b style={{ fontSize: 17 }}>{l.item}</b>{l.extra ? <span className="badge amber"> mới</span> : null}
+                <div className="small">{l.itemName}</div>
+                <div className="small">{l.lot ? `Lot ${l.lot} · ` : ''}{l.goodsStatus}{l.company ? ` · ${l.company}` : ''}</div>
+              </div>
+              <div className="cnt-step-sys">
+                <div className="small">Tồn hiện tại</div>
+                {!count.blind || r.counted ? <><b style={{ fontSize: 17 }}>{fmtNum(l.sysKg)}</b> kg{l.bpp ? <div className="small">{qtyHint(l, l.sysKg, l.sysBags)}</div> : null}</> : <span className="small">đếm mù</span>}
+                {l.prev?.kg != null ? <div className="small">lần trước {fmtNum(l.prev.kg)}</div> : null}
+              </div>
+            </div>
+            <div style={{ marginTop: 6 }}><div className="small">Số lượng thực tế</div><MobileCell l={l} count={count} open={open} user={user} /></div>
+          </div>
+        );
+      })}
+      {open && <button className="btn" style={{ width: '100%' }} onClick={onAdd}>＋ Có hàng không có trên hệ thống</button>}
+      <div className="small" style={{ margin: '6px 0' }}>{left ? `Vị trí này còn ${left} mã chưa nhập số (nhập 0 nếu không có hàng).` : 'Vị trí này đã nhập đủ.'} · Cả phiếu: {counted}/{total} dòng</div>
+      <div className="cnt-step-nav">
+        <button className="btn" disabled={i === 0} onClick={() => go(i - 1)}>← Trước</button>
+        {i < stops.length - 1
+          ? <button className="btn primary" onClick={() => go(i + 1)}>Tiếp → {stops[i + 1].location}</button>
+          : open && <button className="btn primary" disabled={!counted} onClick={onFinish}>✔ Đếm xong, gửi quản trị</button>}
+      </div>
     </div>
   );
 }
