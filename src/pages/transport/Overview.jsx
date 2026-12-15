@@ -133,7 +133,7 @@ export default function Overview() {
 }
 
 // Chi tiết chuyến xe: mốc thời gian, lịch sử; quản trị được sửa, hủy, xóa
-function TripDetail({ trip: t, onClose }) {
+export function TripDetail({ trip: t, onClose }) {
   const { isAdmin, isSuper, email, name } = useApp();
   const reasons = useCollection('reasons').rows.filter((r) => r.appliesTo === 'Hủy chuyến');
   const [act, err] = useTripAction();

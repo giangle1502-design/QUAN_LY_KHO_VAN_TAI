@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import { parsePlateQr, parseScan, parseTripQr, verifyPlateQr, verifyTripQr } from '../../lib/qr';
-import { Link, NavLink, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { arrayUnion, collection, doc, getDoc, getDocs, limit, query, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useApp } from '../../context/AppContext';
@@ -388,8 +388,17 @@ export function GuardApp() {
 }
 
 // Thủ kho: chỉ 2 màn hình (Xe & cửa: chờ vào cửa, chỉ định cửa, xuất/nhập xong · Kiểm kê), không menu
+// 4 thẻ: xe chờ nhập (chỉ định cửa) · xe chờ xuất (chỉ định cửa) · xác nhận xe xuất / nhập xong (ghi giờ xong) · kiểm kê
+const KEEPER_TABS = [
+  ['/xe/thu-kho?tab=nhap', '📥 Xe chờ nhập', (p, t) => p === '/xe/thu-kho' && t === 'nhap'],
+  ['/xe/thu-kho?tab=lay', '📤 Xe chờ xuất', (p, t) => p === '/xe/thu-kho' && t === 'lay'],
+  ['/xe/thu-kho?tab=xong', '✅ Xác nhận xe xong', (p, t) => p === '/xe/thu-kho' && t === 'xong'],
+  ['/kho/kiem-ke', '🧮 Kiểm kê', (p) => p.startsWith('/kho/kiem-ke')],
+];
 export function KeeperApp({ children }) {
   const { name, email, logout } = useApp();
+  const { pathname, search } = useLocation();
+  const tab = new URLSearchParams(search).get('tab') || 'nhap';
   return (
     <div className="guard-app keeper-app">
       <div className="guard-appbar">
@@ -398,8 +407,9 @@ export function KeeperApp({ children }) {
         <button className="btn sm" onClick={logout}>Đăng xuất</button>
       </div>
       <div className="guard-tabs keeper-tabs">
-        <NavLink to="/xe/thu-kho" className={({ isActive }) => `guard-tab${isActive ? ' on' : ''}`}>🚚 Xe & cửa</NavLink>
-        <NavLink to="/kho/kiem-ke" className={({ isActive }) => `guard-tab${isActive ? ' on' : ''}`}>🧮 Kiểm kê</NavLink>
+        {KEEPER_TABS.map(([to, label, on]) => (
+          <Link key={to} to={to} className={`guard-tab${on(pathname, tab) ? ' on' : ''}`}>{label}</Link>
+        ))}
       </div>
       {children}
     </div>
@@ -422,11 +432,14 @@ export function Dock() {
   const [wh, setWh] = useOpWarehouse();
   const [q, setQ] = useState('');
   const [sp, setSp] = useSearchParams();
-  const { rows, error } = useTrips([ST.WAITING_GATE, ST.PROCESSING], wh, true);
+  const { rows, error } = useTrips([ST.WAITING_GATE, ST.PROCESSING, ST.WAITING_EXIT], wh, true);
   const docks = useCollection('docks').rows;
   const [act, err] = useTripAction();
   const [pick, setPick] = useState({});
-  const yard = rows.filter(inYard);
+  const yardAll = rows.filter(inYard);
+  const yard = yardAll.filter((t) => t.status !== ST.WAITING_EXIT);
+  // Đã xuất / nhập xong, chờ bảo vệ cho ra cổng (thẻ Xác nhận xe xong: thấy giờ xong đã ghi)
+  const finished = yardAll.filter((t) => t.status === ST.WAITING_EXIT && matchesTrip(t, q)).sort((a, b) => byTime('processDoneTime')(b, a));
   // Số xe còn chuyến nhập chưa xong: chuyến lấy hàng của xe đó chờ ở thẻ Nhập (nhập xong mới sang thẻ Xuất)
   const unloadingPlates = new Set(yard.filter((t) => isUnloading(t) && plateKey(t.plate)).map((t) => plateKey(t.plate)));
   const laterOut = (t) => !isUnloading(t) && unloadingPlates.has(plateKey(t.plate));
@@ -434,12 +447,13 @@ export function Dock() {
   const allWaiting = list.filter((t) => t.status === ST.WAITING_GATE).sort(byTime('gateConfirmTime'));
   const allProcessing = list.filter((t) => t.status === ST.PROCESSING).sort(byTime('dockAssignTime'));
   const countOf = (k) => ({ waiting: allWaiting.filter((t) => tabOf(t) === k).length, processing: allProcessing.filter((t) => tabOf(t) === k).length });
-  // Tab: theo đường dẫn ?tab=, chưa chọn thì mở tab đang có việc
-  const tab = sp.get('tab') || (countOf('nhap').waiting + countOf('nhap').processing === 0 && countOf('lay').waiting + countOf('lay').processing > 0 ? 'lay' : 'nhap');
+  // Tab: theo đường dẫn ?tab=, chưa chọn thì mở tab đang có xe chờ cửa
+  const keeper = role === 'thu_kho';
+  const tab = sp.get('tab') || (!keeper && countOf('nhap').waiting === 0 && countOf('lay').waiting > 0 ? 'lay' : 'nhap');
   const T = DOCK_TABS.find((x) => x.key === tab) || DOCK_TABS[0];
   const setTab = (k) => { const n = new URLSearchParams(sp); n.set('tab', k); setSp(n, { replace: true }); };
   const waiting = allWaiting.filter((t) => tabOf(t) === tab);
-  const processing = allProcessing.filter((t) => tabOf(t) === tab);
+  const processingOf = (k) => allProcessing.filter((t) => tabOf(t) === k);
   // Cửa đang có xe (cả lấy và nhập, để cảnh báo trùng)
   const busy = new Map(yard.filter((t) => t.status === ST.PROCESSING).map((t) => [`${locWh(yardWh(t))}__${t.dock}`, t]));
   const thenOut = (t) => (isUnloading(t) && plateKey(t.plate) ? yard.filter((x) => laterOut(x) && plateKey(x.plate) === plateKey(t.plate)) : []);
@@ -447,7 +461,7 @@ export function Dock() {
     && (d.usage !== (isUnloading(t) ? 'Chỉ xuất' : 'Chỉ nhập')));
   // Bảng cửa của tab đang mở (kho đang chọn hoặc kho có xe)
   const whs = [...new Set([wh, ...list.map((t) => yardWh(t))].filter(Boolean).map(locWh))];
-  const tabDocks = docks.filter((d) => d.active !== false && d.usage !== T.usage && whs.includes(locWh(d.warehouse)))
+  const tabDocks = docks.filter((d) => d.active !== false && (tab === 'xong' || d.usage !== T.usage) && whs.includes(locWh(d.warehouse)))
     .sort((a, b) => String(a.code).localeCompare(String(b.code), 'vi', { numeric: true }));
 
   const done = (t) => {
@@ -463,22 +477,30 @@ export function Dock() {
   return (
     <div>
       <OpsHead title="📦 Thủ kho điều phối cửa" wh={wh} setWh={setWh} q={q} setQ={setQ} />
-      <div className="guard-tabs dock-tabs">
-        {DOCK_TABS.map((x) => {
-          const c = countOf(x.key);
-          return (
-            <button key={x.key} className={tab === x.key ? 'on' : ''} onClick={() => setTab(x.key)}>
-              {x.icon} {x.label}
-              <span className="dock-tab-sub">Đang {x.busyVerb} <span className="count">{c.processing}</span> · Chờ cửa <span className="count">{c.waiting}</span></span>
-            </button>
-          );
-        })}
-      </div>
+      {!keeper && (
+        <div className="guard-tabs dock-tabs">
+          {DOCK_TABS.map((x) => {
+            const c = countOf(x.key);
+            return (
+              <button key={x.key} className={tab === x.key ? 'on' : ''} onClick={() => setTab(x.key)}>
+                {x.icon} {x.label}
+                <span className="dock-tab-sub">Chờ cửa <span className="count">{c.waiting}</span> · Đang {x.busyVerb} <span className="count">{c.processing}</span></span>
+              </button>
+            );
+          })}
+          <button className={tab === 'xong' ? 'on' : ''} onClick={() => setTab('xong')}>
+            ✅ Xác nhận xe xong
+            <span className="dock-tab-sub">Đang ở cửa <span className="count">{allProcessing.length}</span></span>
+          </button>
+        </div>
+      )}
       <div className="small" style={{ margin: '0 0 10px' }}>
-        {tab === 'lay'
-          ? <>Xe đến <b>lấy hàng</b> (SO, STO đi): chỉ định cửa theo thứ tự bảo vệ đăng ký · lấy hàng lên xe xong bấm <b>Xuất xong</b>, bảo vệ cho xe ra cổng.</>
-          : <>Xe <b>giao hàng vào kho</b> (PO, STO đến, trả hàng): chỉ định cửa theo thứ tự bảo vệ đăng ký · dỡ hàng xong bấm <b>Nhập xong</b>. Xe còn lấy hàng thì tự sang thẻ Xe chờ xuất kho.</>}
-        {role !== 'thu_kho' && <> · <Link to="/kho/kiem-ke">🧮 Kiểm kê / cycle count</Link></>}
+        {tab === 'xong'
+          ? <>Xe <b>đang làm hàng ở cửa</b>: xuất / nhập xong thì bấm <b>Xuất xong</b> / <b>Nhập xong</b>, app ghi lại giờ xong; bảo vệ cho xe ra cổng.</>
+          : tab === 'lay'
+            ? <>Xe đến <b>lấy hàng</b> (SO, STO đi), xếp theo thứ tự bảo vệ đăng ký: chọn cửa trống rồi bấm <b>Xác nhận cửa</b>. Xe vào cửa sẽ sang thẻ <b>✅ Xác nhận xe xong</b>.</>
+            : <>Xe <b>giao hàng vào kho</b> (PO, STO đến, trả hàng), xếp theo thứ tự bảo vệ đăng ký: chọn cửa trống rồi bấm <b>Xác nhận cửa</b>. Xe còn lấy hàng thì nhập xong tự sang thẻ Xe chờ xuất.</>}
+        {!keeper && <> · <Link to="/kho/kiem-ke">🧮 Kiểm kê / cycle count</Link></>}
       </div>
       <ErrorBox error={error || err} />
       {!!tabDocks.length && (
@@ -495,16 +517,34 @@ export function Dock() {
           })}
         </div>
       )}
-      <Section title={`① Đang ${T.busyVerb} ở cửa, xong thì bấm ${tab === 'lay' ? 'Xuất xong' : 'Nhập xong'}`} count={processing.length}>
-        {processing.length ? processing.map((t) => (
-          <TripCard key={t.id} trip={t} timeLabel="Vào cửa" timeValue={t.dockAssignTime}>
-            {!!thenOut(t).length && <span className="badge amber">Nhập xong còn lấy hàng: {thenOut(t).map((x) => x.id).join(', ')}</span>}
-            {t.yard !== 'dest' && role !== 'thu_kho' && <Link className="btn" to={`/kho/${t.purpose === 'import' ? 'in' : 'out'}?trip=${t.id}`}>Lập phiếu {t.purpose === 'import' ? 'nhập' : 'xuất'}</Link>}
-            <button className="btn primary dock-done" onClick={() => done(t)}>{T.doneLabel}</button>
-          </TripCard>
-        )) : <Empty text={`Không có xe đang ${T.busyVerb}. Chỉ định cửa cho xe ở mục ② bên dưới, xe sẽ chuyển lên đây.`} />}
-      </Section>
-      <Section title="② Chờ vào cửa (theo thứ tự xếp tài)" count={waiting.length}>
+      {tab === 'xong' && (
+        <>
+          {DOCK_TABS.slice().reverse().map((x) => {
+            const list = processingOf(x.key);
+            return (
+              <Section key={x.key} title={`${x.icon} Đang ${x.busyVerb} ở cửa`} count={list.length}>
+                {list.length ? list.map((t) => (
+                  <TripCard key={t.id} trip={t} timeLabel="Vào cửa" timeValue={t.dockAssignTime}>
+                    {!!thenOut(t).length && <span className="badge amber">Nhập xong còn lấy hàng: {thenOut(t).map((y) => y.id).join(', ')}</span>}
+                    {t.yard !== 'dest' && !keeper && <Link className="btn" to={`/kho/${t.purpose === 'import' ? 'in' : 'out'}?trip=${t.id}`}>Lập phiếu {t.purpose === 'import' ? 'nhập' : 'xuất'}</Link>}
+                    <button className="btn primary dock-done" onClick={() => done(t)}>{x.doneLabel}</button>
+                  </TripCard>
+                )) : <Empty text={`Không có xe đang ${x.busyVerb}.`} />}
+              </Section>
+            );
+          })}
+          <Section title="Đã xong, chờ ra cổng (giờ xong đã ghi)" count={finished.length}>
+            {finished.length ? finished.map((t) => (
+              <TripCard key={t.id} trip={t} timeLabel={isUnloading(t) ? 'Nhập xong' : 'Xuất xong'} timeValue={t.processDoneTime} />
+            )) : <Empty text="Chưa có xe nào xong đang chờ ra cổng." />}
+          </Section>
+        </>
+      )}
+      {tab !== 'xong' && !!processingOf(tab).length && (
+        <div className="hint">🚚 {processingOf(tab).length} xe đang {T.busyVerb} ở cửa: {processingOf(tab).map((t) => `${t.plate} (cửa ${t.dock})`).join(', ')}.
+          {' '}{keeper ? <Link to="/xe/thu-kho?tab=xong">Xác nhận {T.doneLabel.replace('✅ ', '')} →</Link> : <a href="#" onClick={(e) => { e.preventDefault(); setTab('xong'); }}>Xác nhận {T.doneLabel.replace('✅ ', '')} →</a>}</div>
+      )}
+      {tab !== 'xong' && <Section title={`${T.icon} Chờ vào cửa (theo thứ tự xếp tài)`} count={waiting.length}>
         {waiting.length ? waiting.map((t, i) => {
           const opts = docksOf(t);
           const v = pick[t.id] || '';
@@ -536,7 +576,7 @@ export function Dock() {
             </TripCard>
           );
         }) : <Empty text={tab === 'lay' ? 'Không có xe lấy hàng chờ vào cửa.' : 'Không có xe giao hàng chờ vào cửa.'} />}
-      </Section>
+      </Section>}
     </div>
   );
 }

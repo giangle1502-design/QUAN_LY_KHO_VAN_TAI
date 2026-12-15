@@ -8,7 +8,7 @@ import { Empty, ErrorBox, Field, Modal } from '../../components/ui';
 import { exportSheets } from '../../lib/excel';
 import { vnDate } from '../../lib/trips';
 import { fmtDate, fmtInt, fmtNum, matchQ } from '../../lib/utils';
-import { COUNT_KINDS, COUNT_STATUS, assigneeText, countWhs, createCount, isAssigned, itemsMoved, lineResult, lineWh, loadLines, locCmp, pickStock, scopeText, whsText } from '../../lib/counts';
+import { COUNT_KINDS, COUNT_STATUS, acceptCount, isAccepted, assigneeText, countWhs, createCount, isAssigned, itemsMoved, lineResult, lineWh, loadLines, locCmp, pickStock, scopeText, whsText } from '../../lib/counts';
 import Select from '../../components/Select';
 import MultiPick from '../../components/MultiPick';
 import { KeeperPick, RecountModal } from './CountRecount';
@@ -17,7 +17,7 @@ import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 // Kiểm kê (toàn kho / theo vị trí) và cycle count (khu vực, mã có giao dịch trong ngày): danh sách, lập phiếu, báo cáo
 const pct1 = (x) => (Math.round(x * 1000) / 10).toFixed(1); // tỉ lệ → phần trăm 1 số lẻ
 export default function Counts() {
-  const { hasRole, email } = useApp();
+  const { hasRole, email, name, role } = useApp();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') || 'phieu';
   const canManage = hasRole('thu_kho');
@@ -28,6 +28,8 @@ export default function Counts() {
   const [creating, setCreating] = useState(false);
   const nav = useNavigate();
 
+  // Thủ kho: chỉ thấy lệnh kiểm đếm giao cho mình → Nhận → đếm từng vị trí
+  if (role === 'thu_kho') return <KeeperCounts counts={counts} loading={loading} error={error} user={{ email, name }} />;
   return (
     <div>
       <div className="page-head">
@@ -43,6 +45,48 @@ export default function Counts() {
       <ErrorBox error={error} />
       {tab === 'bao-cao' ? <Report counts={counts} /> : <List counts={counts} loading={loading} email={email} />}
       {creating && <CreateCount onClose={(id) => { setCreating(false); if (id) nav(`/kho/kiem-ke/${id}`); }} />}
+    </div>
+  );
+}
+
+function KeeperCounts({ counts, loading, error, user }) {
+  const nav = useNavigate();
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState('');
+  const mineOrFree = (c) => isAssigned(c, user.email) || !(c.assigneeEmails || []).length;
+  const open = counts.filter((c) => c.status === 'open' && mineOrFree(c));
+  const sent = counts.filter((c) => ['done', 'adjusted', 'closed'].includes(c.status) && isAssigned(c, user.email)).slice(0, 5);
+  const accept = async (c) => {
+    setErr(''); setBusy(c.id);
+    try { await acceptCount(c, user); nav(`/kho/kiem-ke/${c.id}/dem`); } catch (e) { setErr(e.code === 'permission-denied' ? 'Bạn không có quyền nhận lệnh này.' : e.message); }
+    setBusy('');
+  };
+  return (
+    <div>
+      <div className="page-head"><h1>🧮 Lệnh kiểm đếm</h1></div>
+      <ErrorBox error={error || err} />
+      {loading ? <div className="center">Đang tải…</div> : !open.length ? <Empty text="Chưa có lệnh cycle count / kiểm kê nào giao cho bạn." /> : open.map((c) => {
+        const got = isAccepted(c, user.email);
+        return (
+          <div key={c.id} className="kc-card">
+            <div><b style={{ fontSize: 17 }}>{COUNT_KINDS[c.kind]} {c.id}</b> {got ? <span className="badge green">Đã nhận</span> : <span className="badge amber">Mới</span>}</div>
+            <div className="small">{fmtDate(c.date)} · {whsText(c)} · {fmtInt(c.nLines)} dòng</div>
+            <div className="small">{scopeText(c)}</div>
+            {c.note ? <div className="small">📝 {c.note}</div> : null}
+            <div className="kc-actions">
+              {got
+                ? <Link className="btn primary" to={`/kho/kiem-ke/${c.id}/dem`}>▶ Tiếp tục đếm</Link>
+                : <button className="btn primary" disabled={busy === c.id} onClick={() => accept(c)}>✋ Nhận lệnh, bắt đầu đếm</button>}
+            </div>
+          </div>
+        );
+      })}
+      {!!sent.length && (
+        <div className="section">
+          <div className="section-head">Đã đếm xong, gửi quản trị</div>
+          {sent.map((c) => <div key={c.id} className="small" style={{ padding: '4px 0' }}><b>{c.id}</b> · {fmtDate(c.date)} · {whsText(c)} · <StatusBadge s={c.status} /></div>)}
+        </div>
+      )}
     </div>
   );
 }

@@ -233,6 +233,19 @@ export async function setCountStatus(count, status, user, action) {
   });
 }
 
+// Thủ kho nhận lệnh kiểm đếm (ghi người nhận + giờ nhận), rồi đi đếm từng vị trí
+export const isAccepted = (c, email) => (c.acceptedBy || []).includes(String(email || '').toLowerCase());
+export async function acceptCount(count, user) {
+  const at = new Date().toISOString();
+  const me = String(user.email || '').toLowerCase();
+  await updateDoc(doc(db, 'stockCounts', count.id), {
+    acceptedBy: [...new Set([...(count.acceptedBy || []), me])],
+    ...(count.acceptedAt ? {} : { acceptedAt: at }),
+    updatedAt: at, updatedBy: user.email,
+    history: [...(count.history || []), { at, by: user.email, byName: user.name, action: 'Thủ kho nhận lệnh kiểm đếm' }],
+  });
+}
+
 export async function loadLines(id) {
   const snap = await getDocs(collection(db, 'stockCounts', id, 'lines'));
   return snap.docs.map((d) => d.data()).sort((a, b) => a.no - b.no);
