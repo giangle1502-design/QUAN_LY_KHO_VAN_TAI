@@ -16,6 +16,17 @@ export function CustomsBadge({ st, title }) {
   return m ? <span className={'badge ' + m.tone} title={title}>🛃 {m.label}</span> : null;
 }
 
+// Tải file PDF lệnh hạ rỗng về máy (máy tính: kéo file vào Zalo PC gửi tài xế)
+async function downloadFile(c, f) {
+  const url = await fileUrl(f.id);
+  if (!url) throw new Error('File không còn.');
+  const u = URL.createObjectURL(dataUrlFile(url, f.name));
+  const a = document.createElement('a'); a.href = u; a.download = f.name || `lenh-ha-rong-${c.contNo}.pdf`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 5000);
+}
+// Điện thoại / máy tính bảng: bảng chia sẻ có Zalo. Máy tính (Windows) bảng chia sẻ không có Zalo → copy chữ + tải PDF
+const isPhone = () => typeof window !== 'undefined' && (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || window.matchMedia?.('(pointer: coarse)').matches);
+
 // Nút "📋 Copy thông tin cont" (+ "📤 Gửi tài xế" trên điện thoại: chữ + file phiếu hạ rỗng qua Zalo)
 export function ContShare({ c, plate, carrier, small = true }) {
   const [msg, setMsg] = useState('');
@@ -30,7 +41,14 @@ export function ContShare({ c, plate, carrier, small = true }) {
       ta.remove();
     }
   };
-  const canShare = typeof navigator !== 'undefined' && !!navigator.share;
+  const canShare = typeof navigator !== 'undefined' && !!navigator.share && isPhone();
+  const hasPdf = (c.files || []).length > 0;
+  // Máy tính: 1 lần bấm = copy chữ + tải PDF về máy, rồi dán chữ và kéo file vào Zalo PC
+  const copyAndSave = async () => {
+    await copy();
+    try { for (const f of c.files || []) await downloadFile(c, f); flash('✓ Đã copy chữ và tải PDF: dán chữ vào Zalo, kéo file PDF vừa tải vào khung chat'); }
+    catch (e) { flash(`Không tải được PDF: ${e.message}`); }
+  };
   const share = async () => {
     try {
       const files = [];
@@ -44,8 +62,10 @@ export function ContShare({ c, plate, carrier, small = true }) {
   return (
     <span className="cont-share">
       <button type="button" className={'btn' + sz} onClick={copy} title={text()}>📋 Copy thông tin cont</button>
+      {!canShare && hasPdf && <button type="button" className={'btn primary' + sz} onClick={copyAndSave} title="Copy chữ + tải file PDF lệnh hạ rỗng về máy để gửi qua Zalo PC">📋 Copy + ⬇ tải PDF</button>}
       {canShare && <button type="button" className={'btn' + sz} onClick={share} title="Điện thoại: gửi qua Zalo chữ + file PDF lệnh hạ rỗng trong 1 lần">📤 Gửi tài xế (kèm PDF)</button>}
       <FileLinks c={c} small />
+      {!hasPdf && <span className="small" style={{ color: 'var(--amber)' }}>chưa có PDF lệnh hạ rỗng</span>}
       {msg && <span className="small" style={{ color: 'var(--green)' }}> {msg}</span>}
     </span>
   );
@@ -66,20 +86,11 @@ export function FileLinks({ c, small }) {
     } catch (e) { if (w) w.close(); setErr(e.message); }
   };
   if (!(c.files || []).length) return null;
-  const save = async (f) => {
-    setErr('');
-    try {
-      const url = await fileUrl(f.id);
-      if (!url) throw new Error('File không còn.');
-      const u = URL.createObjectURL(dataUrlFile(url, f.name));
-      const a = document.createElement('a'); a.href = u; a.download = f.name || `lenh-ha-rong-${c.contNo}.pdf`; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(u), 5000);
-    } catch (e) { setErr(e.message); }
-  };
+  const save = async (f) => { setErr(''); try { await downloadFile(c, f); } catch (e) { setErr(e.message); } };
   const nm = (i) => `Lệnh hạ rỗng${c.files.length > 1 ? ` ${i + 1}` : ''}`;
   return <>{c.files.map((f, i) => <span key={f.id} className="cont-share">
-    <button type="button" className={'btn ghost' + (small ? ' sm' : '')} title={`Xem ${f.name}`} onClick={() => open(f)}>📎 {nm(i)}</button>
-    <button type="button" className={'btn ghost' + (small ? ' sm' : '')} title={`Tải ${f.name} về máy để kéo vào Zalo gửi tài xế`} onClick={() => save(f)}>⬇</button>
+    <button type="button" className={'btn ghost' + (small ? ' sm' : '')} title={`Xem ${f.name}`} onClick={() => open(f)}>📎 Xem {nm(i)}</button>
+    <button type="button" className={'btn ghost' + (small ? ' sm' : '')} title={`Tải ${f.name} về máy để kéo vào Zalo gửi tài xế`} onClick={() => save(f)}>⬇ Tải PDF</button>
   </span>)}{err && <span className="small req"> {err}</span>}</>;
 }
 
