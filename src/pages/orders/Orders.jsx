@@ -38,6 +38,8 @@ import DynamicFilterPanel, { AdvButton, activeConds, applyFilter, EMPTY_FILTER }
 import MultiPick from '../../components/MultiPick';
 import { SortButton, ViewPresets, useTableTools } from '../../components/TableTools';
 import { isSaleUser, salesFor, typesOf } from '../../lib/plasticSales';
+import { useOrderMoney } from '../../lib/orderMoney';
+import { PoReportCards, poReportDefs, poReportTotals } from './PoReports';
 
 // Đơn vị chính là kg; tấn chỉ là quy đổi (dòng phụ)
 const t = (kg) => fmtNum(Number(kg) || 0, 2);
@@ -199,13 +201,21 @@ function OrderList({ type, initialQ = '', startNew = false, onNewDone }) {
   // Mở thẳng form lập đơn mới từ menu / thanh yêu thích (?new=1)
   useEffect(() => { if (startNew && canManage) setEdit('new'); }, [startNew]); // eslint-disable-line react-hooks/exhaustive-deps
   const today = vnDate();
+  // PO: 3 báo cáo nhanh (thanh toán / hàng về / chưa khai), bấm ô → lọc đúng các đơn của ô (bỏ qua bộ lọc trạng thái)
+  const money = useOrderMoney(type);
+  const [rep, setRep] = useState('');
+  const repDefs = useMemo(() => (type === 'PO' ? poReportDefs(today) : []), [type, today]);
+  const repDef = repDefs.find((d) => d.key === rep);
+  // Tiền hàng cả đơn (VNĐ, đơn USD nhân tỷ giá)
+  const orderMoney = (o) => (o.lines || []).reduce((s, l) => s + money.lineMoney(l, o).full, 0);
 
   // Tìm kiếm nâng cao: nhiều điều kiện tự thêm trên trường của đơn và của dòng hàng (nhớ theo loại đơn)
   const [adv, setAdv] = usePref(`filter:orders:${type}`, EMPTY_FILTER);
   const [advOpen, setAdvOpen] = usePref(`filter-open:orders:${type}`, false);
   const advFields = useMemo(() => {
     const seen = new Set();
-    const keep = (f) => (f.key && !seen.has(f.key) && !f.hidden ? (seen.add(f.key), true) : false);
+    // PO: trường sheet MUA ẩn trên form (nhập ở Dạng bảng) vẫn tìm được: Hạn thanh toán, Số tờ khai, Số LC…
+    const keep = (f) => (f.key && !seen.has(f.key) && (!f.hidden || f.grid) ? (seen.add(f.key), true) : false);
     const head = [
       { key: 'id', label: 'Số đơn', type: 'text' },
       { key: 'conts', label: 'Số cont', type: 'text' },
@@ -219,6 +229,7 @@ function OrderList({ type, initialQ = '', startNew = false, onNewDone }) {
       { key: 'refNo', label: type === 'PO' ? 'Số CT' : 'Số Ecount', type: 'text' },
       { key: 'note', label: 'Ghi chú đơn', type: 'text' },
       { key: 'createdBy', label: 'Người lập', type: 'text' },
+      ...(type === 'PO' ? [{ key: 'amountVnd', label: 'Tiền hàng (VNĐ)', type: 'number' }, { key: 'payDays', label: 'Số ngày đến hạn thanh toán', type: 'number' }] : []),
       ...headSeen.filter((f) => f.type !== 'formula' || f.resultType),
     ].filter(keep);
     const line = [
@@ -228,12 +239,13 @@ function OrderList({ type, initialQ = '', startNew = false, onNewDone }) {
       ...(so ? [{ key: 'shipCode', label: 'Mã giao', type: 'text' }] : []),
       { key: 'goodsStatus', label: 'TTHH', type: 'text' },
       { key: 'qtyKg', label: 'Số lượng đặt (kg)', type: 'number' },
+      { key: 'doneKg', label: `${meta.done} (kg)`, type: 'number' },
       { key: 'left', label: `${meta.left} (kg)`, type: 'number' },
       { key: 'note', label: 'Ghi chú dòng', type: 'text' },
       ...lineSeen,
-    ].filter((f) => f.key && !f.hidden).map((f) => ({ ...f, key: `l_${f.key}`, label: `${f.label} (dòng hàng)` })).filter(keep);
+    ].filter((f) => f.key && (!f.hidden || f.grid)).map((f) => ({ ...f, key: `l_${f.key}`, label: `${f.label} (dòng hàng)` })).filter(keep);
     return [...head, ...line];
-  }, [headSeen, lineSeen, sto, so, pl, meta]);
+  }, [headSeen, lineSeen, sto, so, pl, meta, type]);
   const advN = activeConds(adv);
   // Chữ để ô tìm nhanh so: thông tin chung của đơn + từng dòng hàng (mã hàng, số cont…)
   const headText = (o) => [o.id, o.refNo, o.partyCode, o.partyName, o.fromWarehouse, o.toWarehouse, o.shipCode, o.transport?.contNo, o.transport?.plate, o.contNo];
@@ -241,35 +253,42 @@ function OrderList({ type, initialQ = '', startNew = false, onNewDone }) {
   // Đơn + giá trị từng dòng hàng (mảng) để so điều kiện
   const withLines = (o) => {
     const x = { ...o, orderKind: kindOf(o), conts: orderConts(o), plate: o.transport?.plate || '' };
+    if (type === 'PO') {
+      x.amountVnd = Math.round(orderMoney(o));
+      x.payDays = o.paymentDue ? Math.round((new Date(`${o.paymentDue}T00:00:00Z`) - new Date(`${today}T00:00:00Z`)) / 86400000) : '';
+    }
     advFields.forEach((f) => {
       if (!f.key.startsWith('l_')) return;
       const k = f.key.slice(2);
-      x[f.key] = (o.lines || []).map((l) => (k === 'wh' ? lineWh(o, l) : k === 'fromWh' ? lineFrom(o, l) : k === 'toWh' ? lineTo(o, l) : k === 'shipCode' ? lineShip(o, l) : k === 'left' ? leftKg(l) : l[k]));
+      x[f.key] = (o.lines || []).map((l) => (k === 'wh' ? lineWh(o, l) : k === 'fromWh' ? lineFrom(o, l) : k === 'toWh' ? lineTo(o, l) : k === 'shipCode' ? lineShip(o, l) : k === 'left' ? leftKg(l) : k === 'doneKg' ? Number(l.doneKg) || 0 : l[k]));
     });
     return x;
   };
 
   // Đơn người dùng được xem (theo kho được giao), trước khi áp bộ lọc trên trang
   const mine = useMemo(() => rows.filter((o) => (o.lines || []).some((l) => [lineWh(o, l, 'out'), lineWh(o, l, 'in')].some((w) => !w || inMyWarehouses(w)))), [rows, inMyWarehouses]);
+  // Đơn trong phạm vi công ty / kho đang chọn (chưa lọc trạng thái): số liệu các ô báo cáo PO tính trên đây
+  const inScope = useMemo(() => mine
+    .filter((o) => scope.inCo(o.company))
+    .filter((o) => !scope.whs.length || (o.lines || []).some((l) => [lineWh(o, l, 'out'), lineWh(o, l, 'in')].some((w) => w && scope.inWh(w)))), [mine, scope]);
+  const repTotals = useMemo(() => (repDefs.length ? poReportTotals(inScope, repDefs, money.lineMoney) : {}), [inScope, repDefs, money.lineMoney]);
   const list = useMemo(() => {
     const f = norm(q);
-    const base = mine
-      .filter((o) => scope.inCo(o.company))
-      .filter((o) => !scope.whs.length || (o.lines || []).some((l) => [lineWh(o, l, 'out'), lineWh(o, l, 'in')].some((w) => w && scope.inWh(w))))
-      .filter((o) => !statuses.length || statuses.some((status) => (status === 'opening' ? (o.poStage && !o.poNoAlloc ? !['full', 'cancelled'].includes(o.poStage) : OPEN_STATUSES.includes(o.status)) : (status.startsWith('st:') ? o.poStage === status.slice(3) : o.status === status))))
+    const base = inScope
+      .filter((o) => (repDef ? repDef.match(o) : !statuses.length || statuses.some((status) => (status === 'opening' ? (o.poStage && !o.poNoAlloc ? !['full', 'cancelled'].includes(o.poStage) : OPEN_STATUSES.includes(o.status)) : (status.startsWith('st:') ? o.poStage === status.slice(3) : o.status === status)))))
       .filter((o) => !f || norm([...headText(o), ...(o.lines || []).flatMap(lineText)].join(' ')).includes(f))
-      .sort((a, b) => String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999')) || String(b.createdAt).localeCompare(String(a.createdAt)));
+      .sort((a, b) => String((repDef ? a[repDef.sortKey] : a.dueDate) || '9999').localeCompare(String((repDef ? b[repDef.sortKey] : b.dueDate) || '9999')) || String(b.createdAt).localeCompare(String(a.createdAt)));
     if (!advN) return base;
     const ok = new Set(applyFilter(base.map(withLines), advFields, adv).map((o) => o.id));
     return base.filter((o) => ok.has(o.id));
-  }, [mine, status0, q, sto, co, scope, adv, advN, advFields]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [inScope, status0, q, sto, co, scope, adv, advN, advFields, repDef]); // eslint-disable-line react-hooks/exhaustive-deps
   const sum = list.reduce((s, o) => { const x = orderTotals(o); return { qty: s.qty + x.qty, done: s.done + x.done, transit: s.transit + x.transit, left: s.left + (OPEN_STATUSES.includes(o.status) ? x.left : 0) }; }, { qty: 0, done: 0, left: 0, transit: 0 });
   const late = list.filter((o) => OPEN_STATUSES.includes(o.status) && o.dueDate && o.dueDate < today);
   const current = open && rows.find((o) => o.id === open);
   // Đơn bị bộ lọc ẩn (kho / công ty / trạng thái / tìm kiếm / lọc nâng cao): báo và cho hiện lại tất cả
   const hiddenN = mine.length - list.length;
   const justMade = made && mine.some((o) => o.id === made) && !list.some((o) => o.id === made);
-  const showAll = () => { scope.setWhs([]); scope.setCos([]); setStatus(''); setQ(''); setAdv(EMPTY_FILTER); tools.setColFilters({}); };
+  const showAll = () => { setRep(''); scope.setWhs([]); scope.setCos([]); setStatus(''); setQ(''); setAdv(EMPTY_FILTER); tools.setColFilters({}); };
   // Cột danh sách đơn: mỗi người dùng tự chọn cột muốn xem (⚙ Cột hiển thị)
   // Cột thêm lưu riêng danh sách đã bật (người dùng đã lưu cột ẩn từ trước vẫn thấy cột mới ở trạng thái ẩn)
   const [shownExtra, setShownExtra] = usePref(`orderListExtra:${type}`, []);
@@ -296,6 +315,14 @@ function OrderList({ type, initialQ = '', startNew = false, onNewDone }) {
     { key: 'left', label: meta.left, num: true, sortVal: (o) => (OPEN_STATUSES.includes(o.status) ? orderTotals(o).left : 0), render: (o, c) => <b>{OPEN_STATUSES.includes(o.status) ? t(c.x.left) : '–'}</b> },
     { key: 'progress', label: 'Tiến độ (%)', num: true, sortVal: (o) => { const x = orderTotals(o); return x.qty ? Math.round((x.done / x.qty) * 1000) / 10 : 0; }, render: (o) => <div style={{ width: 130 }}><Progress o={o} /></div> },
     { key: 'due', label: so ? 'Ngày giao (sớm nhất)' : pl ? 'ETA (sớm nhất)' : 'Ngày chuyển (sớm nhất)', cls: 'nowrap', date: true, sortVal: (o) => o.dueDate || '', style: (o, c) => (c.isLate ? { color: 'var(--red)', fontWeight: 600 } : undefined), render: (o, c) => <>{fmtDate(o.dueDate)}{c.isLate ? ' ⚠' : ''}</> },
+    // PO: cột cho 3 báo cáo nhanh (Hạn thanh toán, Số tờ khai, Tiền hàng VNĐ)
+    ...(type === 'PO' ? [
+      { key: 'paymentDue', label: 'Hạn thanh toán', cls: 'nowrap', date: true, sortVal: (o) => o.paymentDue || '',
+        style: (o) => (o.paymentDue && o.paymentDue < today && o.lcStatus !== 'Đã thanh toán' && o.status !== 'cancelled' ? { color: 'var(--red)', fontWeight: 600 } : undefined),
+        render: (o) => <>{fmtDate(o.paymentDue)}{o.lcStatus === 'Đã thanh toán' ? <span className="badge green" style={{ marginLeft: 4 }}>đã TT</span> : null}</> },
+      { key: 'customsNo', label: 'Số tờ khai', cls: 'mono nowrap', sortVal: (o) => o.customsNo || '', render: (o) => o.customsNo || (o.importKind === 'Nội địa' ? '' : <span className="small" style={{ color: 'var(--red)' }}>chưa khai</span>) },
+      { key: 'amount', label: 'Tiền hàng (VNĐ)', num: true, sortVal: (o) => orderMoney(o), excel: (o) => Math.round(orderMoney(o)), render: (o) => fmtNum(orderMoney(o), 0) },
+    ] : []),
     { key: 'status', label: 'Trạng thái', locked: true, sortVal: (o) => (o.poStage ? Object.keys(PO_STAGE).indexOf(o.poStage) : ORDER_STATUS[o.status]?.label || o.status), render: (o) => (o.poStage ? <PoStageBadge stage={o.poStage} /> : <OrderStatus status={o.status} />) },
     // Cột thêm: mặc định ẩn, người dùng tự bật trong ⚙ Cột hiển thị
     ...(type === 'PO' ? [] : [{ key: 'carrier', extra: true, label: 'Đơn vị vận tải', sortVal: (o) => uniqText(o, (_, l) => l.carrier || ''), render: (o) => (uniqText(o, (_, l) => l.carrier || '') ? <span className="mono" title={uniqText(o, (_, l) => (l.carrier ? carrierName.get(l.carrier) || '' : ''))}>{uniqText(o, (_, l) => l.carrier || '')}</span> : <span className="small">–</span>) }]),
@@ -373,6 +400,7 @@ function OrderList({ type, initialQ = '', startNew = false, onNewDone }) {
       'Số đơn': o.id, 'Công ty': o.company || '', 'Ngày đơn': o.date,
       ...(sto ? { 'Kho xuất': lineFrom(o, l), 'Kho nhập': lineTo(o, l) } : { [`Mã ${meta.partyLabel}`]: o.partyCode, [`Tên ${meta.partyLabel}`]: o.partyName, 'Sale phụ trách': o.sales || '' }),
       ...Object.fromEntries(customHead.map((f) => [f.label, displayValue(f, o[f.key], true)])),
+      ...(type === 'PO' ? { 'Hạn thanh toán': o.paymentDue || '', 'Số tờ khai': o.customsNo || '', 'Tiền hàng dòng (VNĐ)': Math.round(money.lineMoney(l, o).full) } : {}),
       ...(so ? { 'Mã giao hàng': lineShip(o, l) } : {}), TTHH: l.goodsStatus || '', ...(sto ? {} : { Kho: lineWh(o, l) }), [meta.due]: lineDue(o, l),
       ...Object.fromEntries(customLine.map((f) => [f.label, displayValue(f, l[f.key], true)])),
       'Mã hàng': l.item, 'Tên hàng': l.itemName, 'Đặt (kg)': l.qtyKg, [`${meta.done} (kg)`]: l.doneKg || 0,
@@ -382,8 +410,20 @@ function OrderList({ type, initialQ = '', startNew = false, onNewDone }) {
     exportSheets(`${type}_${today}`, { [meta.label]: out.length ? out : [{ 'Số đơn': '' }] });
   };
 
+  // Bấm 1 ô báo cáo PO: lọc đúng các đơn của ô (bỏ ô tìm nhanh, lọc nâng cao, lọc cột để số đơn khớp với ô)
+  const pickRep = (k) => {
+    setRep(k);
+    if (k) { setQ(''); if (advN) setAdv(EMPTY_FILTER); tools.setColFilters({}); }
+  };
   return (
     <div>
+      {type === 'PO' && <PoReportCards defs={repDefs} totals={repTotals} active={rep} onPick={pickRep} />}
+      {repDef && (
+        <div className="warn-box" style={{ marginBottom: 10, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span>Đang lọc theo báo cáo: <b>{repDef.label}</b> ({repDef.hint}). Bộ lọc trạng thái tạm bỏ qua.</span>
+          <button type="button" className="btn sm" onClick={() => setRep('')}>✕ Bỏ lọc báo cáo</button>
+        </div>
+      )}
       <div className="stats">
         <div className="stat"><div className="stat-label">Số đơn đang hiển thị</div><div className="stat-value">{list.length}</div></div>
         <div className="stat"><div className="stat-label">Tổng đặt</div><div className="stat-value">{t(sum.qty)} kg</div><div className="stat-sub">{tn(sum.qty)}</div></div>

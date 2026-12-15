@@ -1307,3 +1307,12 @@ td.cont-no { white-space: nowrap; }
 .print-legend { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; }
 .print-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; }
 @media print { .btn.print-0, .btn.print-1, .btn.print-2 { display: none; } }
+/* Báo cáo nhanh thẻ PO (thanh toán / hàng về / chưa khai): bấm ô để lọc danh sách */
+.po-reps { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-bottom: 12px; }
+.po-rep-group { flex: 1 1 300px; min-width: 0; }
+.po-rep-title { font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+.po-rep-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.stat.po-rep { text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.stat.po-rep:hover { box-shadow: 0 1px 6px rgba(0,0,0,.12); }
+.stat.po-rep.on { outline: 2px solid var(--primary); background: #eef4ff; }
+.stat.po-rep .stat-value { font-size: 17px; }
