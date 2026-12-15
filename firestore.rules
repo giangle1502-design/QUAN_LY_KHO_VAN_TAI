@@ -606,6 +606,9 @@ service cloud.firestore {
         && request.resource.data.carrier == profile().get('carrier', '') && (resource == null || resource.data.carrier == profile().get('carrier', ''));
       // Thêm nhanh lý do ngay trên phiếu kho / đơn hàng
       allow create, update: if coll == 'reasons' && (hasRole('thu_kho') || hasRole('kinh_doanh') || hasRole('ke_toan'));
+      // Kho Mua nội địa: kế toán kho thêm nhanh vị trí "Mã NCC - Vị trí" ngay trên phiếu nhập (LE 15/12/2026)
+      allow create: if coll == 'locations' && hasRole('ke_toan') && request.resource.data.get('partner', '') != ''
+        && inMyWarehouse(request.resource.data.warehouse) && request.resource.data.currentPallets in [0, null];
       allow create: if coll in ['locations', 'docks'] && hasRole('thu_kho')
         && inMyWarehouse(request.resource.data.warehouse)
         && (coll != 'locations' || request.resource.data.currentPallets in [0, null]);

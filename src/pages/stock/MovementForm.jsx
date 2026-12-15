@@ -1,3 +1,4 @@
+import { PARTY_SEP, locByParty, locOfParty, partyLocCode } from '../../lib/whGroups';
 import { allGroups, whGroupsReady, buysInto, buyWhText, companyOfWh, groupByCode, groupOf, locWh, locsOfWh, printsLabels, siblingsOf, whsForCo, whsOfLocWh } from '../../lib/whGroups';
 import { vehicleFill } from '../../lib/plates';
 import { MV_FORM, blockLocSet, inBlockLoc, kindOf, statusChoices } from '../../catalogs';
@@ -5,7 +6,7 @@ import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { RETURN_CONDITIONS } from '../../lib/orders';
 import { notifySlip } from '../../lib/chat';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { applyMovementToOrderPlans, applyMovementToPlan, cutPlanShort, planLeft, OPEN_PLAN } from '../../lib/shipPlans';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
@@ -1796,7 +1797,7 @@ function Form({ type }) {
         {lines.map((l, i) => (
           <div key={i} className="mv-line">
             {type === 'in' ? (<>{extra.length > 0 && <span className="badge" title="Dòng này nhập cho đơn" style={{ alignSelf: 'center' }}>{l.orderId || order?.id}</span>}
-              <InLine l={l} set={(p) => setLine(i, p)} itemMap={itemMap} items={items} locations={locations} statuses={statuses} pledgees={pledgees} wh={whCode}
+              <InLine l={l} set={(p) => setLine(i, p)} itemMap={itemMap} items={items} locations={locations} statuses={statuses} pledgees={pledgees} wh={whCode} party={source === 'STO' ? undefined : String(head.partyCode || '').trim()}
                 cap={caps[i]} onSplit={() => setLines((ls) => splitLineAt(ls, i, caps[i]))} /></>
             ) : (
               <>{extra.length > 0 && <span className="badge" title="Dòng này xuất cho đơn" style={{ alignSelf: 'center' }}>{l.orderId || order?.id}</span>}<StockLine type={type} slipCo={type === 'out' ? head.company : ''} l={l} set={(p) => setLine(i, p)} onPickOut={type === 'out' && order ? (x) => pickOutStock(i, x) : null} rows={stockRows} byId={stockById} blocked={blocked} releasable={releasable} onStock={setStockItem} itemMap={itemMap}
@@ -1925,19 +1926,22 @@ function OrderBox({ order, lines, type, stockById, onRefill, wh, pend, onStock }
 
 // Ô chọn vị trí: mỗi vị trí hiện chỗ trống + mã hàng đang chứa (để dồn vị trí khi kho đầy), gõ mã hàng để tìm vị trí đang chứa mã đó.
 // item: mã hàng của dòng → chọn vị trí đang chứa mã khác thì hỏi lại; Cancel = bỏ chọn
-export function LocationSelect({ value, onChange, locations, exclude, wh, item }) {
+export function LocationSelect({ value, onChange, locations, exclude, wh, item, party }) {
   // Thêm nhanh vị trí: ghi vào Kho chung của kho (vị trí dùng chung cho các pháp nhân), kho riêng thì ghi vào chính kho
   const whCode = (wh && locWh(wh)) || locations[0]?.warehouse || '';
+  // Kho Mua nội địa (vị trí theo mã NCC / khách): chỉ hiện vị trí "Mã NCC - …" của NCC / khách trên phiếu
+  const byParty = party !== undefined && !!wh && locByParty(wh);
+  const pCode = String(party || '').trim();
+  const list = byParty ? locations.filter((x) => locOfParty(x, pCode) || x.code === value) : locations;
   const choose = (v) => {
     const other = otherItemsAt(locations.find((x) => x.code === v), item);
     if (other && !window.confirm(`${DIFF_ITEM_MSG}?\n\nVị trí ${v} đang chứa: ${other.join(', ')}\nMã hàng nhập: ${item}`)) return onChange('');
     onChange(v);
   };
-  return (
-    <WithAdd cat="locations" preset={whCode ? { warehouse: whCode } : undefined} onAdded={(id, r) => onChange(r?.code || String(id).split('__').pop())}>
-    <Select value={value} onChange={(e) => choose(e.target.value)} searchable={locations.length > 0}>
-      <option value="">-- Vị trí --</option>
-      {locations.filter((x) => x.code !== exclude).sort((a, b) => a.code.localeCompare(b.code)).map((x) => {
+  const sel = (
+    <Select value={value} onChange={(e) => choose(e.target.value)} searchable={list.length > 0}>
+      <option value="">{byParty ? (pCode ? `-- Vị trí của ${pCode} --` : '-- Chọn NCC / khách trước --') : '-- Vị trí --'}</option>
+      {list.filter((x) => x.code !== exclude).sort((a, b) => a.code.localeCompare(b.code)).map((x) => {
         const free = Math.max(0, num(x.capacity) - num(x.currentPallets));
         // Có hàng nhưng chưa quy đổi được pallet (mã hàng thiếu quy cách): không báo "trống" mà ghi số kg đang có
         const occ = num(x.currentPallets) > 0.001 || !(num(x.stockKg) > 0.001) ? '' : ` · đang có ${fmtNum(x.stockKg)} kg`;
@@ -1948,7 +1952,49 @@ export function LocationSelect({ value, onChange, locations, exclude, wh, item }
         return <option key={x.code} value={x.code} disabled={x.locked} data-search={its.join(' ')}>{x.blockStock ? '🚫 ' : ''}{x.code} · {room}{occ}{itTxt}{same}{x.locked ? ' (khóa)' : ''}{x.blockStock ? ' · khu hàng block' : ''}</option>;
       })}
     </Select>
+  );
+  if (byParty) return <div className="cell-add">{sel}<PartyLocAdd whCode={whCode} party={pCode} locations={locations} onAdded={onChange} /></div>;
+  return (
+    <WithAdd cat="locations" preset={whCode ? { warehouse: whCode } : undefined} onAdded={(id, r) => onChange(r?.code || String(id).split('__').pop())}>
+      {sel}
     </WithAdd>
+  );
+}
+
+// Thêm nhanh vị trí "Mã NCC - Vị trí" ngay trên phiếu nhập (Kho Mua nội địa): chỉ gõ phần vị trí, mã NCC / khách lấy từ phiếu
+function PartyLocAdd({ whCode, party, locations, onAdded }) {
+  const { email, hasRole } = useApp();
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  if (!hasRole('thu_kho', 'ke_toan')) return null;
+  const save = async () => {
+    const p = pos.trim().replace(/\s+/g, ' ');
+    if (!p) return setErr('Nhập tên vị trí');
+    if (/[/]/.test(p) || p.includes('__')) return setErr('Vị trí không được có dấu / hoặc __');
+    const code = partyLocCode(party, p);
+    if (locations.some((x) => x.code.toUpperCase() === code.toUpperCase())) { onAdded(locations.find((x) => x.code.toUpperCase() === code.toUpperCase()).code); setOpen(false); setPos(''); return null; }
+    setBusy(true); setErr('');
+    try {
+      const id = `${whCode}__${code}`;
+      const old = await getDoc(doc(db, 'locations', id));
+      if (!old.exists()) await setDoc(doc(db, 'locations', id), { warehouse: whCode, code, partner: party, currentPallets: 0, createdAt: serverTimestamp(), createdBy: email, updatedAt: serverTimestamp(), updatedBy: email });
+      onAdded(code); setOpen(false); setPos('');
+    } catch (e) { setErr(`Không thêm được vị trí: ${e.message}`); } finally { setBusy(false); }
+    return null;
+  };
+  if (!party) return null;
+  if (!open) return <button type="button" className="btn sm quick-add" title={`Thêm vị trí mới cho ${party}`} onClick={() => setOpen(true)}>+</button>;
+  return (
+    <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }} onClick={(e) => e.stopPropagation()}>
+      <b className="mono">{party}{PARTY_SEP}</b>
+      <input autoFocus value={pos} placeholder="Vị trí mới, VD KHO1" style={{ width: 130 }} onChange={(e) => setPos(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } }} />
+      <button type="button" className="btn sm primary" disabled={busy} onClick={save}>Thêm</button>
+      <button type="button" className="btn sm" onClick={() => { setOpen(false); setErr(''); }}>✕</button>
+      {err && <small className="small" style={{ color: 'var(--red)', width: '100%' }}>{err}</small>}
+    </span>
   );
 }
 
@@ -1969,7 +2015,7 @@ function QtyFields({ l, onKg, onPallets, onBags }) {
 // Bên nhận thế chấp mặc định cho hàng HTC: Techcombank (mã / tên có "Tech" hoặc "TCB") — quy tắc của người dùng
 export const defaultPledgee = (pledgees) => (pledgees || []).find((p) => /tech|\btcb\b/i.test(`${p.code} ${p.name}`))?.code || '';
 
-export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap, onSplit }) {
+export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap, onSplit, party }) {
   const it = itemMap.get(l.item);
   // Hàng HTC chưa chọn bên nhận thế chấp (đơn ghi HTC, hoặc đơn chưa ghi rồi chọn HTC khi nhập): tự điền Tech
   const techPl = defaultPledgee(pledgees);
@@ -1999,10 +2045,11 @@ export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap
         <Field label="NSX"><input type="date" value={l.mfgDate} onChange={(e) => set({ mfgDate: e.target.value })} /></Field>
         <Field label="HSD"><input type="date" value={l.expDate} onChange={(e) => set({ expDate: e.target.value })} /></Field>
       </>}
-      <Field label="Vị trí" required><LocationSelect value={l.location} onChange={(v) => set({ location: v })} locations={locations} wh={wh} item={l.item} />
+      <Field label="Vị trí" required><LocationSelect value={l.location} onChange={(v) => set({ location: v })} locations={locations} wh={wh} item={l.item} party={party} />
         {(() => { const o = otherItemsAt(locations.find((x) => x.code === l.location), l.item); return o && <small className="small" style={{ color: 'var(--amber)' }}>⚠ Vị trí {l.location} đang chứa mã khác: {o.join(', ')}</small>; })()}
         {/* Phiếu nhập ghi tồn ngay khi lưu: kho chưa chọn / kho chưa khai báo vị trí thì nói rõ cách làm */}
         {wh === '' && <small className="small" style={{ color: 'var(--amber)' }}>Chọn kho nhập ở ô Kho phía trên trước</small>}
+        {wh && party !== undefined && locByParty(wh) && <small className="small">Kho {locWh(wh)}: vị trí theo NCC / khách, dạng <b>{party || 'Mã NCC'}{PARTY_SEP}Vị trí</b>{party ? ' · bấm + để thêm vị trí mới' : ''}</small>}
         {wh && !locations.length && <small className="small" style={{ color: 'var(--amber)' }}>Kho {wh}{locWh(wh) !== wh ? ` (kho chung ${locWh(wh)})` : ''} chưa có vị trí nào: bấm + để thêm</small>}
         {l.toBlock && !locations.find((x) => x.code === l.location)?.blockStock && <small className="small" style={{ color: 'var(--amber)' }}>Hàng khách trả hư hỏng / cần kiểm tra: nên để ở vị trí 🚫 khu hàng block{locations.some((x) => x.blockStock) ? '' : ' (kho chưa có, tích "Khu hàng block" ở Vị trí lưu trữ)'}</small>}
         {locations.find((x) => x.code === l.location)?.blockStock && <small className="small" style={{ color: 'var(--red)' }}>🚫 Khu hàng block: không xuất bán được</small>}

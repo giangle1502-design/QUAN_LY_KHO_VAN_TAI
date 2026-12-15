@@ -45,6 +45,34 @@ export const noCapacity = (whOrGroup) => {
   const g = groups.get(whOrGroup) || byWh.get(whOrGroup);
   return !!(g?.noCapacity || whRows.get(whOrGroup)?.noCapacity);
 };
+// Vị trí theo mã khách hàng / NCC (Kho Mua nội địa, LE 15/12/2026): hàng mua của Opec, Á Đông… nằm ở kho riêng họ thuê,
+// nên vị trí = "Mã NCC - Vị trí" để biết tồn của NCC nào. Ô "Vị trí theo mã khách hàng / NCC" của Kho chung (hoặc kho lẻ);
+// chưa đặt: Kho chung / kho có chữ "nội địa" trong mã / tên = có
+const isNoiDia = (g) => { const t = String(`${g?.code || ''} ${g?.name || ''}`).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toUpperCase(); return t.includes('NOIDIA') || t.includes('NOI DIA'); };
+export const locByParty = (wh) => {
+  if (!wh) return false;
+  const g = groups.get(wh) || byWh.get(wh);
+  if (g) return typeof g.bySupplier === 'boolean' ? g.bySupplier : isNoiDia(g);
+  const w = whRows.get(wh);
+  return typeof w?.bySupplier === 'boolean' ? w.bySupplier : isNoiDia(w || { code: wh });
+};
+export const PARTY_SEP = ' - ';
+export const partyLocCode = (party, pos) => `${String(party || '').trim()}${PARTY_SEP}${String(pos || '').trim()}`;
+// Vị trí thuộc NCC / khách: trường partner, hoặc mã vị trí bắt đầu bằng "Mã NCC - "
+export const locOfParty = (l, party) => {
+  const p = String(party || '').trim().toUpperCase();
+  if (!p || !l) return false;
+  if (l.partner) return String(l.partner).trim().toUpperCase() === p;
+  return String(l.code || '').toUpperCase().startsWith(`${p}${PARTY_SEP}`);
+};
+// NCC / khách của 1 vị trí ở kho theo NCC (dùng khi chuyển vị trí: chỉ chuyển sang vị trí cùng NCC). Không rõ → undefined (không lọc)
+export const partyOfLoc = (wh, l) => {
+  if (!wh || !l || !locByParty(wh)) return undefined;
+  if (l.partner) return String(l.partner).trim();
+  const i = String(l.code || '').indexOf(PARTY_SEP);
+  return i > 0 ? l.code.slice(0, i).trim() : undefined;
+};
+
 // Quy tắc nhập hàng: hàng mua (PO / nhập trực tiếp từ NCC) chỉ vào kho tích "Nhận hàng mua (PO)" (Cảng, Mua nội địa, Ngoại quan),
 // kho khác chỉ nhập bằng chuyển kho (STO) hoặc khách trả hàng. Chưa kho / kho chung nào tích = không giới hạn.
 export const poRuleOn = () => [...groups.values()].some((g) => g.poReceive) || [...whRows.values()].some((w) => w.poReceive && w.active !== false);
