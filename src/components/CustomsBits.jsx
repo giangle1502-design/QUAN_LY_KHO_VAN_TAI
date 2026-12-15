@@ -230,7 +230,7 @@ export function EirModal({ c, allocMap, mode = 'eir', onClose }) {
             {!same && <input style={{ marginTop: 6 }} autoFocus value={f.contNo} onChange={(e) => set('contNo', e.target.value.toUpperCase())} placeholder="Số cont thực lấy, VD TCLU1234567" />}
           </div>
           <label className="field"><span>Mã EIR <span className="req">*</span></span><input autoFocus={same} value={f.eir} onChange={(e) => set('eir', e.target.value)} /></label>
-          <label className="field"><span>Nơi hạ rỗng (ghi chú, không bắt buộc)</span><input value={f.emptyReturn} onChange={(e) => set('emptyReturn', e.target.value)} placeholder="VD: ICD Phước Long 3" /></label>
+          <label className="field"><span>Nơi hạ rỗng (chưa có thì bấm +)</span><EmptyReturnSelect value={f.emptyReturn} onChange={(v) => set('emptyReturn', v)} /></label>
           <label className="field"><span>Hạn hạ rỗng</span><input type="date" value={f.emptyDeadline} onChange={(e) => set('emptyDeadline', e.target.value)} /></label>
           <label className="field"><span>Ghi chú</span><input value={f.agentNote} onChange={(e) => set('agentNote', e.target.value)} /></label>
           <div className="field full">
@@ -292,7 +292,7 @@ export function BulkEirModal({ list, onClose }) {
           <input type="file" accept="image/*,application/pdf" multiple onChange={(e) => { addFiles([...e.target.files]); e.target.value = ''; }} />
           <div className="small">{files.map((x, i) => <span key={i} style={{ marginRight: 8 }}>🆕 {x.name} <button type="button" className="btn ghost sm" onClick={() => setFiles((a) => a.filter((_, j) => j !== i))}>✕</button></span>)}</div>
         </div>
-        <label className="field"><span>Nơi hạ rỗng (ghi chú)</span><input value={common.emptyReturn} onChange={(e) => setCommon((x) => ({ ...x, emptyReturn: e.target.value }))} placeholder="VD: ICD Phước Long 3" /></label>
+        <label className="field"><span>Nơi hạ rỗng (chưa có thì bấm +)</span><EmptyReturnSelect value={common.emptyReturn} onChange={(v) => setCommon((x) => ({ ...x, emptyReturn: v }))} /></label>
         <label className="field"><span>Hạn hạ rỗng</span><input type="date" value={common.emptyDeadline} onChange={(e) => setCommon((x) => ({ ...x, emptyDeadline: e.target.value }))} /></label>
       </div>
       <div className="table-wrap" style={{ marginTop: 8 }}>
@@ -357,5 +357,22 @@ export function CustomsFeeModal({ c, onClose }) {
       <div className="form-actions"><button className="btn" onClick={() => onClose(false)}>Hủy</button>
         <button className="btn primary" disabled={busy} onClick={go}>{busy ? 'Đang lưu…' : '✔ Lưu phí tờ khai'}</button></div>
     </Modal>
+  );
+}
+
+// Nơi hạ rỗng: chọn trong danh mục Điểm nhận / hạ rỗng dùng chung (cảng, ICD, depot…), chưa có thì bấm + thêm.
+// Lưu tên điểm (chữ) như trước để dữ liệu cũ vẫn hiện; form Chi phí chuyến tự lấy điểm này
+export function EmptyReturnSelect({ value, onChange }) {
+  const points = useCollection('pickupPoints').rows;
+  const v = String(value || '');
+  const known = points.some((x) => x.name === v);
+  return (
+    <WithAdd cat="pickupPoints" preset={{ kind: 'ICD / depot' }} onAdded={(id, rec) => onChange(rec?.name || id)}>
+      <Select searchable value={v} onChange={(e) => onChange(e.target.value)}>
+        <option value="">— Chưa chọn —</option>
+        {v && !known && <option value={v}>{v}</option>}
+        {points.filter((x) => x.active !== false || x.name === v).map((x) => <option key={x.code} value={x.name} data-search={`${x.code} ${x.kind || ''} ${x.address || ''}`}>{x.name}{x.kind ? ` (${x.kind})` : ''}</option>)}
+      </Select>
+    </WithAdd>
   );
 }

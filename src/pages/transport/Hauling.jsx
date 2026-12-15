@@ -587,8 +587,8 @@ function CostModal({ t, onClose }) {
         <label className="field"><span>Điểm nhận hàng</span>
           <PickupSelect value={pickup} disabled={!canEdit} onChange={setPickup} whLabel={t.warehouseName || t.warehouse} points={points} shipto={shipto} /></label>
         <div className="field"><span>Điểm giao</span><b>{route.to || destOf(t, warehouses)}</b></div>
-        <label className="field"><span>Điểm hạ rỗng (nếu có){eirEmpty ? <span className="small"> · theo EIR: {eirEmpty.text}</span> : null}</span>
-          <WithAdd cat="pickupPoints" onAdded={(id) => set('emptyReturn', id)}>
+        <label className="field"><span>Điểm hạ rỗng (chưa có thì bấm +){eirEmpty ? <span className="small"> · theo EIR: {eirEmpty.text}</span> : null}</span>
+          <WithAdd cat="pickupPoints" preset={{ kind: 'ICD / depot' }} onAdded={(id) => set('emptyReturn', id)}>
             <Select searchable value={erCode} disabled={!canEdit} onChange={(e) => set('emptyReturn', e.target.value)}>
               <option value="">— Không hạ rỗng —</option>
               {eirEmpty && !eirPoint && <option value="EIR">🛃 {eirEmpty.text} (theo EIR cont {eirEmpty.cont}{eirEmpty.agent ? ` · ${eirEmpty.agent}` : ''})</option>}
