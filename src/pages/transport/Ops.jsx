@@ -363,7 +363,7 @@ export function Guard() {
           {picked && <button className="btn ghost" style={{ marginBottom: 8 }} onClick={() => { setPicked(null); setResult(null); }}>← Xem tất cả xe chờ đăng ký</button>}
           {toIn.length ? toIn.map((g) => (
             <GuardCard key={g[0].id} trips={g}
-              time={destPhase(g[0]) ? `Tài xế lấy hàng lúc ${fmtTime(minOf(g, 'driverLoadedAt'))} tại ${g[0].pickupName || g[0].warehouseName || g[0].warehouse}`
+              time={destPhase(g[0]) ? (minOf(g, 'driverLoadedAt') ? `Tài xế lấy hàng lúc ${fmtTime(minOf(g, 'driverLoadedAt'))} tại ${g[0].pickupName || g[0].warehouseName || g[0].warehouse}` : `Xe giao hàng vào kho, lấy tại ${g[0].pickupName || g[0].warehouseName || g[0].warehouse}${g[0].plannedDate ? ` · ngày dự kiến ${fmtDate(g[0].plannedDate)}` : ''}`)
                 : g.some((t) => t.status === ST.ARRIVED) ? `Tài xế báo đến lúc ${fmtTime(minOf(g, 'arrivalTime'))}` : g[0].plannedDate ? `Ngày dự kiến ${fmtDate(g[0].plannedDate)}` : ''}>
               <button className="btn guard-btn" disabled={!!busy} onClick={() => window.confirm(`Đăng ký xe ${g[0].plate} vào kho?\nĐã đối chiếu tên tài xế, CCCD, đơn vị vận tải.`) && run(g[0].id, async () => { await guardArrive(act, g); setPicked(null); setResult({ ok: true, text: `Đã đăng ký xe ${g[0].plate}.` }); })}>
                 {busy === g[0].id ? 'Đang lưu…' : '✅ ĐĂNG KÝ'}

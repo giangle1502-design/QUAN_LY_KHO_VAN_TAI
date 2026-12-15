@@ -37,7 +37,8 @@ export function nextStep(t) {
   // Khách tự lấy: xe ra cổng / xuất xong là hoàn thành, không có bước giao hàng
   if (t.selfPickup && !noYard(t)) return null;
   // Lấy hàng ở kho có bảo vệ (Đức Hòa): thủ kho xuất xong là đã lấy hàng, tài xế không bấm
-  if (!t.driverLoadedAt && !(!noYard(t) && t.processDoneTime)) return 'loaded';
+  // Bảo vệ kho nhận đã đăng ký xe (xe giao vào Đức Hòa): coi như đã lấy hàng, tài xế không phải bấm lại
+  if (!t.driverLoadedAt && !(!noYard(t) && t.processDoneTime) && t.yard !== 'dest') return 'loaded';
   if (t.selfPickup) return null;
   if (!t.driverAtDestAt) return 'atDest';
   // Giao vào kho có bảo vệ: thủ kho xác nhận nhập xong là hoàn thành
@@ -94,9 +95,11 @@ export async function doStep(t, step, user, data = {}, database = db) {
   else if (step === 'delivered') {
     // Admin tự hoàn thành (Grab, Lalamove…): ảnh phiếu giao không bắt buộc
     // Điều phối / quản trị làm thay: không có ảnh thì nhập lý do (lưu noPhotoReason) là bỏ qua bước chụp ảnh
+    // LE 15/12/2026: tài xế dùng app (link / tài khoản tài xế) bắt buộc chụp ảnh; điều phối / quản trị / kế toán làm thay
+    // thì không cần ảnh, không cần lý do (ảnh biên bản tài xế gửi qua Zalo)
     const noPhoto = String(data.noPhotoReason || '').trim();
     data = { ...data, photos: data.photos || [] };
-    if (!data.photos.length && !noPhoto && !photoOptional(t, data.carrierKind)) throw new Error('Chụp ít nhất 1 ảnh phiếu giao hàng, hoặc nhập lý do không có ảnh.');
+    if (!data.photos.length && !noPhoto && !data.proxy && !photoOptional(t, data.carrierKind)) throw new Error('Chụp ít nhất 1 ảnh phiếu giao hàng (có chữ ký khách).');
     for (const [i, img] of data.photos.entries()) {
       await setDoc(doc(database, 'tripPhotos', `${t.id}_${(t.photoCount || 0) + i + 1}`), { tripId: t.id, carrier: t.carrier || '', data: img, by: user.email, at });
     }
@@ -104,6 +107,7 @@ export async function doStep(t, step, user, data = {}, database = db) {
       lines: t.lines.map((l) => ({ ...l, delivered: true, deliveredTime: l.deliveredTime || at })),
       ...(!data.photos?.length && noPhoto ? { noPhotoReason: noPhoto } : {}) };
     if (!data.photos?.length && noPhoto) data = { ...data, note: `không ảnh, lý do: ${noPhoto}${data.note ? ` · ${data.note}` : ''}` };
+    else if (!data.photos?.length && data.proxy) data = { ...data, note: `điều phối hoàn thành thay, không ảnh${data.note ? ` · ${data.note}` : ''}` };
   }
   // 3PL làm bước: lịch sử chuyến ghi tên đơn vị (GHA), admin công ty không thấy tên / email 3PL
   const shown = user.as ? { email: user.as, name: user.as } : user;
@@ -115,6 +119,17 @@ export async function doStep(t, step, user, data = {}, database = db) {
   // Danh bạ số xe cho QR chung ở cổng: có số xe thì tài xế mới lấy được mã QR; xong / hủy thì xóa
   await gateSync({ ...t, ...upd }, t.plate, database);
   if (step === 'reg') await savePlateHistory({ carrier: t.carrier, plate: upd.plate, vehicleType: upd.vehicleType, driverName: upd.driverName, idCard: upd.idCard, driverPhone: upd.driverPhone }, database);
+}
+
+// Điều phối / quản trị / kế toán hoàn thành chuyến thay tài xế (LE 15/12/2026): bỏ qua các bước còn lại, không cần ảnh, không cần lý do.
+// Chỉ chuyến không qua bãi kho có bảo vệ (cảng, 3PL, kho không bảo vệ) hoặc xe đã ra cổng đang đi giao (Hauling canFinish).
+export async function finishTrip(t, user, database = db) {
+  const at = nowISO();
+  const upd = { status: ST.COMPLETED, deliveryCompleteTime: at,
+    lines: (t.lines || []).map((l) => ({ ...l, delivered: true, deliveredTime: l.deliveredTime || at })) };
+  await updateDoc(doc(database, 'trips', t.id), { ...upd, updatedAt: at, updatedBy: user.email,
+    history: hist(t, user, 'Điều phối hoàn thành chuyến thay tài xế (không cần ảnh)', ST.COMPLETED) });
+  await gateSync({ ...t, ...upd }, t.plate, database);
 }
 
 // Cước gợi ý theo bảng giá cho 1 chuyến (lấy điểm giao của dòng đầu)
