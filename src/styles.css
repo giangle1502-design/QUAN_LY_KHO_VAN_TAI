@@ -1334,3 +1334,6 @@ td.cont-no { white-space: nowrap; }
 .cnt-step-sys { text-align: right; white-space: nowrap; }
 .cnt-step-nav { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 8px 0; background: var(--bg, #f5f7fb); }
 .cnt-step-nav .btn { flex: 1; font-size: 18px; padding: 14px 8px; }
+/* Mã hàng trên thẻ xe của thủ kho (ưu tiên mã gấp khi chỉ định cửa) */
+.trip-items { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.trip-item { background: #fff7e0; border: 1px solid #f0c96a; border-radius: 8px; padding: 3px 8px; font-size: 15px; }

@@ -8,7 +8,7 @@ import { useApp } from '../../context/AppContext';
 import { useCollection, useMyWarehouses, useOpWarehouse, useTrips } from '../../lib/hooks';
 import { ST, STATUS_META, afterExit, afterProcess, destPhase, fmtTime, inYard, isUnloading, matchesTrip, nowISO, tripContList, vnDate, waitingIn, yardWh } from '../../lib/trips';
 import { plateKey } from '../../lib/transport';
-import { fmtDate } from '../../lib/utils';
+import { fmtDate, fmtNum, norm } from '../../lib/utils';
 import { TripCard, WarehousePicker } from '../../components/TripBits';
 import { Empty, ErrorBox } from '../../components/ui';
 import Select from '../../components/Select';
@@ -46,13 +46,13 @@ function Section({ title, count, children }) {
   );
 }
 
-function OpsHead({ title, wh, setWh, q, setQ }) {
+function OpsHead({ title, wh, setWh, q, setQ, ph }) {
   return (
     <>
       <div className="page-head"><h1>{title}</h1></div>
       <div className="toolbar">
         <WarehousePicker value={wh} onChange={setWh} />
-        <input type="search" placeholder="Tìm biển số, tài xế, khách, mã chuyến…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input type="search" placeholder={ph || 'Tìm biển số, tài xế, khách, mã chuyến…'} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
     </>
   );
@@ -426,6 +426,31 @@ const DOCK_TABS = [
   { key: 'lay', icon: '📤', label: 'Xe chờ xuất kho', busyVerb: 'lấy hàng', doneLabel: '✅ Xuất xong', usage: 'Chỉ nhập' },
 ];
 const tabOf = (t) => (isUnloading(t) ? 'nhap' : 'lay');
+// Mã hàng trên xe (cộng kg theo mã) để thủ kho ưu tiên mã gấp khi chỉ định cửa, không cần mở đơn / phiếu
+const tripItems = (t) => {
+  const m = new Map();
+  for (const l of t.lines || []) {
+    if (!l.item) continue;
+    const x = m.get(l.item) || { item: l.item, name: l.itemName || '', kg: 0, locs: new Set() };
+    x.kg += Number(l.plannedKg) || (Number(l.payload) || 0) * 1000;
+    if (l.location) x.locs.add(l.location);
+    m.set(l.item, x);
+  }
+  return [...m.values()];
+};
+function TripItems({ trip }) {
+  const xs = tripItems(trip);
+  if (!xs.length) return null;
+  return (
+    <div className="trip-items">
+      {xs.map((x) => (
+        <span key={x.item} className="trip-item" title={x.name}>
+          <b>{x.item}</b>{x.kg ? ` · ${fmtNum(x.kg)} kg` : ''}{x.locs.size ? <span className="small"> · {[...x.locs].join(', ')}</span> : null}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 export function Dock() {
   const { role } = useApp();
@@ -443,7 +468,8 @@ export function Dock() {
   // Số xe còn chuyến nhập chưa xong: chuyến lấy hàng của xe đó chờ ở thẻ Nhập (nhập xong mới sang thẻ Xuất)
   const unloadingPlates = new Set(yard.filter((t) => isUnloading(t) && plateKey(t.plate)).map((t) => plateKey(t.plate)));
   const laterOut = (t) => !isUnloading(t) && unloadingPlates.has(plateKey(t.plate));
-  const list = yard.filter((t) => !laterOut(t) && matchesTrip(t, q));
+  const hitItem = (t) => !!q && tripItems(t).some((x) => norm(`${x.item} ${x.name}`).includes(norm(q)));
+  const list = yard.filter((t) => !laterOut(t) && (matchesTrip(t, q) || hitItem(t)));
   const allWaiting = list.filter((t) => t.status === ST.WAITING_GATE).sort(byTime('gateConfirmTime'));
   const allProcessing = list.filter((t) => t.status === ST.PROCESSING).sort(byTime('dockAssignTime'));
   const countOf = (k) => ({ waiting: allWaiting.filter((t) => tabOf(t) === k).length, processing: allProcessing.filter((t) => tabOf(t) === k).length });
@@ -476,7 +502,7 @@ export function Dock() {
 
   return (
     <div>
-      <OpsHead title="📦 Thủ kho điều phối cửa" wh={wh} setWh={setWh} q={q} setQ={setQ} />
+      <OpsHead title="📦 Thủ kho điều phối cửa" wh={wh} setWh={setWh} q={q} setQ={setQ} ph="Tìm biển số, cont, mã hàng, khách…" />
       {!keeper && (
         <div className="guard-tabs dock-tabs">
           {DOCK_TABS.map((x) => {
@@ -525,6 +551,7 @@ export function Dock() {
               <Section key={x.key} title={`${x.icon} Đang ${x.busyVerb} ở cửa`} count={list.length}>
                 {list.length ? list.map((t) => (
                   <TripCard key={t.id} trip={t} timeLabel="Vào cửa" timeValue={t.dockAssignTime}>
+                    <TripItems trip={t} />
                     {!!thenOut(t).length && <span className="badge amber">Nhập xong còn lấy hàng: {thenOut(t).map((y) => y.id).join(', ')}</span>}
                     {t.yard !== 'dest' && !keeper && <Link className="btn" to={`/kho/${t.purpose === 'import' ? 'in' : 'out'}?trip=${t.id}`}>Lập phiếu {t.purpose === 'import' ? 'nhập' : 'xuất'}</Link>}
                     <button className="btn primary dock-done" onClick={() => done(t)}>{x.doneLabel}</button>
@@ -535,7 +562,7 @@ export function Dock() {
           })}
           <Section title="Đã xong, chờ ra cổng (giờ xong đã ghi)" count={finished.length}>
             {finished.length ? finished.map((t) => (
-              <TripCard key={t.id} trip={t} timeLabel={isUnloading(t) ? 'Nhập xong' : 'Xuất xong'} timeValue={t.processDoneTime} />
+              <TripCard key={t.id} trip={t} timeLabel={isUnloading(t) ? 'Nhập xong' : 'Xuất xong'} timeValue={t.processDoneTime}><TripItems trip={t} /></TripCard>
             )) : <Empty text="Chưa có xe nào xong đang chờ ra cổng." />}
           </Section>
         </>
@@ -550,6 +577,7 @@ export function Dock() {
           const v = pick[t.id] || '';
           return (
             <TripCard key={t.id} trip={t} timeLabel={`STT ${i + 1} · đăng ký`} timeValue={t.gateConfirmTime}>
+              <TripItems trip={t} />
               {!!thenOut(t).length && <span className="badge amber">Nhập xong còn lấy hàng: {thenOut(t).map((x) => x.id).join(', ')}</span>}
               {opts.length ? (
                 <WithAdd cat="docks" preset={{ warehouse: locWh(yardWh(t)) }} onAdded={(id, r) => setPick({ ...pick, [t.id]: r?.code || String(id).split('__').pop() })}>
