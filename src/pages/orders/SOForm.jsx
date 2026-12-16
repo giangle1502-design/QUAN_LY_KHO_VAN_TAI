@@ -642,7 +642,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
               blocked={(r) => !sto && (inBlockLoc(r, blockLocs) || (r.goodsStatus !== 'HTC' && statuses.find((x) => x.code === r.goodsStatus)?.allowOutbound === false) || (l.goodsStatus && r.goodsStatus !== l.goodsStatus && r.goodsStatus !== 'HTC'))}
               allowWh={(c) => (sto ? fromOpts.some((w) => w.code === c) && c !== l.toWarehouse : true)}
               need={n(l.qtyKg)}
-              note={<>Dòng {stockAt + 1}: chọn kho đang có hàng làm <b>kho xuất</b>{sto ? ' (kho nhập phải khác kho xuất; thủ kho chỉ chọn được kho mình phụ trách)' : ''}. Bấm vào kho để xem chi tiết lot, vị trí, tình trạng.</>}
+              note={<>Dòng {stockAt + 1}: chọn kho đang có hàng làm <b>kho xuất</b>{sto ? ' (kho nhập phải khác kho xuất; thủ kho chỉ chọn được kho mình phụ trách)' : ''}. Bấm vào dòng kho để chọn luôn; bấm ▸ để xem chi tiết lot, vị trí, tình trạng.</>}
               onClose={() => setStockAt(null)} onPick={(c) => { setLine(stockAt, whKey, c); setStockAt(null); }} />
           );
         })()}
