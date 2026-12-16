@@ -145,12 +145,14 @@ export function badChoices(text, type) {
   return String(text || '').split(',').map((s) => s.trim().replace(/%$/, '').trim()).filter((s) => s && !Number.isFinite(Number(s)));
 }
 export function toStored(list) {
-  return list.map((f) => {
+  // Cột tính ngược VAT (virtual) do chương trình tự thêm, không lưu
+  return list.filter((f) => !f.virtual).map((f) => {
     const o = { key: f.key, label: String(f.label || '').trim(), required: !!f.required, hidden: !!f.hidden };
     if (f.options?.length && canChoose(f)) o.options = f.options;
     if (f.default !== undefined && f.default !== '') o.default = f.default;
     if (f.width) o.width = f.width;
     if (f.height) o.height = f.height;
+    if (Number(f.inclRate) > 0) o.inclRate = Number(f.inclRate);
     if (f.custom) Object.assign(o, { custom: true, type: f.type, ...(f.ref ? { ref: f.ref } : {}), ...(f.link ? { link: f.link } : {}),
       ...(f.type === 'formula' ? { formula: f.formula || '', resultType: f.resultType || 'number' } : {}), ...(f.viewers?.length ? { viewers: f.viewers } : {}), ...(f.salesSees ? { salesSees: true } : {}) });
     return o;
@@ -238,4 +240,11 @@ export async function clearChoices(...forms) {
   const { doc, setDoc, deleteField } = await import('firebase/firestore');
   const { db } = await import('../firebase');
   try { await setDoc(doc(db, 'settings', 'choices'), Object.fromEntries(forms.map((k) => [k, deleteField()])), { merge: true }); } catch { /* chưa có quyền: bỏ qua */ }
+}
+
+// Đặt giá trị mặc định / thuế suất tính ngược ngay tại ô chọn (nút ★ cạnh ô VAT). all: fieldsOf(f.form)
+export async function setFieldProp(f, all, patch) {
+  const { doc, setDoc } = await import('firebase/firestore');
+  const { db } = await import('../firebase');
+  await setDoc(doc(db, 'settings', 'fields'), { [f.form]: toStored(all.map((y) => (y.key === f.key ? { ...y, ...patch } : y))) }, { merge: true });
 }

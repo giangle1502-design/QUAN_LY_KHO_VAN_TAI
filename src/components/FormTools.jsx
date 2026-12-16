@@ -228,7 +228,7 @@ export function AddFieldButton({ formKey, vias = [], label = '+ Thêm trường'
           <p className="hint">Chỉnh độ rộng, độ cao ô nhập của mọi trường (lưu ngay). Trường tự thêm sửa / xóa được.</p>
           {(
             <table><thead><tr><th>Trường</th><th>Rộng</th><th>Cao</th><th></th></tr></thead><tbody>
-              {fieldsOf(formKey).filter((x) => !x.system && !x.hidden || x.custom).map((x) => (
+              {fieldsOf(formKey).filter((x) => !x.virtual && (!x.system && !x.hidden || x.custom)).map((x) => (
                 <tr key={x.key}>
                   <td><b>{x.label}</b>{x.hidden && <span className="badge" style={{ marginLeft: 4 }}>đang ẩn</span>}
                     <div className="small">{FIELD_TYPES.find((t) => t[0] === x.type)?.[1] || x.type}{x.link ? ' · có liên kết' : ''}{x.viewers?.length || x.salesSees ? ' · 🔒 giới hạn người xem' : ''}

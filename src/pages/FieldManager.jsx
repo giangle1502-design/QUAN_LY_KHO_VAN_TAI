@@ -32,7 +32,7 @@ export default function FieldManager() {
   const [nf, setNf] = useState({ label: '', type: 'text', ref: '' });
 
   useEffect(() => {
-    const all = fieldsOf(catKey);
+    const all = fieldsOf(catKey).filter((f) => !f.virtual);
     const oth = otherKey ? fieldsOf(otherKey) : [];
     setList(all.map((f) => ({ ...f, optionsText: (f.options || []).join(', '), defText: f.default === undefined ? '' : f.default === true ? 'true' : String(f.default),
       formulaText: f.type === 'formula' ? formulaToLabels(f.formula, all, oth) : '' })));
@@ -94,6 +94,7 @@ export default function FieldManager() {
         else if (d !== '') o.default = ['number', 'percent', 'currency'].includes(f.type) ? Number(d) : d;
         else if (baseDef !== undefined && baseDef !== '') o.default = '';
       }
+      if (Number(f.inclRate) > 0) o.inclRate = Number(f.inclRate);
       if (f.custom) Object.assign(o, { custom: true, type: f.type, ...(f.type === 'ref' ? { ref: f.ref } : {}), ...(f.link ? { link: f.link } : {}),
         ...(f.type === 'formula' ? { formula: formulaToKeys(f.formulaText, list, other), resultType: f.resultType || 'number' } : {}),
         ...(f.viewers?.length && f.type !== 'formula' ? { viewers: f.viewers } : {}), ...(f.salesSees && f.type !== 'formula' ? { salesSees: true } : {}) });
