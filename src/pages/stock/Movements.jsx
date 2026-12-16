@@ -6,6 +6,7 @@ import CompanyBadge from '../../components/CompanyBadge';
 import { HandlingView } from '../../components/Handling';
 import { locWh, printsLabels, whFullName } from '../../lib/whGroups';
 import { needsPalletType } from '../../lib/pallets';
+import { crossLines } from '../../lib/legalTransfer';
 import { useEffect, useMemo, useState } from 'react';
 import { ScopeFilters, useOpScope } from '../../components/ScopeFilter';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -380,6 +381,7 @@ export function MovementDetail({ m, onClose }) {
         {m.status === 'pending' && <> <Link className="btn sm primary" to={`/kho/nhan-hang/${m.id}`}>📥 Thủ kho nhận hàng</Link></>}
         {m.type === 'in' && m.status === 'posted' && printsLabels(m.warehouse) && <> <PrintBtn m={m} kind="nhan">🏷️ In nhãn pallet</PrintBtn></>}
         {m.type === 'out' && <> <PrintBtn m={m} kind="soan">📋 Phiếu soạn hàng</PrintBtn></>}
+        {m.type === 'out' && !m.toCompany && crossLines(m).length > 0 && <> <Link className="btn sm" to={`/kho/phieu/${m.id}/in?cpn=1`} target="_blank" title="Phiếu chỉ có 2 công ty: pháp nhân chủ tồn bán cho công ty xuất hóa đơn">🔁 Phiếu chuyển pháp nhân</Link></>}
         {(m.type === 'out' || (m.type === 'in' && printsLabels(m.warehouse))) && <> <PrintLegend /></>}
         {canEdit && <> <button type="button" className="btn sm" onClick={() => setEditing(true)} title="Sửa mã hàng, lot, vị trí, số lượng, ngày, ghi chú; tồn kho và đơn SO / PO / STO cập nhật theo">✏️ Sửa phiếu</button></>}</p>
       {editing && <EditSlip m={m} onClose={() => setEditing(false)} />}
