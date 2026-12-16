@@ -167,7 +167,12 @@ const skipLink = (f) => !AUTO_ITEM_PRICE && f.link?.via === 'item' && ['price', 
 // Trường liên kết: chọn bản ghi ở trường `via` (vd. khách hàng) thì tự lấy giá trị từ trường tương ứng của bản ghi đó
 export function linkPatch(fields, via, rec) {
   const p = {};
-  for (const f of fields) if (f.link?.via === via && !skipLink(f)) p[f.key] = rec ? rec[f.link.field] ?? '' : '';
+  for (const f of fields) {
+    if (f.link?.via !== via || skipLink(f)) continue;
+    const v = rec ? rec[f.link.field] ?? '' : '';
+    // Bản ghi liên kết chưa có giá trị (vd. mã hàng chưa khai VAT): giữ giá trị mặc định của trường thay vì xóa trắng
+    p[f.key] = v === '' && f.default !== undefined && f.default !== '' ? resolveDefault(f.default) : v;
+  }
   return p;
 }
 // Chỉ điền các trường liên kết đang trống (dùng khi giá trị mặc định / dữ liệu danh mục vừa tải xong)
