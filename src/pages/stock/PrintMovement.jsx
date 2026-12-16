@@ -318,9 +318,10 @@ function deliveryTitle(customer, partyName) {
 
 // Phiếu giao hàng (biên bản giao hàng) theo mẫu của công ty: công ty bán (tên, địa chỉ, MST), công ty mua (tên, địa chỉ mã giao, MST),
 // vận chuyển, bảng hàng, 2 chữ ký đại diện bên giao / khách hàng (như mẫu)
-function DeliveryNote({ m, carrier, co, wh, buyer, trip, groups, multi, tot, palRows, settings }) {
-  const sto = buyer?.sto || m.orderType === 'STO';
-  const c = buyer?.customer; const s = buyer?.ship;
+function DeliveryNote({ m, carrier, co, wh, buyer, trip, groups, multi, tot, palRows, settings, legal }) {
+  const sto = !legal && (buyer?.sto || m.orderType === 'STO');
+  // legal: phiếu chuyển pháp nhân, công ty mua là công ty trong nhóm (không khách hàng, vận tải, Kiện/Xá, pallet)
+  const c = legal ? { ...legal.to, taxAddress: legal.to.address } : buyer?.customer; const s = legal ? null : buyer?.ship;
   const unitOf = () => 'KG';
   const plate = m.plate || trip?.plate || '';
   const drv = m.driverName || trip?.driverName || '';
@@ -331,7 +332,7 @@ function DeliveryNote({ m, carrier, co, wh, buyer, trip, groups, multi, tot, pal
     <div className="delivery-note">
       <div className="dn-head">
         <div className="dn-side small">{wh ? <>{wh.name}{wh.address ? <><br />{wh.address}</> : null}</> : `Kho ${m.warehouse}`}</div>
-        <h2 className="dn-title">{sto ? 'PHIẾU XUẤT KHO KIÊM VẬN CHUYỂN NỘI BỘ' : deliveryTitle(c, m.partyName)}</h2>
+        <h2 className="dn-title">{sto ? 'PHIẾU XUẤT KHO KIÊM VẬN CHUYỂN NỘI BỘ' : legal ? 'BIÊN BẢN GIAO HÀNG' : deliveryTitle(c, m.partyName)}{legal && <div className="small" style={{ fontWeight: 400 }}>(Chuyển pháp nhân {legal.from.code} → {legal.to.code})</div>}</h2>
         <div className="dn-side" style={{ textAlign: 'right', display: 'flex', gap: 8, alignItems: 'flex-start', justifyContent: 'flex-end' }}><div>Số: <b>{m.id}</b></div><SlipQr id={m.id} tripId={m.tripId} size={20} /></div>
       </div>
       {m.status === 'cancelled' && <div className="error-box">PHIẾU ĐÃ HỦY: {m.cancelReason}</div>}
@@ -339,7 +340,7 @@ function DeliveryNote({ m, carrier, co, wh, buyer, trip, groups, multi, tot, pal
       <div className="dn-block">
         <Row label="Ngày giao">{fmtDate(m.date)}</Row>
         <Row label="Số phiếu">{m.groupMoves ? m.groupMoves.map((x) => x.id).join(', ') : m.id}</Row>
-        <Row label={sto ? 'Lệnh chuyển kho' : 'Số đơn hàng'}>{m.orderId ? `${m.orderId}${m.orderRef ? ` (Ecount ${m.orderRef})` : ''}` : ''}</Row>
+        <Row label={sto ? 'Lệnh chuyển kho' : legal?.via ? 'Theo phiếu giao khách' : 'Số đơn hàng'}>{legal?.via ? m.id : m.orderId ? `${m.orderId}${m.orderRef ? ` (Ecount ${m.orderRef})` : ''}` : ''}</Row>
       </div>
       <div className="dn-block">
         <Row label={sto ? 'Công ty' : 'Công ty bán'} big>{co?.name || settings.companyName}</Row>
@@ -360,12 +361,12 @@ function DeliveryNote({ m, carrier, co, wh, buyer, trip, groups, multi, tot, pal
           <Row label="Mã số thuế">{c?.taxCode || s?.taxCode}</Row>
         </div>
       )}
-      <div className="dn-block">
+      {!legal && <div className="dn-block">
         <div>Đơn vị vận chuyển: <b>{carrier}</b></div>
         <Row label="Số xe">{plate}</Row>
         {(drv || idc) && <div>Thông tin tài xế: {drv}{idc ? `, CCCD: ${idc}` : ''}{phone ? `, ĐT: ${phone}` : ''}</div>}
         {m.note && <div>Ghi chú: {m.note}</div>}
-      </div>
+      </div>}
       <p style={{ margin: '10px 0 4px' }}><b>Thông tin hàng hóa</b></p>
       <table className="print-lines">
         <thead><tr><th>Số thứ tự</th><th>Mã hàng</th><th>Tên mặt hàng</th>{multi && <th>Số đơn</th>}<th>Đơn vị</th><th className="num">Số lượng xuất</th><th className="num">Số bao</th><th>Ghi chú</th></tr></thead>
@@ -375,10 +376,10 @@ function DeliveryNote({ m, carrier, co, wh, buyer, trip, groups, multi, tot, pal
         <tfoot>{multi && m.orderIds.map((oid) => { const ls = m.lines.filter((l) => l.orderId === oid); return <tr key={oid} className="sub-total"><td colSpan={5} style={{ textAlign: 'center' }}>Cộng đơn {oid}</td><td className="num">{fmtNum(ls.reduce((a, l) => a + (Number(l.kg) || 0), 0), 2)}</td><td className="num">{fmtNum(ls.reduce((a, l) => a + (Number(l.bags) || 0), 0))}</td><td></td></tr>; })}
           <tr><td colSpan={multi ? 5 : 4} style={{ textAlign: 'center' }}><b>Tổng cộng</b></td><td className="num"><b>{fmtNum(tot('kg'), 2)}</b></td><td className="num"><b>{fmtNum(tot('bags'))}</b></td><td></td></tr></tfoot>
       </table>
-      <PalletTable m={m} rows={palRows} />
+      {!legal && <PalletTable m={m} rows={palRows} />}
       <div className="dn-signs">
-        <div><b>ĐẠI DIỆN BÊN GIAO</b><br /><i className="small">(Ký và ghi rõ họ tên)</i></div>
-        <div><b>{sto ? 'ĐẠI DIỆN KHO NHẬN' : 'ĐẠI DIỆN KHÁCH HÀNG'}</b><br /><i className="small">(Ký và ghi rõ họ tên)</i></div>
+        <div><b>{legal ? `ĐẠI DIỆN ${legal.from.code}` : "ĐẠI DIỆN BÊN GIAO"}</b><br /><i className="small">(Ký và ghi rõ họ tên)</i></div>
+        <div><b>{sto ? 'ĐẠI DIỆN KHO NHẬN' : legal ? `ĐẠI DIỆN ${legal.to.code}` : 'ĐẠI DIỆN KHÁCH HÀNG'}</b><br /><i className="small">(Ký và ghi rõ họ tên)</i></div>
       </div>
     </div>
   );
@@ -463,6 +464,13 @@ function SlipPallet({ m, managed, onSaved }) {
 // Phiếu xuất kho chuyển pháp nhân: hàng không rời kho, chỉ đổi công ty chủ hàng. Canh giữa, tiêu đề bảng chữ đậm trắng nền đen
 // via: phần chuyển pháp nhân của phiếu giao khách (hàng lấy tồn pháp nhân khác), chỉ chuyển trên hệ thống
 function LegalSlip({ m, from, to, wh, pick, via }) {
+  // LE 2026-12-16: phiếu chuyển pháp nhân in theo mẫu phiếu giao hàng cho khách, bên bán / bên mua là 2 công ty
+  if (!pick) {
+    const g = new Map();
+    for (const l of m.lines || []) { const x = g.get(l.item) || { item: l.item, itemName: l.itemName, kg: 0, bags: 0, bySO: new Map() }; x.kg += Math.abs(Number(l.kg) || 0); x.bags += Number(l.bags) || 0; g.set(l.item, x); }
+    const tot = (k) => (m.lines || []).reduce((a, l) => a + Math.abs(Number(l[k]) || 0), 0);
+    return <DeliveryNote m={{ ...m, palletMode: '' }} legal={{ from, to, via }} co={from} wh={wh} groups={[...g.values()]} multi={false} tot={tot} palRows={[]} settings={{}} carrier="" />;
+  }
   const tot = (k) => (m.lines || []).reduce((s, l) => s + (Number(l[k]) || 0), 0);
   const CoBox = ({ label, c }) => (
     <td style={{ width: '50%', verticalAlign: 'top', textAlign: 'center', border: '1px solid #999', padding: 8 }}>
