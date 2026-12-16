@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePref } from '../lib/prefs';
 import { fmtDate, fmtInt, fmtNum, getFormat, norm } from '../lib/utils';
+import { isMultiPaste, parseList, PastePanel } from './PasteList';
 import DynamicFilterPanel, { activeConds, applyFilter, EMPTY_FILTER } from './DynamicFilterPanel';
 import Select from './Select';
 
@@ -221,7 +222,8 @@ export function useTableTools(pid, cols, rows, { getVal = colVal, defaultSort = 
       {(nColF + advN > 0) && <button type="button" className="btn sm ghost" onClick={clearAll} title="Bỏ mọi điều kiện lọc của bảng này">✕ Bỏ lọc ({nColF + advN})</button>}
     </>
   );
-  const advPanel = advOpen ? <DynamicFilterPanel scope={`tv:${pid}`} fields={advFields} value={adv} onApply={setAdv} /> : null;
+  const advPanel = advOpen ? <DynamicFilterPanel scope={`tv:${pid}`} fields={advFields} value={adv} onApply={setAdv}
+    rows={() => rows.map((r) => Object.fromEntries(advFields.map((f) => [f.key, getVal(cols.find((c) => c.key === f.key), r)])))} /> : null;
   const snapshot = () => ({ sorts, colFilters, adv });
   const restore = (v) => { setSorts(v?.sorts || []); setColFilters(v?.colFilters || {}); setAdv(v?.adv || EMPTY_FILTER); };
   return { rows: out, sorts, setSorts, colFilters, setColFilters, headProps, headMark, popup, toolbar, advPanel, snapshot, restore, filtered: nColF + advN > 0 };
@@ -314,6 +316,7 @@ function ColumnMenu({ c, rect, kind, rows, getVal, value, sorts, setSorts, onApp
   }, [rows, c, getVal]);
   const [picked, setPicked] = useState(() => new Set(Array.isArray(value?.vals) ? value.vals : distinct.map((d) => d.k)));
   const [find, setFind] = useState('');
+  const [paste, setPaste] = useState(null); // null | { initial }
   const fq = norm(find);
   const view = fq ? distinct.filter((d) => norm(showVal(d.raw, kind, c)).includes(fq)) : distinct;
   const allOn = view.every((d) => picked.has(d.k));
@@ -353,7 +356,18 @@ function ColumnMenu({ c, rect, kind, rows, getVal, value, sorts, setSorts, onApp
           </div>
         )}
       </div>
-      <input type="search" placeholder="Tìm giá trị…" value={find} onChange={(e) => setFind(e.target.value)} style={{ width: '100%', margin: '6px 0 4px' }} />
+      {paste && (
+        <div style={{ margin: '6px 0' }}>
+          <PastePanel initial={paste.initial} known={distinct.map((d) => ({ value: d.k, label: showVal(d.raw, kind, c), alt: [txt(d.raw)] }))} okLabel="Tích theo danh sách"
+            onCancel={() => setPaste(null)}
+            onOk={(vals, ex) => { const s = new Set(vals); setPicked(new Set(distinct.map((d) => d.k).filter((k) => (ex ? !s.has(k) : s.has(k))))); setFind(''); setPaste(null); }} />
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 4, margin: '6px 0 4px' }}>
+        <input type="search" placeholder="Tìm giá trị, hoặc dán danh sách…" value={find} onChange={(e) => setFind(e.target.value)} style={{ flex: 1, minWidth: 0 }}
+          onPaste={(e) => { const t = e.clipboardData?.getData('text') || ''; if (isMultiPaste(t)) { e.preventDefault(); setPaste({ initial: parseList(t) }); } }} />
+        <button type="button" className={'btn sm' + (paste ? ' primary' : '')} onClick={() => setPaste(paste ? null : { initial: [] })} title="Dán 1 cột từ Excel để tích (hoặc bỏ tích) cả danh sách">📋 Dán</button>
+      </div>
       <div className="col-menu-vals">
         <label><input type="checkbox" checked={allOn} onChange={toggleAll} /> <b>(Chọn tất cả{fq ? ' kết quả tìm' : ''})</b></label>
         {view.slice(0, 500).map((d) => (

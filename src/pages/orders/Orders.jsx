@@ -482,7 +482,7 @@ function OrderList({ type, initialQ = '', startNew = false, onNewDone, editId = 
         </div>
       </div>
       {msg && <div className="ok-box" style={{ marginBottom: 10 }}>{msg}</div>}
-      {advOpen && <DynamicFilterPanel scope={`orders:${type}`} fields={advFields} value={adv} onApply={(v) => { setAdv(v); if (activeConds(v) && statuses.length === 1 && statuses[0] === 'opening') setStatus([]); }} />}
+      {advOpen && <DynamicFilterPanel scope={`orders:${type}`} fields={advFields} value={adv} rows={() => mine.map(withLines)} onApply={(v) => { setAdv(v); if (activeConds(v) && statuses.length === 1 && statuses[0] === 'opening') setStatus([]); }} />}
       {tools.popup}
       {type === 'SO' && <ShortBanner co={co} />}
       <ErrorBox error={error} />

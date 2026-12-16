@@ -219,7 +219,7 @@ function Catalog({ cat }) {
           </label>
         )}
       </div>
-      {advOpen && <DynamicFilterPanel scope={cat.key} fields={fields} value={adv} onApply={setAdv} defaultTabs={isBP ? BP_TABS : undefined}
+      {advOpen && <DynamicFilterPanel scope={cat.key} fields={fields} value={adv} rows={mine} onApply={setAdv} defaultTabs={isBP ? BP_TABS : undefined}
         extra={isBP ? <PartnerFixedFilters value={pf} onChange={setPf} /> : null} onReset={() => { setQ(''); setPf({ type: '', status: '' }); }} />}
       {isBP && !advOpen && <div className="toolbar"><PartnerFixedFilters value={pf} onChange={setPf} /></div>}
       {isBP && <PartnerNotices rows={rows} partnerError={bp.partnerError} onMsg={(t, e) => { setMsg(t); setErr(e || ''); }} />}
