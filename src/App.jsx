@@ -48,12 +48,24 @@ import PhotoRetention from './pages/admin/PhotoRetention';
 import SaleCustomers from './pages/sale/Customers';
 import SaleActivities from './pages/sale/Activities';
 import SaleDebts from './pages/sale/debt/Debts';
+import HrApp from './pages/hr/HrApp';
+import { useApp as useHrApp } from './pages/hr/context/AppContext';
 
 export default function App() {
   const { user, allowed, isAdmin, isSuper, role, canDesign, hasRole, isSale, loading, logout, email } = useApp();
+  const hr = useHrApp();
   if (loading) return <div className="center">Đang tải…</div>;
   if (!user) return <Login />;
   if (!user.emailVerified) return <VerifyEmail user={user} logout={logout} />;
+  // Chưa có tài khoản app kho nhưng có hồ sơ nhân viên (Nhân sự › Nhân viên): chỉ dùng phần Nhân sự (LE chọn 16/12/2026)
+  if (!allowed && user.emailVerified && hr.loading) return <div className="center">Đang tải…</div>;
+  if (!allowed && hr.allowed)
+    return (
+      <Routes>
+        <Route path="nhan-su/*" element={<HrApp />} />
+        <Route path="*" element={<Navigate to="/nhan-su" replace />} />
+      </Routes>
+    );
   if (!allowed)
     return (
       <div className="center">
@@ -65,13 +77,14 @@ export default function App() {
       </div>
     );
   // Bảo vệ: chỉ màn hình Bảo vệ cổng (2 tab Đăng ký xe / Xác nhận xe ra cổng), không menu, không trang khác
-  if (role === 'bao_ve') return <Routes><Route path="xe/qr-cong" element={<GatePoster />} /><Route path="*" element={<GuardApp />} /></Routes>;
+  if (role === 'bao_ve') return <Routes><Route path="xe/qr-cong" element={<GatePoster />} /><Route path="nhan-su/*" element={<HrApp />} /><Route path="*" element={<GuardApp />} /></Routes>;
   // Thủ kho: chỉ Xe & cửa (chờ vào cửa, chỉ định cửa, xuất/nhập xong) và Kiểm kê, không menu, không trang khác
   if (role === 'thu_kho')
     return (
       <Routes>
         <Route path="kho/kiem-ke/:id/in" element={<PrintCount />} />
         <Route path="kho/phieu/:id/in" element={<PrintMovement />} />
+        <Route path="nhan-su/*" element={<HrApp />} />
         <Route path="xe/thu-kho" element={<KeeperApp><Dock /></KeeperApp>} />
         <Route path="kho/kiem-ke" element={<KeeperApp><Counts /></KeeperApp>} />
         <Route path="kho/kiem-ke/:id" element={<KeeperApp><CountDetail /></KeeperApp>} />
@@ -130,6 +143,7 @@ export default function App() {
         {hasRole('kinh_doanh') && <Route path="sale/khach-hang" element={<SaleCustomers />} />}
         {hasRole('kinh_doanh') && <Route path="sale/hoat-dong" element={<SaleActivities />} />}
         {(hasRole('kinh_doanh', 'ke_toan') || isSale) && <Route path="sale/cong-no" element={<SaleDebts />} />}
+        <Route path="nhan-su/*" element={<HrApp />} />
         <Route path="tro-chuyen" element={<Chat />} />
         <Route path="tro-giup" element={<Help />} />
         <Route path="cai-dat" element={<Settings />} />

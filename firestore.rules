@@ -726,5 +726,236 @@ service cloud.firestore {
         && request.resource.data.warehouse == resource.data.warehouse
         && (coll != 'locations' || request.resource.data.currentPallets == resource.data.currentPallets);
     }
+
+    // =====================================================================
+    // 👥 NHÂN SỰ — chép từ firestore.rules của app Nhân sự (repo HR-APP), tên hàm thêm tiền tố hr…
+    // Quản trị app kho (isAdmin) = quản trị nhân sự. Người chỉ có hồ sơ nhân viên (chưa có tài khoản kho) chỉ dùng các bảng dưới đây.
+    // Quyền theo chức năng đọc từ hrSettings/permissions; mặc định trong hrHasPerm(...) phải khớp src/pages/hr/lib/perms.js.
+    // =====================================================================
+    function hrOwnsExisting() { return resource.data.ownerEmail == me(); }
+    function hrOwnsNew() { return request.resource.data.ownerEmail == me(); }
+    function hrEmpPath() { return /databases/$(database)/documents/hrEmployees/$(me()); }
+    function hrPermPath() { return /databases/$(database)/documents/hrSettings/permissions; }
+    function hrIsEmp() {
+      return signedIn() && (me() in superAdmins() || isAdmin()
+        || (exists(hrEmpPath()) && get(hrEmpPath()).data.get('status', '') != 'Đã nghỉ việc'));
+    }
+    function hrMyRoles() { return get(hrEmpPath()).data.get('roles', []); }
+    function hrHasRole(rs) {
+      return signedIn() && (me() in superAdmins() || ('admin' in rs && isAdmin()) || (exists(hrEmpPath()) && hrMyRoles().hasAny(rs)));
+    }
+    function hrPermRoles(k, d) {
+      return exists(hrPermPath()) ? get(hrPermPath()).data.get('map', {}).get(k, d) : d;
+    }
+    function hrHasPerm(k, d) {
+      return signedIn() && (me() in superAdmins() || isAdmin()
+        || (exists(hrEmpPath()) && get(hrEmpPath()).data.get('status', '') != 'Đã nghỉ việc'
+            && hrPermRoles(k, d).hasAny(hrMyRoles().concat(['*']))));
+    }
+
+    // Hồ sơ nhân viên: mọi nhân viên xem danh bạ; người có quyền "Quản lý nhân viên" sửa (chỉ quản trị cấp vai trò Quản trị)
+    match /hrEmployees/{email} {
+      allow read: if hrIsEmp() || (signedIn() && email == me());
+      allow create, update: if hrHasRole(['admin'])
+        || (hrHasPerm('manageEmployees', ['nhan_su', 'admin']) && !('admin' in request.resource.data.get('roles', []))
+            && (resource == null || !('admin' in resource.data.get('roles', []))))
+        || (hrHasPerm('editLeaveBalance', ['nhan_su', 'admin']) && resource != null
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['leaveOpenYear', 'leaveOpenDate', 'leaveOpenLeft', 'leaveAdjust', 'updatedAt', 'updatedBy']));
+      allow delete: if hrHasRole(['admin']);
+    }
+    match /hrDepartments/{id} {
+      allow read: if hrIsEmp();
+      allow write: if hrHasPerm('manageEmployees', ['nhan_su', 'admin']);
+    }
+    // Cài đặt: 'permissions' (phân quyền, luồng duyệt) và 'fleet' cần quyền Phân quyền
+    match /hrSettings/{id} {
+      allow read: if hrIsEmp();
+      allow write: if (id == 'permissions' || id == 'fleet') ? hrHasPerm('managePerms', ['admin', 'giam_doc'])
+        : id == 'views' ? hrHasPerm('tableDefaults', ['nhan_su', 'giam_doc', 'admin'])
+        : hrHasPerm('manageSettings', ['nhan_su', 'admin']);
+    }
+    // Cách hiển thị cột bảng của riêng từng người
+    match /hrUserPrefs/{email} {
+      allow read, write: if signedIn() && email == me();
+    }
+    // Đơn nghỉ phép: chủ đơn + mọi người duyệt của đơn (watchers) + người có quyền xem tất cả
+    match /leaveRequests/{id} {
+      allow read: if hrIsEmp() && (hrHasPerm('viewAllLeave', ['nhan_su', 'giam_doc', 'pho_giam_doc', 'admin']) || me() in resource.data.watchers);
+      allow create: if hrIsEmp() && hrOwnsNew() && me() in request.resource.data.watchers
+        && request.resource.data.status == 'Chờ duyệt';
+      allow update: if hrIsEmp() && (hrHasRole(['admin'])
+        || (me() in resource.data.watchers && !hrOwnsExisting())
+        || (hrOwnsExisting() && hrOwnsNew() && request.resource.data.status in ['Chờ duyệt', 'Đang duyệt', 'Đã hủy']));
+      allow delete: if hrHasRole(['admin']);
+    }
+    // Xe công ty (nhân sự), tách khỏi xe vận tải 'vehicles' của app kho
+    match /hrVehicles/{id} {
+      allow read: if hrIsEmp();
+      allow write: if hrHasPerm('manageFleet', ['hanh_chinh', 'admin']);
+    }
+    // Chế độ "ai đặt trước được xe" (Phân quyền & luồng duyệt → Đặt xe)
+    function hrBookingAuto() { return exists(hrPermPath()) && get(hrPermPath()).data.get('bookingMode', 'approval') == 'auto'; }
+    // Đề nghị công tác (kèm xe, tài xế): mọi nhân viên xem (để biết xe trống); người duyệt nằm trong watchers
+    match /vehicleBookings/{id} {
+      allow read: if hrIsEmp();
+      allow create: if hrIsEmp() && hrOwnsNew() && (request.resource.data.status == 'Chờ duyệt'
+        || (request.resource.data.status == 'Đã duyệt' && (hrBookingAuto() || request.resource.data.get('transport', '') == 'Xe công ty' || hrHasPerm('noApprovalBooking', ['giam_doc'])
+            || (request.resource.data.forDirector == true && hrHasPerm('bookForDirector', ['tai_xe', 'hanh_chinh', 'admin'])))));
+      allow update: if hrIsEmp() && (hrHasRole(['admin']) || hrHasPerm('manageFleet', ['hanh_chinh', 'admin'])
+        || (me() in resource.data.get('watchers', []) && !hrOwnsExisting())
+        || (hrOwnsExisting() && hrOwnsNew() && (request.resource.data.status != 'Đã duyệt' || resource.data.status == 'Đã duyệt'
+            || request.resource.data.get('transport', '') == 'Xe công ty' || hrBookingAuto() || hrHasPerm('noApprovalBooking', ['giam_doc'])))
+        // Người đặt sau lấy xe khi người đặt trước đồng ý nhường: hủy chuyến cũ, ghi rõ người nhận xe
+        || (resource.data.status in ['Chờ duyệt', 'Đang duyệt', 'Chờ bổ sung', 'Đã duyệt'] && resource.data.get('forDirector', false) != true
+            && request.resource.data.status == 'Đã hủy' && request.resource.data.yieldTo == me()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelReason', 'yieldTo', 'yieldToName', 'yieldAt', 'updatedAt', 'updatedBy']))
+        // Tài xế được phân công: xác nhận về / trả xe
+        || (resource.data.get('driverEmail', '') == me() && resource.data.status == 'Đã duyệt' && request.resource.data.status == 'Hoàn tất'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'actualEnd', 'end', 'kmStart', 'kmEnd', 'tripNote', 'late', 'costs', 'actualCost', 'paymentId', 'paymentCode', 'updatedAt', 'updatedBy'])));
+      allow delete: if hrHasRole(['admin']);
+    }
+    // Thông báo trong app (nhường xe…): người nhận đọc / đánh dấu đã xem; nhân viên gửi được
+    match /hrNotices/{id} {
+      allow read: if signedIn() && resource.data.to == me();
+      allow create: if hrIsEmp() && request.resource.data.from == me();
+      allow update: if signedIn() && resource.data.to == me() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readAt']);
+      allow delete: if signedIn() && resource.data.to == me();
+    }
+    // Kế hoạch công việc
+    match /workTasks/{id} {
+      allow read: if hrIsEmp() && (hrHasPerm('tasksAll', ['giam_doc', 'pho_giam_doc', 'ke_toan_truong', 'admin']) || me() in resource.data.watchers);
+      allow create: if hrIsEmp() && request.resource.data.createdBy == me() && me() in request.resource.data.watchers
+        && (request.resource.data.ownerEmail == me() || hrHasPerm('tasksAll', ['giam_doc', 'pho_giam_doc', 'ke_toan_truong', 'admin'])
+            || hrHasPerm('tasksAssignTeam', ['truong_phong']));
+      allow update: if hrIsEmp() && (hrHasPerm('tasksAll', ['giam_doc', 'pho_giam_doc', 'ke_toan_truong', 'admin'])
+        || resource.data.createdBy == me()
+        || (me() in resource.data.watchers && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['completions', 'status', 'progress', 'completedDate', 'doneNote', 'updatedAt', 'updatedBy'])));
+      allow delete: if hrIsEmp() && (hrHasPerm('tasksAll', ['giam_doc', 'pho_giam_doc', 'ke_toan_truong', 'admin']) || resource.data.createdBy == me());
+    }
+
+    // Chấm công: nhân viên tự xác nhận đi làm; cấp trên trực tiếp (managerEmail) xác nhận / chấm thay; tháng khóa sổ thì chỉ người có quyền khóa sổ sửa
+    function hrAttOpen(m) {
+      return !exists(/databases/$(database)/documents/attendanceLocks/$(m))
+        || get(/databases/$(database)/documents/attendanceLocks/$(m)).data.locked != true
+        || hrHasPerm('lockAttendance', ['nhan_su', 'admin']);
+    }
+    function hrAttAll() { return hrHasPerm('attendanceAll', ['nhan_su', 'giam_doc', 'pho_giam_doc', 'admin']); }
+    match /attendance/{id} {
+      // ownerEmail == me(): ô "Chấm công hôm nay" ở Tổng quan nhân sự lọc theo ownerEmail
+      allow read: if hrIsEmp() && (hrAttAll() || me() in resource.data.watchers || resource.data.ownerEmail == me());
+      allow create: if hrIsEmp() && hrAttOpen(request.resource.data.month) && (hrAttAll()
+        || (hrOwnsNew() && request.resource.data.status == 'Chờ xác nhận' && request.resource.data.mark == '')
+        || (!hrOwnsNew() && request.resource.data.managerEmail == me()));
+      allow update: if hrIsEmp() && hrAttOpen(resource.data.month) && (hrAttAll()
+        || (!hrOwnsExisting() && resource.data.managerEmail == me())
+        || (hrOwnsExisting() && resource.data.status == 'Chờ xác nhận' && request.resource.data.status == 'Chờ xác nhận' && request.resource.data.mark == ''));
+      allow delete: if hrHasRole(['admin']) || hrHasPerm('lockAttendance', ['nhan_su', 'admin']);
+    }
+    // Dữ liệu máy chấm công khuôn mặt (nhập Excel): Nhân sự ghi; nhân viên & cấp trên (watchers) xem
+    // Đồng bộ MITA Pro: chương trình trên máy cài MITA Pro gửi giờ chấm kèm mã kết nối (không đăng nhập)
+    match /attInbox/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['key', 'date', 'rows', 'host', 'agent', 'sentAt', 'source', 'info', 'error', 'count'])
+        && request.resource.data.key is string && request.resource.data.key.size() >= 32
+        && exists(/databases/$(database)/documents/hrSecrets/attSync)
+        && request.resource.data.key == get(/databases/$(database)/documents/hrSecrets/attSync).data.key;
+      allow read, delete: if hrAttAll();
+    }
+    match /hrSecrets/{id} {
+      allow read, write: if hrAttAll();
+    }
+    match /attSync/{id} {
+      allow read, write: if hrAttAll();
+    }
+    match /faceLogs/{id} {
+      allow read: if hrIsEmp() && (hrAttAll() || me() in resource.data.watchers);
+      allow write: if hrAttAll();
+    }
+    // Bổ sung / giải trình công: người gửi + người duyệt (watchers) + người xem chấm công toàn công ty
+    match /attRequests/{id} {
+      allow read: if hrIsEmp() && (hrAttAll() || me() in resource.data.watchers);
+      allow create: if hrIsEmp() && hrOwnsNew() && me() in request.resource.data.watchers && request.resource.data.status == 'Chờ duyệt'
+        && hrAttOpen(request.resource.data.month);
+      allow update: if hrIsEmp() && (hrHasRole(['admin'])
+        || (me() in resource.data.watchers && !hrOwnsExisting())
+        || (hrOwnsExisting() && hrOwnsNew() && request.resource.data.status in ['Chờ duyệt', 'Đang duyệt', 'Đã hủy']));
+      allow delete: if hrHasRole(['admin']);
+    }
+    match /attendanceLocks/{m} {
+      allow read: if hrIsEmp();
+      allow write: if hrHasPerm('lockAttendance', ['nhan_su', 'admin']);
+    }
+    // Trường dữ liệu tùy chỉnh
+    match /hrFields/{entity} {
+      allow read: if hrIsEmp();
+      allow write: if hrHasPerm('manageSettings', ['nhan_su', 'admin']);
+    }
+    // Danh sách chọn dùng chung: mọi nhân viên được thêm lựa chọn mới (nút ＋)
+    match /hrOptions/{key} {
+      allow read: if hrIsEmp();
+      allow create: if hrIsEmp();
+      allow update: if hrIsEmp() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['values', 'updatedAt', 'updatedBy'])
+        && request.resource.data.values.hasAll(resource.data.values);
+      allow update, delete: if hrHasPerm('manageSettings', ['nhan_su', 'admin']);
+    }
+    // Bảng lương: chỉ người có quyền "Bảng lương" (mặc định Giám đốc)
+    match /payrollProfiles/{email} { allow read, write: if hrHasPerm('payroll', ['giam_doc']); }
+    match /payrollSettings/{id} { allow read, write: if hrHasPerm('payroll', ['giam_doc']); }
+    match /payrollPeriods/{m} { allow read, write: if hrHasPerm('payroll', ['giam_doc']); }
+
+    // Đề nghị thanh toán: người đề nghị + người duyệt (watchers) + người xem tất cả / kế toán chi tiền
+    match /paymentRequests/{id} {
+      allow read: if hrIsEmp() && (hrHasPerm('viewAllPayments', ['ke_toan_truong', 'giam_doc', 'admin'])
+        || hrHasPerm('payPayments', ['ke_toan_truong', 'admin']) || me() in resource.data.watchers);
+      allow create: if hrIsEmp() && hrOwnsNew() && me() in request.resource.data.watchers && request.resource.data.status == 'Chờ duyệt';
+      allow update: if hrIsEmp() && (hrHasRole(['admin'])
+        || (me() in resource.data.watchers && !hrOwnsExisting() && request.resource.data.status != 'Đã thanh toán')
+        || (hrOwnsExisting() && hrOwnsNew() && request.resource.data.status in ['Chờ duyệt', 'Đang duyệt', 'Đã hủy'])
+        || (hrHasPerm('payPayments', ['ke_toan_truong', 'admin']) && resource.data.status == 'Đã duyệt' && request.resource.data.status == 'Đã thanh toán')
+        // Người đề nghị / kế toán bổ sung chứng từ đính kèm (chưa thanh toán)
+        || ((hrOwnsExisting() || hrHasPerm('payPayments', ['ke_toan_truong', 'admin'])) && resource.data.status != 'Đã thanh toán'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attachments', 'updatedAt', 'updatedBy'])));
+      allow delete: if hrHasRole(['admin']);
+    }
+    // File chứng từ đính kèm (lưu trong Firestore, chia nhiều phần): nhân viên xem; người tải lên ghi / xóa
+    match /hrFiles/{fid} {
+      allow read: if hrIsEmp();
+      allow create: if hrIsEmp() && request.resource.data.ownerEmail == me();
+      allow delete: if hrIsEmp() && (resource.data.ownerEmail == me() || hrHasRole(['admin']));
+      match /parts/{pid} {
+        // Chuyển dữ liệu từ app Nhân sự cũ: quản trị gốc ghi lại các phần tệp
+        allow create, update: if isSuper();
+        allow read: if hrIsEmp();
+        allow create: if hrIsEmp() && getAfter(/databases/$(database)/documents/hrFiles/$(fid)).data.ownerEmail == me();
+        allow delete: if hrIsEmp() && (get(/databases/$(database)/documents/hrFiles/$(fid)).data.ownerEmail == me() || hrHasRole(['admin']));
+      }
+    }
+
+    // Giao việc: người giao toàn quyền; người thực hiện cập nhật tiến độ / báo cáo; người theo dõi trao đổi
+    match /assignments/{id} {
+      allow read: if hrIsEmp() && (hrHasPerm('viewAllAssign', ['giam_doc', 'pho_giam_doc', 'admin']) || me() in resource.data.watchers);
+      allow create: if hrIsEmp() && request.resource.data.assignerEmail == me() && me() in request.resource.data.watchers
+        && (request.resource.data.assignees == [me()]
+            || hrHasPerm('assignAll', ['giam_doc', 'pho_giam_doc', 'ke_toan_truong', 'nhan_su', 'admin'])
+            || hrHasPerm('assignTeam', ['truong_phong']));
+      allow update: if hrIsEmp() && (hrHasRole(['admin']) || resource.data.assignerEmail == me()
+        || (me() in resource.data.assignees
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'progress', 'checklist', 'comments', 'result', 'reportedAt', 'acceptedAt', 'doneAt', 'history', 'updatedAt', 'updatedBy'])
+            && (request.resource.data.status in ['Đang làm', 'Chờ nghiệm thu', resource.data.status]
+                || (request.resource.data.status == 'Hoàn thành' && resource.data.requireReview == false)))
+        || (me() in resource.data.watchers && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['comments', 'updatedAt', 'updatedBy'])));
+      allow delete: if hrHasRole(['admin']) || (hrIsEmp() && resource.data.assignerEmail == me());
+    }
+
+    // Nhật ký kiểm toán: chỉ thêm, không sửa/xóa
+    match /hrAuditLogs/{id} {
+      allow create: if hrIsEmp() && request.resource.data.by == me();
+      allow read: if hrHasRole(['admin', 'giam_doc']);
+      allow update, delete: if false;
+    }
+
+    // Bảng lương: Lương doanh số sale lấy sản lượng từ phiếu xuất + SO của app kho
+    match /movements/{id} { allow read: if hrHasPerm('payroll', ['giam_doc']); }
+    match /orders/{id} { allow get: if hrHasPerm('payroll', ['giam_doc']); }
   }
 }
