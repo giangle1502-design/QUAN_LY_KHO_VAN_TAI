@@ -10,6 +10,7 @@ import { norm } from './utils';
 export const TCODES = {
   '/': 'TQ',
   '/tro-chuyen': 'CHAT',
+  '/tro-giup': 'TG',
   // Sale control
   '/sale/khach-hang?tab=tiep-can': 'KTC',
   '/sale/khach-hang?tab=da-chot': 'KDC',
@@ -140,7 +141,7 @@ export const TCODES = {
 };
 
 // Cách gõ khác của cùng một mã (vd SO+ = SON = Lập SO mới, 651 = thu hồi hàng khách trả)
-const ALIASES = { 'SO+': 'SON', 'PO+': 'PON', 'STO+': 'STON', 'DK+': 'DKN', 651: 'THKT', CK: 'STO', TONKHO: 'TON' };
+const ALIASES = { 'SO+': 'SON', 'PO+': 'PON', 'STO+': 'STON', 'DK+': 'DKN', 651: 'THKT', CK: 'STO', TONKHO: 'TON', HELP: 'TG', HOI: 'TG' };
 
 // Danh mục mới thêm sau này chưa có trong bảng trên: mã tự sinh "DM" + khóa danh mục
 export const tcodeOf = (to) => TCODES[to] || (/^\/dm\/[A-Za-z0-9]+$/.test(to) ? 'DM' + to.slice(4).toUpperCase() : '');

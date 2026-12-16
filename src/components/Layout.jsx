@@ -225,7 +225,7 @@ export default function Layout() {
   ];
   // Các chức năng người dùng được mở (theo quyền) để chạy lệnh "/MÃ": mục menu + mục có trên màn hình (vai trò tài xế, 3PL…)
   const cmdItems = () => {
-    const list = [{ to: '/', label: 'Tổng quan' }, { to: '/tro-chuyen', label: 'Trò chuyện' }, { to: '/cai-dat', label: 'Cài đặt hiển thị' }];
+    const list = [{ to: '/', label: 'Tổng quan' }, { to: '/tro-chuyen', label: 'Trò chuyện' }, { to: '/tro-giup', label: 'Trợ giúp · Hỏi đáp' }, { to: '/cai-dat', label: 'Cài đặt hiển thị' }];
     if (fullMenu) sections.forEach((sec) => sec.items.forEach((x) => { if (x.show !== false) list.push(x); }));
     else list.length = 0;
     navRef.current?.querySelectorAll('a').forEach((a) => {
@@ -418,6 +418,7 @@ export default function Layout() {
         <nav className={q ? 'searching' : ''}>
           <NavLink to="/" end onClick={close}><span className="ico">📈</span>Tổng quan<span className="tcode">TQ</span></NavLink>
           <NavLink to="/tro-chuyen" onClick={close}><span className="ico">💬</span>Trò chuyện<span className="tcode">CHAT</span></NavLink>
+          <NavLink to="/tro-giup" onClick={close}><span className="ico">❓</span>Trợ giúp · Hỏi đáp<span className="tcode">TG</span></NavLink>
           {blocks.map((sec) => {
             const op = isOpen(sec, false);
             if (sec.subs) return (
@@ -503,7 +504,10 @@ export default function Layout() {
               {flash && !openCat && <span className="bar-flash">{flash}</span>}
             </div>
           )}
-          <div className="top-tools"><ChatBell /><NoticeBell /></div>
+          <div className="top-tools">
+            <NavLink className="btn ghost sm top-help" to={`/tro-giup?from=${encodeURIComponent(loc.pathname + loc.search)}`} title="Trợ giúp: gõ câu hỏi, app hướng dẫn từng bước (/TG)">❓ Trợ giúp</NavLink>
+            <ChatBell /><NoticeBell />
+          </div>
         </div>
         {openCat && (
           <div className="bar-panel">
