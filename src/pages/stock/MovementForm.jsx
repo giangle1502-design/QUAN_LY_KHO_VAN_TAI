@@ -40,6 +40,8 @@ import { LOT_REQ_HINT, lotPickOrder, lotRequired } from '../../lib/lots';
 import { HandlingEditor, cleanHandling, handlingSummary } from '../../components/Handling';
 import { CO_SHORT_MSG, groupCodes, notifyLegalTransfer } from '../../lib/legalTransfer';
 import { MoveViews } from './MoveTable';
+import SwapItemModal from './SwapItem';
+import { swapDoItem } from '../../lib/itemSwap';
 
 // Thông tin vận tải gắn trên phiếu xuất (SO và STO). Phiếu nhập không cần.
 const EMPTY_TRANSPORT = { plate: '', carrier: '', carrierName: '', idCard: '', driverName: '', driverPhone: '' };
@@ -1262,6 +1264,47 @@ function Form({ type }) {
     return rs.length ? rs.map((r) => `${fmtNum(num(r.kg), 2)} kg ở ${r.location} (${statusMap.get(r.goodsStatus)?.name || r.goodsStatus})`).join(', ') : '';
   };
   const addLotLine = (item, oid, w) => setLines((ls) => [...ls.filter((l) => l.stockId || l.pickItem), { ...stockLine(), pickItem: item, pickWh: w || '', ...(oid && order && oid !== order.id ? { orderId: oid } : {}) }].slice(0, 30));
+  // Mã hàng của đơn / DO đang lập phiếu: bảng tồn chỉ hiện các mã này (kho hết tồn thì báo hết tồn, không hiện mã khác)
+  const needItems = useMemo(() => [...new Set([...outNeed.keys()].map((k) => k.split('|')[1]))], [outNeed]);
+  // 🔁 Đổi mã (LE 15/12/2026): DO của SO, kho hết tồn mã đặt → chọn mã thay thế; DO đổi sang mã mới, SO thêm dòng mã mới và trừ dòng mã cũ
+  const [swapFor, setSwapFor] = useState(null);
+  const [pendSwap, setPendSwap] = useState(null);
+  const swapTarget = (oid, item) => {
+    if (type !== 'out' || !order || order.type !== 'SO' || oid !== order.id || !shipPlan || shipPlan.orderId !== order.id) return null;
+    const nos = new Set(order.lines.filter((l) => l.item === item).map((l) => l.no));
+    const ids = shipPlan.planIds || [shipPlan.id];
+    let best = null;
+    for (const p of (groupPlans.length ? groupPlans : [shipPlan]).filter((x) => ids.includes(x.id))) {
+      for (const l of p.lines || []) {
+        if (!nos.has(l.orderLine) || (shipParam != null && (l.shipCode || '') !== shipParam)) continue;
+        const ol = order.lines.find((x) => x.no === l.orderLine);
+        const left = Math.min(planLeft(l), num(ol?.qtyKg) - num(ol?.doneKg));
+        if (left > 0.001 && (!best || left > best.maxKg)) best = { planId: p.id, oldNo: l.orderLine, maxKg: left };
+      }
+    }
+    return best;
+  };
+  const openSwap = (g, gw) => { const t = swapTarget(g.oid, g.item); if (t) setSwapFor({ ...t, oid: g.oid, item: g.item, wh: gw }); };
+  const doSwap = async ({ newItem, newItemName, kg, reason }) => {
+    const t = swapFor;
+    const res = await swapDoItem({ planId: t.planId, orderId: t.oid, oldNo: t.oldNo, ship: shipParam, newItem, newItemName, kg, reason }, { email, name });
+    const need = { ...(shipPlan.need || {}) };
+    need[t.oldNo] = Math.max(0, num(need[t.oldNo]) - kg);
+    need[res.newNo] = num(need[res.newNo]) + kg;
+    setShipPlan((sp) => ({ ...sp, need, ...(sp.id === t.planId ? { lines: res.planLines } : {}) }));
+    setGroupPlans((ps) => ps.map((p) => (p.id === t.planId ? { ...p, lines: res.planLines } : p)));
+    // Dòng trống đang chờ chọn lot của mã cũ: bỏ
+    setLines((ls) => { const k = ls.filter((l) => l.stockId || l.pickItem !== t.item); return k.length ? k : [stockLine()]; });
+    setPendSwap({ oid: t.oid, item: newItem, no: res.newNo, wh: t.wh });
+    setSwapFor(null);
+    setFillNote(`Đã đổi ${fmtNum(kg, 2)} kg ${t.item} → ${newItem}: DO ${t.planId} và ${t.oid} đã cập nhật (dòng ${res.newNo} mới, giá bán để trống). Đang chọn tồn ${newItem} theo FIFO…`);
+  };
+  // Đơn đã có dòng mã mới (sau khi đổi mã): chọn tồn FIFO mã mới ở kho của mã cũ
+  useEffect(() => {
+    if (!pendSwap || !order || order.id !== pendSwap.oid || !order.lines.some((l) => l.no === pendSwap.no)) return;
+    if (pendSwap.wh) pickGroupWh(pendSwap.oid, pendSwap.item, pendSwap.wh);
+    setPendSwap(null);
+  }, [pendSwap, order]); // eslint-disable-line react-hooks/exhaustive-deps
   const trSummary = [head.plate, head.carrierName || head.carrier, head.driverName].filter(Boolean).join(' · ');
   const palSummary = pal.palletMode === 'pallet' ? `Kiện${pal.pallets?.length ? ` · ${pal.pallets.reduce((a, x) => a + num(x.qty), 0)} pallet` : ''}` : pal.palletMode ? 'Xá (không pallet)' : '';
   const noteSummary = [String(head.reason || '').split(' – ')[1], head.note].filter(Boolean).join(' · ');
@@ -1448,8 +1491,16 @@ function Form({ type }) {
           blocked={blocked} chosen={new Set(lines.map((l) => l.stockId).filter(Boolean))} need={order ? order.lines.filter((l) => l.item === stockItem).reduce((a, l) => a + openK(order, l, type), 0) : 0}
           onClose={() => setStockItem('')} onPick={pickFromItemStock} />
       )}
+      {swapFor && (
+        <SwapItemModal item={swapFor.item} itemName={itemMap.get(swapFor.item)?.name || ''} orderId={swapFor.oid} planId={swapFor.planId} maxKg={swapFor.maxKg}
+          whName={swapFor.wh || whCode} items={items.filter((x) => x.active !== false)}
+          rows={stock.filter((r) => (!swapFor.wh || memWhs(swapFor.wh).includes(r.warehouse)) && !blocked(r) && coOk(r))}
+          onClose={() => setSwapFor(null)} onSwap={doSwap} />
+      )}
       {picking && (
         <StockPicker rows={stockRows} blocked={blocked} loading={stockLoading} total={stock.length} company={head.company} filtered={!!filter.trim()}
+          onlyItems={order ? needItems : null} onItemStock={(it) => { setPicking(false); setStockItem(it); }}
+          onSwap={(it) => { const g = outGroups.find((x) => x.oid === order?.id && x.item === it); if (g) { setPicking(false); openSwap(g, groupWh(g)); } }} canSwap={(it) => !!swapTarget(order?.id, it)}
           otherCo={head.company ? stock.filter((r) => !coOk(r)).length : 0}
           onAllCo={canCross ? (crossCo ? null : () => setCrossCo(true)) : () => { setHead((h) => ({ ...h, company: '' })); setOpCo(''); }} crossLabel={canCross} whName={type === 'out' && isGrp(outWh) ? `${outWh} (kho chung: ${memWhs(outWh).join(', ')})` : wh ? `${wh.code} – ${wh.name}` : whCode} filter={filter} setFilter={setFilter}
           chosen={new Set(lines.map((l) => l.stockId).filter(Boolean))}
@@ -1487,6 +1538,7 @@ function Form({ type }) {
                     {need && gw && (miss > tol ? <span className="pill short">⚠ Thiếu {fmtNum(miss, 2)} kg</span>
                       : miss < -tol ? <span className="pill short">Vượt {fmtNum(-miss, 2)} kg</span> : <span className="pill ok">✓ Đủ</span>)}
                     <span style={{ flex: 1 }} />
+                    {g.item && swapTarget(g.oid, g.item) && <button type="button" className="btn sm" title="Kho hết tồn mã này: chọn mã thay thế (DO đổi sang mã mới, SO thêm dòng mã mới và trừ số lượng mã cũ)" onClick={() => openSwap(g, gw)}>🔁 Đổi mã</button>}
                     {g.item && <button type="button" className="btn sm" disabled={!gw} onClick={() => addLotLine(g.item, g.oid, gw)}>+ Lot khác</button>}
                   </div>
                 </td></tr>
@@ -1496,7 +1548,10 @@ function Form({ type }) {
                   if (!r) {
                     const rw = l.pickWh || gw;
                     const rwSet = new Set(memWhs(rw));
-                    const opts = stockRows.filter((x) => (!l.pickItem || x.item === l.pickItem) && (!rw || rwSet.has(x.warehouse)));
+                    // Phiếu theo đơn / DO: chỉ hiện tồn đúng mã hàng của dòng đơn (không hiện mã khác)
+                    const onlyItem = l.pickItem || (order ? g.item : '');
+                    const opts = stockRows.filter((x) => (!onlyItem || x.item === onlyItem) && (!rw || rwSet.has(x.warehouse)));
+                    const outOf = !!(order && onlyItem && rw && !stockLoading && !opts.length);
                     return (
                       <tr key={i}><td className="muted">{k + 1}</td>
                         <td colSpan={cols - 2}>
@@ -1506,14 +1561,15 @@ function Form({ type }) {
                             {!isSTO && grpOpts.length > 0 && <optgroup label="Kho chung (tồn mọi pháp nhân)">{grpOpts.map((x) => <option key={x.code} value={x.code}>🏢 {x.code} – {x.name || ''} ({memWhs(x.code).join(', ')})</option>)}</optgroup>}
                             <optgroup label="Kho riêng">{whsCo(l.pickWh).map((w) => <option key={w.code} value={w.code}>🏬 {w.code} – {w.name}</option>)}</optgroup>
                           </Select>}
-                          <Select searchable value="" onChange={(e) => { const x = stockById.get(e.target.value); if (!x) return; if (order) pickOutStock(i, x); else setLine(i, { stockId: x._id, bags: x.bags, pallets: x.pallets, kg: x.kg, kgTxt: undefined }); }}>
+                          {outOf ? <span className="out-empty">⛔ <b>Kho {rw} hết tồn mã {onlyItem}</b>. Xem tồn các kho <button type="button" className="btn sm" onClick={() => setStockItem(onlyItem)}>📦 Tồn {onlyItem}</button> rồi chọn kho có tồn ở ô Kho cạnh mã hàng{swapTarget(g.oid, onlyItem) ? <>, hoặc <button type="button" className="btn sm" onClick={() => openSwap({ ...g, item: onlyItem }, gw)}>🔁 Đổi mã</button></> : ''}.</span>
+                          : <Select searchable value="" onChange={(e) => { const x = stockById.get(e.target.value); if (!x) return; if (order) pickOutStock(i, x); else setLine(i, { stockId: x._id, bags: x.bags, pallets: x.pallets, kg: x.kg, kgTxt: undefined }); }}>
                             <option value="">{rw ? `-- Chọn lot / vị trí trong ${isGrp(rw) ? 'kho chung' : 'kho'} ${rw}${l.pickItem ? ` (${l.pickItem})` : ''} --` : '-- Chọn kho xuất trước --'}</option>
                             {opts.map((x) => (
                               <option key={x._id} value={x._id} disabled={blocked(x)}>
                                 {x.company ? `[${x.company}] ` : ''}{rwSet.size > 1 ? `${x.warehouse} · ` : ''}{x.item} · lot {x.lot || '-'} · {x.location} · {x.goodsStatus}{x.pledgee ? `(${x.pledgee})` : ''} · {fmtNum(num(x.kg), 2)} kg · nhập {fmtDate(x.inDate)}{htcOtherCo(x) ? ' · HTC pháp nhân khác: KHÓA' : blocked(x) ? ' · KHÓA XUẤT' : releasable(x) ? ' · chờ giải chấp' : ''}
                               </option>
                             ))}
-                          </Select>
+                          </Select>}
                           </div>
                         </td>
                         <td><button type="button" className="btn ghost sm" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>✕</button></td></tr>
@@ -1540,7 +1596,10 @@ function Form({ type }) {
                   );
                 })}
                 {need && miss > tol && gw && (
-                  <tr className="miss"><td /><td colSpan={cols - 1}>Kho {gw} không còn tồn xuất được cho {fmtNum(miss, 2)} kg{locked ? ` (${locked}: khóa xuất)` : ''}. Bấm <b>+ Lot khác</b> nếu còn hàng ở vị trí khác{doShort.some((x) => x.orderId === g.oid && x.item === g.item) ? '; phần thiếu xử lý ở khung bên dưới' : ''}.</td></tr>
+                  <tr className="miss"><td /><td colSpan={cols - 1}>{got < 0.001 ? <b>⛔ Kho {gw} hết tồn mã {g.item}. </b> : `Kho ${gw} không còn tồn xuất được cho ${fmtNum(miss, 2)} kg. `}{locked ? `(${locked}: khóa xuất) ` : ''}
+                    <button type="button" className="btn sm" onClick={() => setStockItem(g.item)}>📦 Xem tồn {g.item} các kho</button> rồi chọn kho có tồn ở ô Kho cạnh mã hàng
+                    {swapTarget(g.oid, g.item) ? <>, hoặc <button type="button" className="btn sm" onClick={() => openSwap(g, gw)}>🔁 Đổi mã</button> nếu khách đồng ý mã thay thế</> : ''}
+                    {got > 0.001 ? <>; bấm <b>+ Lot khác</b> nếu còn hàng ở vị trí khác</> : ''}{doShort.some((x) => x.orderId === g.oid && x.item === g.item) ? '; phần thiếu xử lý ở khung bên dưới' : ''}.</td></tr>
                 )}
               </tbody>
             );
@@ -2302,7 +2361,11 @@ export const splitLineAt = (lines, i, cap) => [...lines.slice(0, i), ...splitByC
 
 const STATUS_COLS = ['HTC', 'KTC', 'DGC'];
 // Bảng tồn kho dạng cột để tick chọn nhiều dòng; dòng bị khóa xuất (HTC khi xuất bán) không chọn được
-function StockPicker({ rows, blocked, whName, filter, setFilter, chosen, onClose, onPick, loading, total, company, otherCo, onAllCo, filtered, crossLabel }) {
+function StockPicker({ rows: allRows, blocked, whName, filter, setFilter, chosen, onClose, onPick, loading, total, company, otherCo, onAllCo, filtered, crossLabel, onlyItems, onItemStock, onSwap, canSwap }) {
+  // Phiếu theo đơn / DO: chỉ hiện tồn các mã hàng của đơn; mã nào hết tồn thì báo rõ (xem tồn kho khác / đổi mã)
+  const only = onlyItems?.length ? new Set(onlyItems) : null;
+  const rows = only ? allRows.filter((r) => only.has(r.item)) : allRows;
+  const outOf = only && !loading ? onlyItems.filter((it) => !allRows.some((r) => r.item === it && !blocked(r))) : [];
   const allLabel = crossLabel ? '🏛️ Lấy tồn công ty cùng chủ (chuyển pháp nhân)' : 'Xem tồn của mọi công ty';
   const [sel, setSel] = useState(() => new Set());
   const others = [...new Set(rows.map((r) => r.goodsStatus))].filter((c) => !STATUS_COLS.includes(c));
@@ -2312,6 +2375,14 @@ function StockPicker({ rows, blocked, whName, filter, setFilter, chosen, onClose
   return (
     <Modal title={`Tồn kho ${whName} – tick chọn hàng`} onClose={onClose} wide>
       <input type="search" placeholder="Lọc theo mã hàng, tên, lot, vị trí…" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: '100%', marginBottom: 8 }} autoFocus />
+      {only && <div className="hint" style={{ marginBottom: 8 }}>Chỉ hiện tồn mã hàng của đơn / DO: {onlyItems.join(', ')}.</div>}
+      {outOf.length > 0 && !filtered && outOf.map((it) => (
+        <div key={it} className="error-box" style={{ marginBottom: 8 }}>
+          ⛔ <b>Kho {whName} hết tồn mã {it}</b>{company ? ` (công ty ${company})` : ''}. Xem tồn các kho rồi chọn kho có tồn ở ô Kho cạnh mã hàng:{' '}
+          {onItemStock && <button type="button" className="btn sm" onClick={() => onItemStock(it)}>📦 Tồn {it} các kho</button>}
+          {onSwap && canSwap?.(it) && <> hoặc <button type="button" className="btn sm" onClick={() => onSwap(it)}>🔁 Đổi mã</button> (xem tồn mã khác, chọn mã thay thế)</>}
+        </div>
+      ))}
       {crossLabel && company && (onAllCo && otherCo ? <div className="hint" style={{ marginBottom: 8 }}>Đang hiện tồn của công ty xuất <b>{company}</b>. Thiếu hàng? <button type="button" className="btn sm" onClick={onAllCo}>{allLabel}</button></div>
         : !onAllCo ? <div className="hint" style={{ marginBottom: 8 }}>Hiện cả tồn công ty cùng chủ: dòng tô vàng là <b>chuyển pháp nhân</b> (phiếu giao vẫn mang tên {company}, kế toán được báo khi lưu).</div> : null)}
       <div className="table-wrap" style={{ maxHeight: '60vh', overflow: 'auto' }}>
@@ -2333,6 +2404,7 @@ function StockPicker({ rows, blocked, whName, filter, setFilter, chosen, onClose
             })}
             {!rows.length && <tr><td colSpan={10 + cols.length} className="small">
               {loading ? 'Đang tải tồn kho…'
+                : only && !filtered ? `Kho ${whName} không có tồn mã ${onlyItems.join(', ')}.`
                 : !total ? `Kho ${whName} chưa có tồn kho nào (chưa có phiếu nhập được thủ kho xác nhận, hoặc chưa nhập tồn đầu kỳ).`
                 : otherCo && rows.length === 0 && !filtered ? <>Kho có {otherCo} dòng tồn nhưng không thuộc công ty <b>{company}</b> đang chọn. {onAllCo && <button type="button" className="btn sm" onClick={onAllCo}>{allLabel}</button>}</>
                 : <>Không có hàng tồn khớp bộ lọc{company ? ` (công ty ${company})` : ''}.{company && otherCo && onAllCo ? <> <button type="button" className="btn sm" onClick={onAllCo}>{allLabel}</button></> : null}</>}
