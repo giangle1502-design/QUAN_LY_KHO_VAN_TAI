@@ -47,6 +47,7 @@ export const TCODES = {
   '/kho/out?src=sto': 'PXCK',
   '/kho/in?src=sto': 'PNCK',
   '/don-hang?tab=DO&loai=STO': 'DOCK',
+  '/don-hang?tab=DO&loai=TMK': 'DOTK',
   '/don-hang?tab=cho-nhap&loai=STO': 'STOCN',
   // Tồn kho & vận hành
   '/kho/ton': 'TON',

@@ -1,6 +1,7 @@
-import { doc, getDoc, runTransaction } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, runTransaction, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { createOrder, OPEN_STATUSES, statusOf } from './orders';
+import { createPlan, OPEN_PLAN } from './shipPlans';
 
 // ============================================================================
 // Mượn hàng của khách (LE 16/12/2026)
@@ -8,7 +9,8 @@ import { createOrder, OPEN_STATUSES, statusOf } from './orders';
 //    hàng vẫn nằm ở khách nhưng có tồn để xuất giao cho khách khác.
 // 2. Nhập kho PO mượn xong: app tự lập 1 SO loại TMK (trả hàng mượn) cho đúng khách đó, cùng mã, số kg = số đã nhận.
 //    Mỗi dòng SO TMK nhớ dòng PO mượn (borrowLine); dòng PO nhớ số kg đã đưa sang SO trả (tmkKg) để nhập thêm / hủy phiếu thì cộng / trừ đúng phần chênh.
-//    SO TMK sửa được mã hàng (đổi mã), giá, số lượng như SO thường, rồi trả bằng DO → phiếu xuất khi có tồn.
+//    Lập luôn 1 DO cho SO trả (cùng pháp nhân, số lượng; kho để trống vì chưa biết khi nào có tồn) → "Danh sách DO chờ trả khách".
+//    Có tồn: lập phiếu xuất từ DO (trả đúng mã, hoặc 🔁 Đổi mã trên phiếu xuất); SO TMK cũng sửa được mã / giá / số lượng như SO thường.
 // 3. Không có hàng trả: Complete SO TMK (đóng phần còn lại) → PO mượn tự chuyển thành POK (mua lại), mở form PO để nhập giá.
 // ============================================================================
 
@@ -46,7 +48,7 @@ export async function syncBorrowReturn(poId, user) {
       note: `Trả hàng mượn của khách theo PO mượn ${poId}`, borrowPoId: poId,
       lines, warehouse: '', warehouses: [], shipCode: '', shipCodes: [], dueDate: '', transport: {},
     };
-    return createOrder(so, user, {}, {
+    const soId = await createOrder(so, user, {}, {
       read: async (tx) => {
         const s = await tx.get(poRef);
         const po = { ...s.data(), id: poId };
@@ -61,10 +63,12 @@ export async function syncBorrowReturn(poId, user) {
         });
       },
     });
+    await makeReturnDo({ ...so, id: soId, lines: lines.map((l, i) => ({ ...l, no: i + 1 })) }, user);
+    return soId;
   }
   // Đã có SO trả: cộng / trừ phần chênh vào dòng TMK cùng dòng PO (không trừ dưới số đã giao trả)
   const soRef = doc(db, 'orders', po0.returnSoId);
-  return runTransaction(db, async (tx) => {
+  const soId = await runTransaction(db, async (tx) => {
     const [ps, ss] = [await tx.get(poRef), await tx.get(soRef)];
     const po = { ...ps.data(), id: poId };
     if (!ss.exists()) throw new Error(`Không tìm thấy SO trả ${po.returnSoId}.`);
@@ -96,6 +100,42 @@ export async function syncBorrowReturn(poId, user) {
     tx.update(poRef, { lines: poLines, updatedAt: at, updatedBy: user.email });
     return so.id;
   });
+  await syncReturnDo(soId, user);
+  return soId;
+}
+
+// DO trả hàng mượn: cùng pháp nhân, khách, số lượng của SO trả; kho để trống (chưa biết khi nào có tồn)
+const doLine = (l) => ({ orderLine: l.no, item: l.item, itemName: l.itemName || '', qtyKg: l.qtyKg, shipCode: '', shipAddress: '', packing: '', warehouse: '' });
+async function makeReturnDo(so, user) {
+  try {
+    await createPlan({ orderId: so.id, orderRef: '', company: so.company || '', partyCode: so.partyCode || '', partyName: so.partyName || '', sales: '', salesName: '',
+      date: so.date, note: `Trả hàng mượn theo ${so.borrowPoId}`, carrier: '', kind: 'do', borrowReturn: true, borrowPoId: so.borrowPoId || '',
+      confirmedAt: new Date().toISOString(), confirmedBy: user.email, confirmedByName: user.name || '', lines: (so.lines || []).map(doLine) }, user);
+  } catch (e) { console.warn('Lập DO trả hàng mượn', so.id, e?.message); }
+}
+// Số lượng SO trả đổi (nhập thêm / hủy phiếu nhập PO mượn): DO trả còn mở theo đúng phần SO còn phải giao; chưa có DO thì lập
+async function syncReturnDo(soId, user) {
+  try {
+    const ss = await getDoc(doc(db, 'orders', soId));
+    if (!ss.exists()) return;
+    const so = { ...ss.data(), id: soId };
+    if (!OPEN_STATUSES.includes(so.status)) return;
+    const plans = (await getDocs(query(collection(db, 'shipPlans'), where('orderId', '==', soId)))).docs.map((d) => ({ ...d.data(), id: d.id }));
+    const open = plans.filter((p) => OPEN_PLAN.includes(p.status));
+    if (!plans.length) { await makeReturnDo(so, user); return; }
+    if (open.length !== 1) return; // nhiều DO / DO đã xuất xong: để người dùng tự chỉnh
+    const p = open[0];
+    const others = plans.filter((x) => x.id !== p.id && x.status !== 'cancelled');
+    const lines = (so.lines || []).map((l) => {
+      const used = others.reduce((a, x) => a + (x.lines || []).filter((y) => y.orderLine === l.no).reduce((b, y) => b + n(y.doneKg), 0), 0);
+      const cur = (p.lines || []).find((y) => y.orderLine === l.no);
+      const want = r3(Math.max(cur ? n(cur.doneKg) : 0, n(l.qtyKg) - used));
+      return cur ? { ...cur, qtyKg: want } : { ...doLine(l), qtyKg: want, doneKg: 0 };
+    }).filter((l) => n(l.qtyKg) > EPS || n(l.doneKg) > EPS);
+    await runTransaction(db, async (tx) => {
+      tx.update(doc(db, 'shipPlans', p.id), { lines, updatedAt: new Date().toISOString(), updatedBy: user.email });
+    });
+  } catch (e) { console.warn('Cập nhật DO trả hàng mượn', soId, e?.message); }
 }
 
 // Sau khi ghi / hủy / sửa phiếu nhập: đơn là PO mượn thì đồng bộ SO trả. Không chặn việc ghi phiếu
@@ -109,6 +149,7 @@ export async function afterBorrowMove(orderId, user) {
 // Trả về số PO để mở form sửa (nhập giá mua lại)
 export async function completeBorrowReturn(soId, reason, user) {
   const soRef = doc(db, 'orders', soId);
+  const planIds = (await getDocs(query(collection(db, 'shipPlans'), where('orderId', '==', soId)))).docs.map((d) => d.id);
   return runTransaction(db, async (tx) => {
     const ss = await tx.get(soRef);
     if (!ss.exists()) throw new Error(`Không tìm thấy ${soId}.`);
@@ -120,6 +161,8 @@ export async function completeBorrowReturn(soId, reason, user) {
     const ps = await tx.get(poRef);
     if (!ps.exists()) throw new Error(`Không tìm thấy PO mượn ${so.borrowPoId}.`);
     const po = { ...ps.data(), id: so.borrowPoId };
+    const planSnaps = [];
+    for (const id of planIds) planSnaps.push(await tx.get(doc(db, 'shipPlans', id)));
     if (po.orderKind !== 'POM') throw new Error(`${po.id} không còn là PO mượn (đang là ${po.orderKind || 'PON'}).`);
     const qty = (so.lines || []).reduce((s, l) => s + n(l.qtyKg), 0);
     const done = (so.lines || []).reduce((s, l) => s + n(l.doneKg), 0);
@@ -132,6 +175,11 @@ export async function completeBorrowReturn(soId, reason, user) {
       history: [...(so.history || []), { at, by: user.email, byName: user.name,
         action: `Complete: đã trả ${r3(done)} kg, ${left} kg không trả, ${po.id} chuyển thành POK (mua lại)${why ? `: ${why}` : ''}` }],
     });
+    // DO trả còn mở (chờ trả khách): đóng luôn, không còn nằm trong Danh sách DO chờ trả khách
+    for (const ps2 of planSnaps) {
+      if (!ps2.exists() || !OPEN_PLAN.includes(ps2.data().status)) continue;
+      tx.update(ps2.ref, { status: 'cancelled', cancelReason: `Complete ${soId}: chuyển PO mượn thành mua lại`, updatedAt: at, updatedBy: user.email });
+    }
     tx.update(poRef, {
       orderKind: 'POK', borrowConverted: { soId, at, by: user.email, returnedKg: r3(done), keptKg: left }, updatedAt: at, updatedBy: user.email,
       history: [...(po.history || []), { at, by: user.email, byName: user.name,
