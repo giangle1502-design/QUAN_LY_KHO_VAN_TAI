@@ -94,7 +94,7 @@ function Ask({ guides }) {
             Vẫn chưa thấy: nhắn quản trị ở <Link to="/tro-chuyen">💬 Trò chuyện</Link> để được bổ sung hướng dẫn.</p>
         </div>
       )}
-      {asked && <AiAnswer key={asked} question={asked} guides={results.map((r) => r.guide)} />}
+      {asked && HELP_AI && <AiAnswer key={asked} question={asked} guides={results.map((r) => r.guide)} />}
       {best && (
         <>
           <div className="small help-tag">{best.sure ? '✅ Câu trả lời phù hợp nhất' : '🤔 Có thể bạn cần (chưa chắc chắn, xem thêm các hướng dẫn bên dưới)'}</div>
@@ -119,6 +119,8 @@ function Ask({ guides }) {
 }
 
 // 🤖 Trợ lý AI: gửi câu hỏi + các hướng dẫn tìm được lên máy chủ (/api/help-ask), AI ghép thành câu trả lời theo đúng tình huống
+// Tạm tắt (LE 16/12/2026: chỉ trả lời theo hướng dẫn đã viết). Bật lại: biến môi trường Vercel VITE_HELP_AI=1 + ANTHROPIC_API_KEY, rồi Redeploy
+const HELP_AI = import.meta.env.VITE_HELP_AI === '1';
 const AI_FIELDS = ['title', 'summary', 'steps', 'notes', 'to'];
 function AiAnswer({ question, guides }) {
   const [st, setSt] = useState({ busy: false, answer: '', error: '' });
