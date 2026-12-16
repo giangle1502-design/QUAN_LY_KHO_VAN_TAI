@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
     "firebase": "^11.0.0",
     "html-to-image": "^1.11.13",
     "html2canvas": "^1.4.1",

@@ -42,6 +42,7 @@ import ResetData from './pages/admin/ResetData';
 import PrintDesigner from './pages/PrintDesigner';
 import Settings from './pages/Settings';
 import Chat from './pages/Chat';
+import Help from './pages/Help';
 import ChatRules from './pages/admin/ChatRules';
 import PhotoRetention from './pages/admin/PhotoRetention';
 import SaleCustomers from './pages/sale/Customers';
@@ -130,6 +131,7 @@ export default function App() {
         {hasRole('kinh_doanh') && <Route path="sale/hoat-dong" element={<SaleActivities />} />}
         {(hasRole('kinh_doanh', 'ke_toan') || isSale) && <Route path="sale/cong-no" element={<SaleDebts />} />}
         <Route path="tro-chuyen" element={<Chat />} />
+        <Route path="tro-giup" element={<Help />} />
         <Route path="cai-dat" element={<Settings />} />
         {isAdmin && <Route path="quan-tri/tin-nhan" element={<ChatRules />} />}
         {isAdmin && <Route path="quan-tri/anh-phieu-giao" element={<PhotoRetention />} />}
