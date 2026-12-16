@@ -506,13 +506,15 @@ function Form({ type }) {
       if (pl && !(pl[ol.no] > 0)) continue;
       let need = pl ? Math.min(pl[ol.no], openK(o, ol, 'out') * (1 + num(o.tolerancePct) / 100)) : openK(o, ol, 'out');
       if (need > 0.001) anyNeed = true;
-      const htcOk = !ol.goodsStatus || ol.goodsStatus === 'HTC' || ol.goodsStatus === relTo;
+      // Dòng đơn ghi TTHH KTC / DGC mà kho thiếu: vẫn lấy hàng HTC rồi giải chấp (LE 16/12/2026)
+      const htcOk = !ol.goodsStatus || ['HTC', 'KTC', 'DGC', relTo].includes(ol.goodsStatus);
       const own = (x) => !o.company || (x.company || '') === o.company;
       const okSt = (x) => !ol.goodsStatus || x.goodsStatus === ol.goodsStatus;
       const cands = [...fifo.filter((x) => x.item === ol.item && okSt(x) && own(x)),
         ...(htcOk ? htcRows.filter((x) => x.item === ol.item && own(x)) : []),
-        // Hàng HTC (đang cầm cố) của pháp nhân khác: không chuyển pháp nhân được, phải giải chấp trước
-        ...fifo.filter((x) => x.item === ol.item && okSt(x) && !own(x))];
+        ...fifo.filter((x) => x.item === ol.item && okSt(x) && !own(x)),
+        // Cuối cùng: hàng HTC của công ty cùng chủ (Chờ giải chấp, giải chấp xong chuyển pháp nhân)
+        ...(htcOk ? htcRows.filter((x) => x.item === ol.item && !own(x) && !htcOtherCo(x)) : [])];
       for (const r of cands) {
         if (need <= 0.001) break;
         const leftBags = num(r.bags) - (used.get(r._id) || 0);
@@ -793,8 +795,9 @@ function Form({ type }) {
   // Xuất theo SO / xuất lẻ: chỉ KTC, DGC (tình trạng cho phép xuất). Xuất theo STO (chuyển kho): mọi tình trạng, kể cả HTC
   const isSTO = order?.type === 'STO';
   // Hàng HTC xuất bán không bị khóa: khi lưu phiếu, phần HTC tự vào đề nghị giải chấp và đổi tình trạng ngay
-  // Hàng HTC của pháp nhân khác công ty xuất: đang cầm cố cho pháp nhân đó, không chuyển pháp nhân được → khóa
-  const htcOtherCo = (r) => type === 'out' && !isSTO && r?.goodsStatus === 'HTC' && !!head.company && !!r.company && r.company !== head.company;
+  // Hàng HTC của pháp nhân khác công ty xuất: chỉ khóa khi pháp nhân đó KHÔNG cùng chủ. Công ty cùng chủ (VAP/PLA/DAM):
+  // xuất được (LE 16/12/2026) — phiếu lưu Chờ giải chấp, đề nghị giải chấp lập cho pháp nhân đang cầm cố, giải chấp xong mới ghi xuất + chuyển pháp nhân
+  const htcOtherCo = (r) => type === 'out' && !isSTO && r?.goodsStatus === 'HTC' && !!head.company && !!r.company && r.company !== head.company && !(canCross && grp.has(r.company));
   const releasable = (r) => type === 'out' && !isSTO && r?.goodsStatus === 'HTC' && !htcOtherCo(r);
   // Hàng ở khu hàng block: không bán được, chỉ chuyển kho / chuyển vị trí
   const blockLocs = useMemo(() => blockLocSet(locations), [locations]);
@@ -1477,7 +1480,7 @@ function Form({ type }) {
           <button type="button" className="btn sm" disabled={!itemMap.has(findItem)} onClick={() => setStockItem(findItem)} title="Xem mã hàng này đang tồn ở kho nào">📦 Tồn</button>
         </span>
         <button type="button" className="btn primary sm" disabled={!whCode} onClick={() => setPicking(true)}>📋 Xem tồn & chọn hàng</button>
-        {anyGrp && <span className="small" title="Ưu tiên tồn của công ty xuất; thiếu mới lấy tồn pháp nhân khác trong kho chung. Dòng khác pháp nhân: khi lưu tự tạo chuyển pháp nhân và báo kế toán. Hàng HTC pháp nhân khác bị khóa.">🏢 Kho chung: ưu tiên tồn {head.company || 'công ty xuất'}, thiếu mới lấy pháp nhân khác</span>}
+        {anyGrp && <span className="small" title="Ưu tiên tồn của công ty xuất; thiếu mới lấy tồn pháp nhân khác trong kho chung. Dòng khác pháp nhân: khi lưu tự tạo chuyển pháp nhân và báo kế toán. Hàng HTC pháp nhân khác: phiếu Chờ giải chấp, giải chấp xong mới ghi xuất.">🏢 Kho chung: ưu tiên tồn {head.company || 'công ty xuất'}, thiếu mới lấy pháp nhân khác</span>}
         {!anyGrp && canCross && [...grp].some((c) => c !== head.company) && (
           <label className="small" style={{ display: 'flex', gap: 4, alignItems: 'center' }} title="Phiếu giao vẫn mang tên công ty xuất; tồn trừ đúng công ty của dòng đã chọn; kế toán được báo để chuyển pháp nhân">
             <input type="checkbox" checked={crossCo} onChange={(e) => { setCrossCo(e.target.checked); if (!e.target.checked) setLines((ls) => { const k = ls.filter((l) => { const r = stockById.get(l.stockId); return !r || !r.company || r.company === head.company; }); return k.length ? k : [stockLine()]; }); }} />
@@ -2444,7 +2447,7 @@ function StockPicker({ rows: allRows, blocked, whName, filter, setFilter, chosen
         </table>
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
-        <small className="small">🔒 = hàng bị khóa xuất. Xuất bán chọn được cả hàng HTC: phiếu lưu Chờ giải chấp, ghi xuất kho khi lập lệnh giải chấp. Hàng HTC của pháp nhân khác công ty xuất bị khóa (đang cầm cố cho pháp nhân đó, phải giải chấp trước mới chuyển pháp nhân được). Có thể chọn nhiều dòng, kể cả KTC, DGC, HTC trong cùng một phiếu.</small>
+        <small className="small">🔒 = hàng bị khóa xuất. Xuất bán chọn được cả hàng HTC: phiếu lưu Chờ giải chấp, ghi xuất kho khi lập lệnh giải chấp. Hàng HTC của công ty cùng chủ cũng chọn được (bật Lấy tồn công ty cùng chủ): phiếu Chờ giải chấp, đề nghị giải chấp lập cho công ty đang cầm cố, giải chấp xong mới ghi xuất và chuyển pháp nhân. Có thể chọn nhiều dòng, kể cả KTC, DGC, HTC trong cùng một phiếu.</small>
         <button type="button" className="btn primary" disabled={!sel.size} onClick={() => onPick(rows.filter((r) => sel.has(r._id)))}>Thêm {sel.size} dòng vào phiếu</button>
       </div>
     </Modal>
