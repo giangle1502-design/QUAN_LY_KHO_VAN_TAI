@@ -6,13 +6,15 @@ import { QuickAdd } from './FormTools';
 import { fmtClock, fmtDate, fmtNum, normPlate } from '../lib/utils';
 import Select from './Select';
 import { addChoice, canChoose, editChoice, setFieldProp } from '../lib/fields';
-import { inclRateOf, isVatField } from '../lib/vat';
+import { inclRateOf, isVatField, withVatChoices } from '../lib/vat';
 import { locWh, whFullName } from '../lib/whGroups';
 
 import { isSaleUser } from '../lib/plasticSales';
 // Ô nhập cho 1 trường theo kiểu dữ liệu
 // unit: đơn vị tiền của trường kiểu Tiền ('đ' mặc định, 'USD' trên đơn USD)
-export default function FieldInput({ field: f, value, onChange, disabled, onPickRef, unit, autoOpen }) {
+export default function FieldInput({ field: f0, value, onChange, disabled, onPickRef, unit, autoOpen }) {
+  // Ô VAT chưa có danh sách chọn: tự có 0%, 5%, 8%, 10% + nút (+) thêm mức, ☆ đặt mặc định
+  const f = withVatChoices(f0);
   if (f.type === 'formula') return <div className="readonly-val" title="Tự tính theo công thức">{displayValue(f, value, false, unit) || '–'}</div>;
   if (f.type === 'ref') return <RefInput field={f} value={value} onChange={onChange} disabled={disabled} onPick={onPickRef} />;
   if (f.type === 'multiref') return <MultiRefInput field={f} value={value} onChange={onChange} disabled={disabled} />;
@@ -81,7 +83,11 @@ export function ChoiceAdd({ field: f, disabled, onAdded, children, value }) {
     const dup = (f.options || []).find((o) => String(o).toLowerCase() === String(v).toLowerCase());
     if (dup !== undefined) return onAdded(dup);
     setBusy(true);
-    try { await addChoice(f, v); onAdded(v); }
+    try {
+      // Trường VAT chưa có danh sách: lưu luôn các mức có sẵn để không mất 0/5/8/10 sau khi thêm mức mới
+      if (f.vatFallback) for (const o of f.options) await addChoice(f, o);
+      await addChoice(f, v); onAdded(v);
+    }
     catch (e) { window.alert(e.code === 'permission-denied' ? 'Chưa có quyền thêm lựa chọn: quản trị cần cập nhật Firestore rules (settings/choices).' : e.message); }
     setBusy(false);
   };
@@ -107,7 +113,7 @@ export function ChoiceAdd({ field: f, disabled, onAdded, children, value }) {
     const sfx = f.type === 'percent' ? '%' : '';
     if (!window.confirm(isDef ? `Bỏ mặc định "${cur}${sfx}" của "${f.label}"?` : `Đặt "${cur}${sfx}" làm giá trị mặc định của "${f.label}"? Đơn / phiếu lập mới sẽ tự điền giá trị này (người nhập vẫn đổi được).`)) return;
     setBusy(true);
-    try { await setFieldProp(f, fieldsOf(f.form), { default: next }); }
+    try { await setFieldProp(f, fieldsOf(f.form), { default: next, ...(f.vatFallback ? { options: f.options } : {}) }); }
     catch (e) { window.alert(e.code === 'permission-denied' ? 'Chưa có quyền đặt mặc định (cần quản trị hoặc người thiết kế biểu mẫu).' : e.message); }
     setBusy(false);
   };
@@ -119,7 +125,7 @@ export function ChoiceAdd({ field: f, disabled, onAdded, children, value }) {
     const r = Number(String(txt).trim().replace(/%$/, '').replace(',', '.'));
     if (!(r > 0 && r < 100)) return window.alert('Nhập thuế suất lớn hơn 0, vd. 8 hoặc 10.');
     setBusy(true);
-    try { await setFieldProp(f, fieldsOf(f.form), { inclRate: r }); }
+    try { await setFieldProp(f, fieldsOf(f.form), { inclRate: r, ...(f.vatFallback ? { options: f.options } : {}) }); }
     catch (e) { window.alert(e.code === 'permission-denied' ? 'Chưa có quyền (cần quản trị hoặc người thiết kế biểu mẫu).' : e.message); }
     setBusy(false);
   };

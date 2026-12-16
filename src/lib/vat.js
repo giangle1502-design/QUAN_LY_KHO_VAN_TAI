@@ -4,8 +4,16 @@
 // Thuế suất thực dùng để tính ngược: inclRate lưu trên trường VAT (quản trị đặt ngay tại ô VAT), chưa đặt thì lấy mức VAT mặc định (> 0), không có thì 8%.
 import { norm } from './utils';
 
-export const isVatField = (f) => !!f && !!f.custom && !f.virtual && ['percent', 'number'].includes(f.type)
-  && /(^|[^a-z])(vat|gtgt)([^a-z]|$)|thue suat/.test(norm(f.label));
+const VAT_LABEL = /(^|[^a-z])(vat|gtgt)([^a-z]|$)|thue suat|^thue( ?\(?%\)?)?$/;
+export const looksVat = (f) => !!f && !f.virtual && VAT_LABEL.test(norm(f.label));
+export const isVatField = (f) => !!f && !!f.custom && looksVat(f) && ['percent', 'number'].includes(f.type);
+// Mức VAT có sẵn khi trường VAT chưa có danh sách chọn (để ô VAT luôn là ô chọn có nút + và ☆)
+export const VAT_RATES = [0, 5, 8, 10];
+// Trường VAT kiểu % / số / chữ chưa có danh sách chọn → dùng 0, 5, 8, 10
+export function withVatChoices(f) {
+  if (!looksVat(f) || f.options?.length || !['percent', 'number', 'text'].includes(f.type) || f.fixedChoices) return f;
+  return { ...f, options: f.type === 'text' ? VAT_RATES.map(String) : [...VAT_RATES], vatFallback: true };
+}
 
 export const FALLBACK_INCL_RATE = 8;
 // Thuế suất thực (%) dùng tính ngược khi VAT = 0%
