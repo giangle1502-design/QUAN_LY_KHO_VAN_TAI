@@ -77,6 +77,15 @@ export default function Customs() {
     const ids = new Set(carrierConts(all, myCarrier, { allocMap, trips: myTrips, orders: myOrders }).map((c) => c.id));
     return all.filter((c) => (agentMode && c.agent === myCarrier) || ids.has(c.id));
   }, [all, agentMode, office, myCarrier, allocMap, myTrips, myOrders]);
+  // Số xe chuyến của đơn vị chở cont này (điều phối copy gửi tài xế qua Zalo: có luôn số xe)
+  const plateOf = (c) => {
+    if (!carrierMode) return '';
+    const ids = new Set(c.allocIds || []);
+    const k = String(c.contNo || '').toUpperCase();
+    const t = myTrips.find((x) => x.status !== 'cancelled' && x.plate && ([...(x.allocIds || []), ...(x.lines || []).map((l) => l.allocId)].some((id) => ids.has(id))
+      || (k && String([x.contNo, ...(x.lines || []).map((l) => l.contNo)].join(',')).toUpperCase().split(/[,;\n]+/).map((y) => y.trim()).includes(k))));
+    return t?.plate || '';
+  };
   // Phí tờ khai chỉ đơn vị khai HQ của cont + văn phòng thấy
   const seesFee = (c) => office || (agentMode && c.agent === myCarrier);
   const count = (st) => mine.filter((c) => (st ? c.status === st : c.status !== 'recalled')).length;
@@ -121,7 +130,7 @@ export default function Customs() {
         {canAgent(r) && r.status === 'waiting' && <button className="btn sm danger" onClick={() => setModal({ c: r, mode: 'fail' })}>✖ Không lấy được</button>}
         {canAgent(r) && r.status === 'done' && <button className="btn sm" onClick={() => setModal({ c: r, mode: 'eir' })}>✎ Sửa EIR</button>}
         {(canAgent(r) || office) && r.status !== 'recalled' && <button className={'btn sm' + (r.fee == null ? '' : ' ghost')} title="Luồng khai + phí khai tờ khai" onClick={() => setFeeC(r)}>💵 {r.fee == null ? 'Phí tờ khai' : 'Sửa phí'}</button>}
-        {r.status === 'done' && <ContShare c={r} carrier={carrierMode && r.agent !== myCarrier ? myCarrier : r.carrier} />}
+        {r.status === 'done' && <ContShare c={r} plate={plateOf(r)} carrier={carrierMode && r.agent !== myCarrier ? myCarrier : r.carrier} />}
         {office && r.status === 'waiting' && <button className="btn sm ghost" onClick={() => recall(r)}>↩ Thu hồi</button>}
       </span>) },
     { key: 'contNo', label: 'Số cont', nowrap: true, render: (r) => <><b className="mono cont-no">{r.contNo || '–'}</b>{r.contType ? <div className="small">{r.contType}</div> : null}
