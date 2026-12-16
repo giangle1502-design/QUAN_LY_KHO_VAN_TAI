@@ -25,6 +25,7 @@ import { dragHeadProps, orderCols } from '../../lib/colOrder';
 import { BASE_COST_FIELDS, COST_GROUPS, TRIP_VARS, calcCosts, checkCostFormula, chihoInvLines, costFieldsWith, freightTotalOf, groupTotalOf, invWord, useCostConfig, useCostFields } from '../../lib/tripCosts';
 import { tripItems, tripRoute } from '../../lib/invoiceInfo';
 import Select from '../../components/Select';
+import { emptyReturnOptions } from '../../components/emptyReturnOptions';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { JobCostModal, JobModal } from './JobBits';
 import { leaveJob } from '../../lib/jobs';
@@ -621,7 +622,7 @@ function CostModal({ t, onClose }) {
               {eirEmpty && !eirPoint && <option value="EIR">🛃 {eirEmpty.text} (theo EIR cont {eirEmpty.cont}{eirEmpty.agent ? ` · ${eirEmpty.agent}` : ''})</option>}
               {f.emptyReturn && f.emptyReturn !== 'EIR' && !er && <option value={f.emptyReturn}>{c.emptyReturnName || f.emptyReturn}</option>}
               {f.emptyReturn === 'EIR' && !eirEmpty && <option value="EIR">{c.emptyReturnName || 'Theo EIR'}</option>}
-              {points.filter((x) => x.active !== false || x.code === f.emptyReturn).map((x) => <option key={x.code} value={x.code} data-search={`${x.kind || ''} ${x.address || ''}`}>{x.name}{x.kind ? ` (${x.kind})` : ''}</option>)}
+              {emptyReturnOptions(points, f.emptyReturn, 'code')}
             </Select>
           </WithAdd></label>
       </div>

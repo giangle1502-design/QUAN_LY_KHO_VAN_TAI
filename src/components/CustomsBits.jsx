@@ -7,6 +7,7 @@ import { fmtDate, fmtNum } from '../lib/utils';
 import { ErrorBox, Modal } from './ui';
 import { WithAdd } from './FormTools';
 import Select from './Select';
+import { emptyReturnOptions } from './emptyReturnOptions';
 
 const n = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? 0 : Number(v));
 const whName = (c) => whLabel(c) || c;
@@ -371,7 +372,7 @@ export function EmptyReturnSelect({ value, onChange }) {
       <Select searchable value={v} onChange={(e) => onChange(e.target.value)}>
         <option value="">— Chưa chọn —</option>
         {v && !known && <option value={v}>{v}</option>}
-        {points.filter((x) => x.active !== false || x.name === v).map((x) => <option key={x.code} value={x.name} data-search={`${x.code} ${x.kind || ''} ${x.address || ''}`}>{x.name}{x.kind ? ` (${x.kind})` : ''}</option>)}
+        {emptyReturnOptions(points, v, 'name')}
       </Select>
     </WithAdd>
   );

@@ -8,6 +8,7 @@ import { norm } from './utils';
 
 // Ví dụ theo mã trường (dùng chung cho mọi danh mục)
 const EXAMPLES = {
+  area: 'Dĩ An', ports: 'Cát Lái / SP-ITC / VICT',
   code: 'KH000123', name: 'Công ty TNHH Nhựa ABC', taxCode: '0312345678', phone: '028 3812 3456', mobile: '0903 123 456',
   fax: '028 3812 3457', email: 'ketoan@abc.vn', billingAddress: '12 Nguyễn Huệ, P. Bến Nghé, Q.1, TP.HCM', taxAddress: '12 Nguyễn Huệ, Q.1, TP.HCM',
   representativeName: 'Nguyễn Văn A', businessLine: 'Bao bì nhựa', partnerGroup: 'KH chiến lược', keywords: 'ABC, Nhựa ABC',

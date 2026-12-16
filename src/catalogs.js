@@ -495,12 +495,14 @@ export const CATALOGS = [
       { key: 'carrier', label: 'Đơn vị vận tải', type: 'ref', ref: 'carriers' },
     ],
   },  {
-    key: 'pickupPoints', group: 'Vận tải', icon: '⚓', title: 'Điểm nhận hàng (cảng, kho ngoài…)', short: 'Điểm nhận hàng', idField: 'code', upperId: true, editRoles: ['van_tai', 'ke_toan'],
-    help: 'Điểm nhận hàng = nơi xe đến nhận hàng rồi đi giao chỗ khác. Kho của mình (Kho VAP/PLA/DAM Đức Hòa…) lấy từ Danh sách kho, khách hàng khi thu hồi hàng lấy từ Shipto: không cần khai lại ở đây. Danh mục này chỉ khai nơi nhận khác: cảng Cát Lái, Hiệp Phước, ICD, kho ngoại quan… Chọn ở Vận tải → DO / STO chờ vận tải (cột Điểm nhận hàng) hoặc Chi phí chuyến.',
+    key: 'pickupPoints', group: 'Vận tải', icon: '⚓', title: 'Điểm nhận hàng / hạ rỗng (cảng, ICD, depot…)', short: 'Điểm nhận / hạ rỗng', idField: 'code', upperId: true, editRoles: ['van_tai', 'ke_toan'],
+    help: 'Điểm nhận hàng = nơi xe đến nhận hàng rồi đi giao chỗ khác. Kho của mình (Kho VAP/PLA/DAM Đức Hòa…) lấy từ Danh sách kho, khách hàng khi thu hồi hàng lấy từ Shipto: không cần khai lại ở đây. Danh mục này chỉ khai nơi nhận khác: cảng Cát Lái, Hiệp Phước, ICD, kho ngoại quan… Chọn ở Vận tải → DO / STO chờ vận tải (cột Điểm nhận hàng) hoặc Chi phí chuyến. Điểm hạ rỗng cont (depot / ICD) cũng khai ở đây, ghi Khu vực để ô Nơi hạ rỗng (Khai Hải Quan, Chi phí chuyến) chia nhóm theo khu vực.',
     fields: [
       { key: 'code', label: 'Mã điểm nhận', type: 'text', required: true, help: 'VD CATLAI' },
       { key: 'name', label: 'Tên điểm nhận', type: 'text', required: true, help: 'VD Cảng Cát Lái' },
       { key: 'kind', label: 'Loại', type: 'select', options: ['Cảng', 'ICD / depot', 'Kho ngoài', 'Nhà máy', 'Khác'], default: 'Cảng' },
+      { key: 'area', label: 'Khu vực', type: 'text', help: 'VD Dĩ An, Thuận An, Thủ Đức, Cát Lái, Quận 7, Long Bình & Đồng Nai: ô Nơi hạ rỗng chia nhóm theo khu vực' },
+      { key: 'ports', label: 'Phục vụ tuyến cảng', type: 'text', help: 'Điểm hạ rỗng phục vụ cont của cảng nào, VD Cát Lái / SP-ITC / VICT' },
       { key: 'address', label: 'Địa chỉ', type: 'textarea' },
       { key: 'mapLink', label: 'Định vị', type: 'text', help: 'Link Google Maps hoặc tọa độ: tài xế bấm là mở chỉ đường' },
       { key: 'invoiceInfo', label: 'Thông tin xuất hóa đơn', type: 'textarea', help: 'Ghi trên hóa đơn / bảng kê cước khi xe nhận ở điểm này. Để trống: lấy tên điểm nhận' },
