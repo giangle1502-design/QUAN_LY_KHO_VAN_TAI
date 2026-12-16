@@ -9,14 +9,14 @@ import { dragHeadProps, orderCols } from '../../lib/colOrder';
 import { useApp } from '../../context/AppContext';
 import { useCollection, useCollections, useCompanies, useOrders } from '../../lib/hooks';
 import { OPEN_STATUSES, ORDER_STATUS, leftKg, transitKg } from '../../lib/orders';
-import { ageDays } from '../../lib/stock';
+import { ageDays, estPallets } from '../../lib/stock';
 import { vnDate } from '../../lib/trips';
 import { exportSheets } from '../../lib/excel';
 import { useOrderSecrets, viewOrder } from '../../lib/orderSecrets';
 import { moneyUnit } from '../../lib/currency';
 import { fmtDate, fmtDateTime, fmtInt, fmtNum, fmtTrim, norm } from '../../lib/utils';
 import { ScopeContext, ScopeFilters, useOpScope, useScope } from '../../components/ScopeFilter';
-import { companyOfWh, locWh, whFullName, whFullNames } from '../../lib/whGroups';
+import { companyOfWh, locWh, noCapacity, whFullName, whFullNames } from '../../lib/whGroups';
 import { Empty, ErrorBox, RowOpen } from '../../components/ui';
 import { ViewPresets, useTableTools } from '../../components/TableTools';
 import { StockDetailModal } from '../../components/StockDetail';
@@ -324,6 +324,7 @@ function ByWarehouse({ wh, co, q }) {
 // 2. Tồn kho theo vị trí: mỗi dòng = 1 mã hàng tại 1 vị trí (không cộng tổng theo kho / công ty)
 function ByLocation({ wh, co, q }) {
   const { stock, error, itemMap, inMyWarehouses, S } = useBase(wh, co);
+  const asOf = useAsOf();
   const locations = useCollection('locations').rows;
   const sc = useStockCost();
   const [mode, setMode] = useState('used');
@@ -341,7 +342,15 @@ function ByLocation({ wh, co, q }) {
     const out = [];
     const seen = new Set();
     let used = 0, empty = 0;
-    const addItems = (warehouse, code, rs, locked) => {
+    // Số pallet đang chứa của cả vị trí (mọi mã hàng, mọi pháp nhân): quy đổi tồn kg / bao theo quy cách mã hàng;
+    // xem tồn hôm nay thì lấy thêm số pallet ghi trên vị trí (lấy số lớn hơn), như ô chọn vị trí khi nhập kho
+    const occOf = (rs, l) => {
+      const est = Math.round(rs.reduce((s2, r) => s2 + estPallets(itemMap.get(r.item), r), 0) * 100) / 100;
+      const cur = asOf || !l ? est : Math.max(est, n(l.currentPallets));
+      const cap = l && !noCapacity(l.warehouse) ? n(l.capacity) : 0;
+      return { pallets: cur, cap, over: cap > 0 && cur > cap + 0.01 };
+    };
+    const addItems = (warehouse, code, rs, locked, occ) => {
       const byItem = new Map();
       for (const r of rs) {
         const x = byItem.get(r.item) || [];
@@ -356,6 +365,7 @@ function ByLocation({ wh, co, q }) {
           lots: uniq((r) => r.lot).join(', '), status: uniq((r) => r.goodsStatus).sort((a, b) => rankSt(a) - rankSt(b)).join(', '),
           bags: xs.reduce((s, r) => s + n(r.bags), 0), kg: xs.reduce((s, r) => s + n(r.kg), 0),
           oldest: xs.map((r) => r.inDate).filter(Boolean).sort()[0] || '',
+          occPallets: occ.pallets, occCap: occ.cap, occOver: occ.over,
           ...(sc.canSee ? sumCost(xs, sc.costOf) : {}),
         });
       }
@@ -365,23 +375,25 @@ function ByLocation({ wh, co, q }) {
       const k = `${l.warehouse}__${l.code}`;
       seen.add(k);
       const rs = byLoc.get(k) || [];
-      if (rs.length) { used++; addItems(l.warehouse, l.code, rs, !!l.locked); } else if (!l.locked) empty++;
+      if (rs.length) { used++; addItems(l.warehouse, l.code, rs, !!l.locked, occOf(rs, l)); } else if (!l.locked) empty++;
       // Empty bin / vị trí khóa không có hàng: vẫn hiện 1 dòng trống để biết còn chỗ
-      if (!rs.length) out.push({ _k: `${l.warehouse}-${l.code}`, warehouse: l.warehouse, code: l.code, locked: !!l.locked, empty: true, item: '', bags: 0, kg: 0 });
+      if (!rs.length) out.push({ _k: `${l.warehouse}-${l.code}`, warehouse: l.warehouse, code: l.code, locked: !!l.locked, empty: true, item: '', bags: 0, kg: 0, occPallets: 0, occCap: noCapacity(l.warehouse) ? 0 : n(l.capacity) });
     }
     // Hàng nằm ở vị trí chưa khai báo trong danh mục (hoặc chưa có vị trí)
     for (const [k, rs] of byLoc) {
       if (seen.has(k)) continue;
       const [w, c] = k.split('__');
       used++;
-      addItems(w, c, rs, false);
+      addItems(w, c, rs, false, occOf(rs, null));
     }
     const list = out
       .filter((x) => matchItem(q, x.code, x.item, x.itemName, x.lots))
       .filter((x) => !mode || (mode === 'used' && !x.empty) || (mode === 'empty' && x.empty && !x.locked) || (mode === 'locked' && x.locked))
       .sort((a, b) => a.warehouse.localeCompare(b.warehouse) || a.code.localeCompare(b.code, 'vi', { numeric: true }) || a.item.localeCompare(b.item));
     return { rows: list, nLoc: used, nEmpty: empty };
-  }, [stock, locations, inMyWarehouses, S, q, mode, itemMap, sc]);
+  }, [stock, locations, inMyWarehouses, S, q, mode, itemMap, sc, asOf]);
+  const pl = (v) => String(Math.round(n(v) * 100) / 100);
+  const occTxt = (r) => (r.occCap ? `${pl(r.occPallets)}/${pl(r.occCap)}` : pl(r.occPallets));
   const cols = [
     { key: 'warehouse', label: 'Kho / Kho chung' },
     { key: 'code', label: 'Vị trí', nowrap: true, render: (r) => r.code || '(chưa có vị trí)', excel: (r) => r.code },
@@ -393,6 +405,11 @@ function ByLocation({ wh, co, q }) {
     { key: 'company', label: 'Công ty', hideDefault: true }, { key: 'whs', label: 'Kho pháp nhân', hideDefault: true },
     { key: 'bags', label: 'Số bao', num: true },
     { key: 'kg', label: 'Tồn (kg)', ton: true },
+    // Số pallet đang chứa / sức chứa của cả vị trí, VD 10/14 hay 18/14 (vượt sức chứa tô đỏ)
+    { key: 'occPallets', label: 'Số lượng pallet đang chứa', nowrap: true,
+      render: (r) => <span title={r.occCap ? `Vị trí ${r.code} đang chứa ${pl(r.occPallets)} pallet / sức chứa ${pl(r.occCap)} pallet` : 'Vị trí không khai báo sức chứa'}
+        style={r.occOver ? { background: '#ffd6d6', color: '#b00000', fontWeight: 700, padding: '1px 6px', borderRadius: 4 } : undefined}>{occTxt(r)}{r.occOver ? ' ⚠' : ''}</span>,
+      excel: (r) => occTxt(r) },
     { key: 'oldest', label: 'Nhập sớm nhất', render: (r) => fmtDate(r.oldest), nowrap: true },
     ...costCols(sc),
   ];

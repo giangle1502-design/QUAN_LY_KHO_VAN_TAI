@@ -30,17 +30,18 @@ function collect(children, out = [], group = '') {
 }
 
 // autoOpen: mở ngay bảng chọn khi hiện ô (sửa ô trong Dạng bảng nhập)
-export default function Select({ children, value, onChange, disabled, className, style, title, searchable, placeholder, autoOpen, allowNew, ...rest }) {
+export default function Select({ children, value, onChange, disabled, className, style, title, searchable, placeholder, autoOpen, allowNew, onSearch, ...rest }) {
   const opts = useMemo(() => collect(children), [children]);
   const real = opts.filter((o) => o.value !== '').length;
   const useSearch = autoOpen || allowNew || (searchable ?? real > SHORT);
   if (!useSearch)
     return <select value={value} onChange={onChange} disabled={disabled} className={className} style={style} title={title} {...rest}>{children}</select>;
-  return <SearchSelect opts={opts} value={value} onChange={onChange} disabled={disabled} className={className} style={style} title={title} placeholder={placeholder} autoOpen={autoOpen} allowNew={allowNew} />;
+  return <SearchSelect opts={opts} value={value} onChange={onChange} disabled={disabled} className={className} style={style} title={title} placeholder={placeholder} autoOpen={autoOpen} allowNew={allowNew} onSearch={onSearch} />;
 }
 
 // allowNew(text): gõ giá trị chưa có trong danh sách rồi Enter → dùng luôn giá trị đó (danh sách cho thêm lựa chọn)
-function SearchSelect({ opts, value, onChange, disabled, className, style, title, placeholder, autoOpen, allowNew }) {
+// onSearch(text): báo chữ đang gõ trong ô tìm (VD ô vị trí: gõ đúng mã vị trí đang ẩn thì hiện ra)
+function SearchSelect({ opts, value, onChange, disabled, className, style, title, placeholder, autoOpen, allowNew, onSearch }) {
   const cur = String(value ?? '');
   const sel = opts.find((o) => o.value === cur);
   const [open, setOpen] = useState(false);
@@ -51,6 +52,7 @@ function SearchSelect({ opts, value, onChange, disabled, className, style, title
   const pop = useRef();
   const list = useRef();
 
+  useEffect(() => { onSearch?.(q); }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
   const words = norm(q).split(' ').filter(Boolean);
   const shown = useMemo(() => (words.length ? opts.filter((o) => words.every((w) => o.hay.includes(w))) : opts), [opts, q]); // eslint-disable-line react-hooks/exhaustive-deps
 

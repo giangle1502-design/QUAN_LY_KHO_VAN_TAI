@@ -265,6 +265,9 @@ export const CATALOGS = [
         help: 'Các kho pháp nhân dùng chung vị trí của kho này. VD Kho Cảng: VAP-Cảng, PLA-Cảng, DAM-Cảng' },
       { key: 'noCapacity', label: 'Không cần sức chứa', type: 'checkbox',
         help: 'Tích với cảng, kho mua nội địa…: vị trí không bắt nhập sức chứa, không cảnh báo vượt sức chứa (vẫn hiện Empty bin khi hết hàng)' },
+      { key: 'sameItemOnly', label: 'Nhập kho chỉ hiện vị trí trống / cùng mã hàng', type: 'checkbox',
+        help: 'Tích với Kho Đức Hòa: ô chọn vị trí trên phiếu nhập / thủ kho nhận hàng chỉ hiện vị trí trống và vị trí đang chứa đúng mã hàng nhập, '
+          + 'ẩn vị trí chứa mã khác. Muốn dồn nhiều mã vào 1 vị trí: mở Tồn kho theo vị trí tìm vị trí rồi gõ đúng mã vị trí. Chưa đặt: kho chung có tính sức chứa = có' },
       { key: 'bySupplier', label: 'Vị trí theo mã khách hàng / NCC', type: 'checkbox',
         help: 'Tích với Kho Mua nội địa: mỗi NCC / khách để hàng ở kho riêng họ thuê, nên vị trí đặt tên "Mã NCC - Vị trí" (VD OPEC - KHO1, ADONG - KHO1). '
           + 'Phiếu nhập vào kho này chỉ hiện vị trí của đúng NCC / khách trên phiếu, thêm vị trí mới ngay trên phiếu nhập. Chưa đặt: Kho chung có chữ "nội địa" = có' },
