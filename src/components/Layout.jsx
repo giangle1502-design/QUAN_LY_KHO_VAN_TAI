@@ -14,6 +14,17 @@ import PhotoRetentionBanner from './PhotoRetentionBanner';
 import { codeMatches, findTarget, parseCommand, tcodeOf } from '../lib/tcodes';
 import { BarEditor, FAV_KEY, MenuEditor, itemId, useNavLayout } from './NavCustom';
 import { Modal } from './ui';
+import { useApp as useHrApp } from '../pages/hr/context/AppContext';
+import { hrMenuGroups } from '../pages/hr/components/Layout';
+import { usePending as useHrPendingRaw } from '../pages/hr/lib/pending';
+
+// Đếm việc nhân sự chờ xử lý (đơn nghỉ, công tác, thanh toán…) cho số đỏ trên menu 👥 Nhân sự — chỉ chạy khi người dùng có hồ sơ nhân sự
+function HrPendingProbe({ onChange }) {
+  const p = useHrPendingRaw();
+  const key = JSON.stringify(p);
+  useEffect(() => { onChange(p); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
 
 // Nhóm thu gọn sẵn lần đầu: các nhóm danh mục, quản trị dữ liệu
 const DEFAULT_CLOSED = ['quan-tri', ...GROUPS.map((g) => `dm:${g}`)];
@@ -121,7 +132,13 @@ export default function Layout() {
   const fullMenu = !['tai_xe', 'van_tai', 'tpl'].includes(role);
   const canSO = hasRole('kinh_doanh', 'ke_toan');
   const isSale = hasRole('kinh_doanh');
+  // Thư mục 👥 Nhân sự (gộp từ app Nhân sự): mục hiện theo Phân quyền & luồng duyệt nhân sự
+  const hr = useHrApp();
+  const [hrPend, setHrPend] = useState({});
+  const hrItems = hr.allowed ? hrMenuGroups({ ...hr, pending: hrPend }).flatMap(([, items]) => items)
+    .map(([to, ico, label, n]) => ({ to, ico, label, badge: n || 0, ...(to === '/nhan-su' ? { end: true } : {}) })) : [];
   const sections = [
+    { key: 'nhan-su', title: '👥 Nhân sự', items: hrItems },
     // Thư mục Sale control (gộp từ app Sale control): khách đang tiếp cận / đã chốt đơn, hoạt động, phân tích bán hàng
     { key: 'sale', title: '💼 Sale control', items: [
       { to: '/sale/khach-hang?tab=tiep-can', cls: saleTab('tiep-can'), ico: '🎯', label: 'Khách hàng đang tiếp cận', show: isSale },
@@ -539,6 +556,7 @@ export default function Layout() {
         )}
         </div>
         <PhotoRetentionBanner />
+        {hr.allowed && <HrPendingProbe onChange={setHrPend} />}
         <Outlet key={fmtKey} />
       </main>
     </div>

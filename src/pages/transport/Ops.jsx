@@ -1,3 +1,4 @@
+import { useApp as useHrApp } from '../hr/context/AppContext';
 import { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import { parsePlateQr, parseScan, parseTripQr, verifyPlateQr, verifyTripQr } from '../../lib/qr';
@@ -400,6 +401,12 @@ export function Guard() {
   );
 }
 
+// Nút 👥 Nhân sự (nghỉ phép, chấm công…) cho bảo vệ / thủ kho có hồ sơ nhân viên
+function HrLink() {
+  const hr = useHrApp();
+  return hr.allowed ? <Link className="btn sm" to="/nhan-su">👥 Nhân sự</Link> : null;
+}
+
 // Bảo vệ đăng nhập: chỉ có màn hình Bảo vệ cổng (không menu, không trang khác)
 export function GuardApp() {
   const { name, email, logout } = useApp();
@@ -408,6 +415,7 @@ export function GuardApp() {
       <div className="guard-appbar">
         <b>🛡️ Bảo vệ cổng</b>
         <span className="small">{name || email}</span>
+        <HrLink />
         <button className="btn sm" onClick={logout}>Đăng xuất</button>
       </div>
       <Guard />
@@ -432,6 +440,7 @@ export function KeeperApp({ children }) {
       <div className="guard-appbar">
         <b>📦 Thủ kho</b>
         <span className="small">{name || email}</span>
+        <HrLink />
         <button className="btn sm" onClick={logout}>Đăng xuất</button>
       </div>
       <div className="guard-tabs keeper-tabs">

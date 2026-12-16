@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { configured } from './firebase';
 import { AppProvider } from './context/AppContext';
 import App from './App';
+import { AppProvider as HrProvider } from './pages/hr/context/AppContext';
 import LinkDriver from './pages/LinkDriver';
 import GatePage from './pages/Gate';
 import './styles.css';
@@ -29,7 +30,10 @@ if (!configured) {
     <React.StrictMode>
       <BrowserRouter>
         <AppProvider>
-          <App />
+          {/* Hồ sơ nhân sự (thư mục 👥 Nhân sự): dùng chung đăng nhập của app kho */}
+          <HrProvider>
+            <App />
+          </HrProvider>
         </AppProvider>
       </BrowserRouter>
     </React.StrictMode>
