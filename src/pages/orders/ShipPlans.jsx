@@ -17,6 +17,7 @@ import { WithAdd } from '../../components/FormTools';
 import Select from '../../components/Select';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { PlanSwapModal } from '../stock/SwapItem';
+import { ItemStockModal } from '../../components/ItemStock';
 
 const kg = (v) => fmtNum(Number(v) || 0, 2);
 const r3 = (x) => Math.round(x * 1000) / 1000;
@@ -255,6 +256,8 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
   // Mở từ 1 SO / sửa DO: bảng chọn dòng (gộp SO khác cùng xe) thu gọn, chỉ hiện dòng của SO đó
   const soId = plan?.orderId || orderId || '';
   const [showPick, setShowPick] = useState(!soId);
+  // 📦 Xem tồn: dòng đang xem tồn theo kho để chọn kho xuất (LE 16/12/2026)
+  const [stockRow, setStockRow] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const planned = useMemo(() => plannedByLine(plans, plan?.id), [plans, plan]);
@@ -408,7 +411,8 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
                         <Select value={v.wh || ''} onChange={(e) => setOne(r.key, { wh: e.target.value })}>
                           <option value="">-- Chọn kho --</option>
                           {whsForCo(warehouses, r.o.company, v.wh).map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>)}
-                        </Select></WithAdd>}</td>}
+                        </Select>
+                        <button type="button" className="btn sm" title={`Xem tồn ${r.l.item} theo kho để chọn kho xuất`} onClick={() => setStockRow(r)}>📦 Xem tồn</button></WithAdd>}</td>}
                       <td>{fmtDate(r.due)}</td>
                       {priceField && <td className="num">{money(r)}</td>}
                       <td className="num">{kg(r.l.qtyKg)}</td>
@@ -489,6 +493,13 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
         <button className="btn primary" disabled={busy} onClick={save}>{busy ? 'Đang lưu…' : confirmMode ? '✔ Xác nhận DO' : saleMode ? (nOrders > 1 ? `Lưu dự kiến xuất (${nOrders} đơn, 1 xe)` : 'Lưu dự kiến xuất') : nOrders > 1 ? `Lưu DO (${nOrders} đơn, 1 xe)` : 'Lưu DO'}</button>
         <button className="btn" onClick={onClose}>Đóng</button>
       </div>
+      {stockRow && sel[stockRow.key] && (
+        <ItemStockModal item={stockRow.l.item} itemName={stockRow.l.itemName || ''} whCode={sel[stockRow.key].wh || ''} warehouses={warehouses} company={stockRow.o.company}
+          pickRows={false} pickLabel="Chọn làm kho xuất" curLabel="Đang chọn" need={Number(sel[stockRow.key].qty) || 0}
+          allowWh={(c) => whsForCo(warehouses, stockRow.o.company, sel[stockRow.key].wh).some((w) => w.code === c)}
+          note={<>{stockRow.o.id} · dòng {stockRow.l.no}: chọn kho đang có hàng làm <b>kho xuất</b> của DO. Bấm vào kho để xem chi tiết lot, vị trí, tình trạng.</>}
+          onClose={() => setStockRow(null)} onPick={(c) => { setOne(stockRow.key, { wh: c }); setStockRow(null); }} />
+      )}
     </Modal>
   );
 }

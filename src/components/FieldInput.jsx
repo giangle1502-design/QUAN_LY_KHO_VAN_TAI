@@ -121,8 +121,9 @@ export function ChoiceAdd({ field: f0, disabled, onAdded, children, value }) {
     const raw = String(txt).trim().replace(/%$/, '').trim();
     let next = '';
     if (raw) {
-      const hit = (f.options || []).find((o) => String(o).toLowerCase() === raw.toLowerCase() || String(f.labels?.[o] || '').toLowerCase() === raw.toLowerCase());
-      if (num && !Number.isFinite(Number(raw))) return window.alert(`"${f.label}" là trường số, chỉ nhập được số.`);
+      const strip = (x) => String(x ?? '').trim().replace(/%$/, '').trim().toLowerCase();
+      const hit = (f.options || []).find((o) => strip(o) === strip(raw) || strip(f.labels?.[o]) === strip(raw));
+      if (num && hit === undefined && !Number.isFinite(Number(raw))) return window.alert(`"${f.label}" là trường số, chỉ nhập được số.`);
       if (f.options?.length && hit === undefined) return window.alert(`"${raw}${sfx}" chưa có trong danh sách. Bấm + để thêm trước, rồi đặt mặc định.`);
       next = hit !== undefined ? hit : num ? Number(raw) : raw;
     }
