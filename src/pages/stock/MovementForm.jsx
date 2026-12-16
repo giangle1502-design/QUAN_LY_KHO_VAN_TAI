@@ -1,4 +1,4 @@
-import { PARTY_SEP, locByParty, locOfParty, partyLocCode, sameItemOnly } from '../../lib/whGroups';
+import { PARTY_SEP, locByParty, locOfParty, partyLocCode, sameItemOnly, noCapacity } from '../../lib/whGroups';
 import { allGroups, whGroupsReady, buysInto, buyWhText, companyOfWh, groupByCode, groupOf, locWh, locsOfWh, printsLabels, siblingsOf, whsForCo, whsOfLocWh } from '../../lib/whGroups';
 import { vehicleFill } from '../../lib/plates';
 import { MV_FORM, blockLocSet, inBlockLoc, kindOf, statusChoices } from '../../catalogs';
@@ -2119,6 +2119,9 @@ function QtyFields({ l, onKg, onPallets, onBags, palletExtra }) {
 export const defaultPledgee = (pledgees) => (pledgees || []).find((p) => /tech|\btcb\b/i.test(`${p.code} ${p.name}`))?.code || '';
 
 export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap, onSplit, onLocation, party, used }) {
+  // Quy cách đóng gói (⚙ Quy cách, 🔧 Fix, cảnh báo "chưa có quy cách") chỉ cần ở kho tính sức chứa theo pallet (Kho chung Đức Hòa);
+  // kho tích "Không cần sức chứa" (Cảng, Mua nội địa, 3PL…) không cần thiết lập (LE 16/12/2026)
+  const needSpec = !!wh && !noCapacity(wh);
   const it0 = itemMap.get(l.item);
   // Quy cách của dòng: quy cách riêng (Fix) nếu có, không thì quy cách mã hàng
   const it = withPack(it0, l);
@@ -2197,15 +2200,15 @@ export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap
           </WithAdd>
         </Field>
       )}
-      <QtyFields l={l} onKg={setKg} onPallets={setPallets} onBags={setBags} palletExtra={it0 && (
+      <QtyFields l={l} onKg={setKg} onPallets={setPallets} onBags={setBags} palletExtra={it0 && needSpec && (
         // Nút ngay dưới ô Pallet: ⚙ thiết lập quy cách mã hàng (mã chưa có), 🔧 Fix quy cách riêng dòng này
         <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 3 }}>
           {!hasSpecOf(it0) && <button type="button" className="btn sm primary" title="Mã hàng chưa có quy cách: thiết lập ngay, lưu vào danh mục Mã hàng" onClick={() => setPanel(panel === 'spec' ? '' : 'spec')}>⚙ Quy cách</button>}
           <button type="button" className={`btn sm${hasPack(l) ? ' primary' : ''}`} title="Hàng về khác quy cách: số bao/lớp, số lớp/pallet riêng dòng này (không đổi quy cách mã hàng)" onClick={() => setPanel(panel === 'pack' ? '' : 'pack')}>🔧 Fix</button>
         </span>
       )} />
-      {it0 && <ItemSpec it={it0} onSaved={onSpec} open={panel === 'spec'} setOpen={(v) => setPanel(v ? 'spec' : '')} />}
-      {it0 && <LinePack it0={it0} l={l} set={set} party={pCode} open={panel === 'pack'} setOpen={(v) => setPanel(v ? 'pack' : '')} />}
+      {it0 && needSpec && <ItemSpec it={it0} onSaved={onSpec} open={panel === 'spec'} setOpen={(v) => setPanel(v ? 'spec' : '')} />}
+      {it0 && needSpec && <LinePack it0={it0} l={l} set={set} party={pCode} open={panel === 'pack'} setOpen={(v) => setPanel(v ? 'pack' : '')} />}
       {cap?.over && <CapWarn cap={cap} onSplit={onSplit} />}
     </div>
   );
