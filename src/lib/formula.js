@@ -2,12 +2,16 @@
 // Hỗ trợ + - * / ( ), số thập phân, hàm SUM (cộng 1 trường của mọi dòng hàng), ROUND, MIN, MAX, ABS.
 // Trường phần trăm vào công thức như Excel: 8% = 0,08. Kết quả dạng phần trăm thì 0,08 hiện 8%.
 import { norm } from './utils';
+import { vatNet, vatTax } from './vat';
 
 const FUNCS = {
   ROUND: (x, d = 0) => { const k = 10 ** d; return Math.round(x * k) / k; },
   MIN: (...a) => Math.min(...a),
   MAX: (...a) => Math.max(...a),
   ABS: (x) => Math.abs(x),
+  // Tính ngược giá đã gồm VAT (VAT 0%): VATNET(giá gồm VAT; VAT dòng; thuế suất thực) → giá chưa VAT, VATTAX → tiền VAT
+  VATNET: (g, v, r) => vatNet(g, v, r),
+  VATTAX: (g, v, r) => vatTax(g, v, r),
 };
 
 function tokenize(src) {

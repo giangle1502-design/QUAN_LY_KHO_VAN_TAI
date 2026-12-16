@@ -3,6 +3,7 @@ import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { auth, db, SUPER_ADMINS } from '../firebase';
 import { canSeeField, mergeFields, visibleFields } from '../lib/fields';
+import { vatVirtualFields } from '../lib/vat';
 import { setFormat } from '../lib/utils';
 import { migrateMyOldEmails } from '../lib/userRename';
 import { listenShared } from '../lib/live';
@@ -87,7 +88,10 @@ export function AppProvider({ children }) {
   const can3PL = isSuper || (role === 'van_tai' && (carrierDoc?.uses3PL === true || carrierDoc?.kind === 'GHA'));
   // 3PL chỉ GHA và quản trị gốc thấy: admin công ty (VAP / PLA / DAM) không thấy trường, lựa chọn, chú thích về 3PL
   const fieldsOf = useCallback((key) => {
-    const fs = mergeFields(key, fieldConfig[key], choices[key]);
+    const merged = mergeFields(key, fieldConfig[key], choices[key]);
+    // SO / PO dòng hàng: thêm cột tính ngược giá đã gồm VAT (VAT 0%)
+    const vx = /^(so|po)Line$/.test(key) ? vatVirtualFields(key, merged, mergeFields(key.replace(/Line$/, 'Head'), fieldConfig[key.replace(/Line$/, 'Head')], choices[key.replace(/Line$/, 'Head')])) : [];
+    const fs = vx.length ? [...merged, ...vx] : merged;
     if (can3PL) return fs;
     return fs.filter((f) => !f.only3PL).map((f) => (f.options3PL || f.labelsNo3PL || f.helpNo3PL ? {
       ...f, options: (f.options || []).filter((o) => !(f.options3PL || []).includes(o)),
