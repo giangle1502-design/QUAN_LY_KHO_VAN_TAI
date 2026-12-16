@@ -23,10 +23,15 @@ import { crossLines } from '../../lib/legalTransfer';
 const COPIES = [{ key: 'l1', label: '' }, { key: 'l2', label: '' }, { key: 'l3', label: '' }];
 
 // Bản in phiếu kho (In → Lưu PDF hoặc in giấy A4)
-export default function PrintMovement({ pick = false }) {
-  const { id } = useParams();
+// preset / presetTrip: phiếu giao hàng đơn vị vận tải in từ Shipment khi kho chưa lập phiếu xuất (số lượng theo DO)
+export default function PrintMovement({ pick = false, preset = null, presetTrip = null }) {
+  const { id: pid } = useParams();
+  const id = preset ? preset.id : pid;
   const { settings, email, name } = useApp();
   const [params, setParams] = useSearchParams();
+  // ?vt=<Shipment>: đơn vị vận tải in phiếu giao hàng từ màn hình Vận tải. Đếm số lần in trên Shipment,
+  // không đổi màu nút in phiếu xuất của kho, không sửa Kiện / Xá, không phiếu soạn hàng
+  const vt = preset ? presetTrip?.id || preset.tripId : params.get('vt') || '';
   const nCopies = Math.min(3, Math.max(1, Number(params.get('lien') || 3)));
   // 1 xe nhiều SO: mặc định in chung cả nhóm; ?rieng=1 in riêng phiếu này
   const alone = params.get('rieng') === '1';
@@ -42,19 +47,21 @@ export default function PrintMovement({ pick = false }) {
   const [carrierDoc, setCarrierDoc] = useState(null); // danh mục đơn vị vận tải (phiếu / chuyến chỉ có mã) // khách hàng (Soldto) + mã giao (Shipto) / kho nhận STO cho phiếu giao hàng
 
   useEffect(() => {
-    getDoc(doc(db, 'movements', id)).then(async (s) => {
+    (preset ? Promise.resolve({ exists: () => true, data: () => preset, id: preset.id }) : getDoc(doc(db, 'movements', id))).then(async (s) => {
       const d0 = s.exists() ? s.data() : null;
       const d = d0?.groupId && !alone ? await loadGroupMovement({ ...d0, id: s.id }).catch(() => d0) : d0;
       setM(d);
       const loadCarrier = (code) => code && getDoc(doc(db, 'carriers', code)).then((x) => x.exists() && setCarrierDoc(x.data())).catch(() => {});
       if (d?.carrier) loadCarrier(d.carrier);
-      if (d?.tripId) getDoc(doc(db, 'trips', d.tripId)).then((t) => { if (!t.exists()) return; setTrip(t.data()); if (!d.carrier) loadCarrier(t.data().carrier); }).catch(() => {});
+      const tid = vt || d?.tripId;
+      if (presetTrip) setTrip(presetTrip);
+      else if (tid) getDoc(doc(db, 'trips', tid)).then((t) => { if (!t.exists()) return; setTrip({ ...t.data(), id: t.id }); if (!d?.carrier) loadCarrier(t.data().carrier); }).catch(() => {});
       const c = d?.company || d?.lines?.find((l) => l.company)?.company;
       if (c) getDoc(doc(db, 'companies', c)).then((x) => setCo(x.exists() ? x.data() : { code: c, name: c })).catch(() => setCo({ code: c, name: c }));
       if (d?.warehouse) getDoc(doc(db, 'warehouses', d.warehouse)).then((w) => w.exists() && setWh(w.data())).catch(() => {});
       if (d?.type === 'out') loadBuyer(d).then(setBuyer).catch(() => {});
     }).catch(() => setM(null));
-  }, [id, ver, alone]);
+  }, [id, ver, alone, vt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // In phiếu soạn hàng / phiếu xuất kho: ghi lại ai in, lúc nào (lần đầu giữ nguyên), đếm số lần in để tô màu nút in
   // (chưa in đỏ, in lần đầu xanh, in lại vàng). Ecount sửa phiếu sau khi in soạn thì cảnh báo thay vì tự sửa.
@@ -62,6 +69,21 @@ export default function PrintMovement({ pick = false }) {
     if (!m || m.type !== 'out' || cpn) return undefined;
     const pre = pick ? 'pick' : 'slip';
     let done = false;
+    // Đơn vị vận tải in: ghi lần in trên Shipment (deliveryPrint…), nút in phiếu xuất của kho giữ nguyên màu
+    if (vt && !pick) {
+      const logTrip = () => {
+        if (done) return; done = true;
+        const at = new Date().toISOString();
+        updateDoc(doc(db, 'trips', vt), {
+          deliveryPrintedAt: trip?.deliveryPrintedAt || at, deliveryPrintedBy: trip?.deliveryPrintedBy || email || '',
+          deliveryPrintedByName: trip?.deliveryPrintedByName || name || '', deliveryLastPrintedAt: at, deliveryPrintCount: increment(1),
+        }).catch((e) => console.warn('Không ghi được lần in phiếu giao', vt, e)); // eslint-disable-line no-console
+        setTrip((x) => (x ? { ...x, deliveryPrintCount: (Number(x.deliveryPrintCount) || 0) + 1, deliveryPrintedAt: x.deliveryPrintedAt || at, deliveryLastPrintedAt: at } : x));
+        setTimeout(() => { done = false; }, 5000);
+      };
+      window.addEventListener('beforeprint', logTrip);
+      return () => window.removeEventListener('beforeprint', logTrip);
+    }
     const log = () => {
       if (done) return; done = true;
       const ids = [...new Set((m.groupMoves || []).map((x) => x.id).filter(Boolean).concat(m.groupMoves?.length ? [] : [m.id || id]))];
@@ -78,7 +100,7 @@ export default function PrintMovement({ pick = false }) {
     };
     window.addEventListener('beforeprint', log);
     return () => window.removeEventListener('beforeprint', log);
-  }, [pick, cpn, m, id, email, name]);
+  }, [pick, cpn, m, id, email, name, vt, trip]);
 
   // Kho không quản lý pallet: phiếu chỉ ghi Kiện / Xá, không có bảng pallet
   const managed = !!wh && palletManaged(wh) && m?.palletTracked !== false;
@@ -91,7 +113,8 @@ export default function PrintMovement({ pick = false }) {
   if (m === undefined || choice.loading) return <div className="center">Đang tải…</div>;
   if (!m) return <div className="center">Không tìm thấy phiếu {id}.</div>;
   // Phần hàng lấy tồn của pháp nhân khác (vd PLAC bán cho VAPC rồi VAPC giao khách); phiếu chọn "Không chuyển" thì không có
-  const xLines = m.type === 'out' && !m.toCompany && !pick ? crossLines(m) : [];
+  const xLines = m.type === 'out' && !m.toCompany && !pick && !vt ? crossLines(m) : [];
+  const tripN = Number(trip?.deliveryPrintCount) || 0;
   const setCpn = (on) => { const p = new URLSearchParams(params); if (on) p.set('cpn', '1'); else p.delete('cpn'); setParams(p, { replace: true }); };
   const toolbar = cpn && xLines.length ? (
     <>
@@ -101,6 +124,20 @@ export default function PrintMovement({ pick = false }) {
       <label className="small">Số liên <Select value={nCopies} onChange={(e) => { const p = new URLSearchParams(params); p.set('lien', e.target.value); setParams(p, { replace: true }); }}>
         <option value="3">3 liên</option><option value="2">2 liên</option><option value="1">1 liên</option>
       </Select></label>
+    </>
+  ) : vt ? (
+    <>
+      <Link className="btn" to="/van-tai?tab=chuyen">← Shipment</Link>
+      <PrintNowBtn n={tripN} title={tripN ? `Đơn vị vận tải đã in phiếu giao ${tripN} lần` : 'Chưa in phiếu giao hàng'} onClick={() => window.print()}>🖨 In / Lưu PDF</PrintNowBtn>
+      <label className="small">Số liên <Select value={nCopies} onChange={(e) => { const p = new URLSearchParams(params); p.set('lien', e.target.value); setParams(p, { replace: true }); }}>
+        <option value="3">3 liên (mặc định)</option><option value="2">2 liên</option><option value="1">1 liên</option>
+      </Select></label>
+      {m.groupId && <button className="btn" onClick={() => { const p = new URLSearchParams(params); if (alone) p.delete('rieng'); else p.set('rieng', '1'); setParams(p, { replace: true }); }}>
+        {alone ? `🚚 In chung cả xe (${m.groupOrders?.length || ''} đơn)` : `In riêng phiếu ${id}`}</button>}
+      {choice.select}
+      {m.fromTrip
+        ? <span className="small" style={{ color: '#b45309' }}>⚠ Kho chưa lập phiếu xuất: số lượng theo DO (dự kiến). Khi kho lập phiếu xuất, bấm lại 🖨 Phiếu giao hàng để in theo số thực xuất.</span>
+        : <span className="small">Theo phiếu xuất kho {m.groupMoves ? m.groupMoves.map((x) => x.id).join(', ') : m.id} · Shipment {vt}</span>}
     </>
   ) : (
     <>
@@ -163,7 +200,7 @@ export default function PrintMovement({ pick = false }) {
     return (
       <div className="tpl-screen">
         <div className="no-print toolbar label-toolbar">{toolbar}</div>
-        <div className="no-print" style={{ padding: '0 16px' }}><SlipPallet m={m} managed={managed} onSaved={reload} /></div>
+        {!vt && <div className="no-print" style={{ padding: '0 16px' }}><SlipPallet m={m} managed={managed} onSaved={reload} /></div>}
         <TplCopies key={`${choice.tpl.id}-${ver}`} tpl={choice.tpl} m={m} copies={COPIES.slice(0, nCopies)} pals={pals} />
       </div>
     );
@@ -285,7 +322,7 @@ export default function PrintMovement({ pick = false }) {
   return (
     <div className="print-page">
       <div className="no-print toolbar">{toolbar}</div>
-      {summary && <SlipPallet m={m} managed={managed} onSaved={reload} />}
+      {summary && !vt && <SlipPallet m={m} managed={managed} onSaved={reload} />}
       {inPal}
       {copies.map((c, i) => <div key={i} className={copies.length > 1 ? 'print-copy' : ''}><Body copy={c} /></div>)}
     </div>

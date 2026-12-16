@@ -27,6 +27,7 @@ import PrintPalletTags from './pages/stock/PrintPalletTags';
 import PalletIds from './pages/stock/PalletIds';
 import Release, { PrintRelease } from './pages/stock/Release';
 import PrintJob from './pages/transport/PrintJob';
+import PrintTripDelivery from './pages/transport/PrintTripDelivery';
 import Dashboard from './pages/Dashboard';
 import Orders from './pages/orders/Orders';
 import DispatchBoard from './pages/dispatch/Board';
@@ -101,6 +102,7 @@ export default function App() {
       <Route path="kho/kiem-ke/:id/in" element={<PrintCount />} />
       <Route path="kho/giai-chap/:id/in" element={<PrintRelease />} />
       <Route path="van-tai/job/:id/giao" element={<PrintJob />} />
+      <Route path="van-tai/chuyen/:id/giao" element={<PrintTripDelivery />} />
       {hasRole('bao_ve') && <Route path="xe/qr-cong" element={<GatePoster />} />}
       <Route element={<Layout />}>
         <Route index element={role === 'van_tai' || role === 'tpl' ? <Navigate to="/van-tai" /> : role === 'tai_xe' ? <Navigate to="/tai-xe" /> : <Dashboard />} />
