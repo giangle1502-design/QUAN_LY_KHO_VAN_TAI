@@ -5,7 +5,7 @@ import { catalogByKey, refLabel, refValue } from '../catalogs';
 import { QuickAdd } from './FormTools';
 import { fmtClock, fmtDate, fmtNum, normPlate } from '../lib/utils';
 import Select from './Select';
-import { addChoice, canChoose, editChoice, setFieldProp } from '../lib/fields';
+import { addChoice, canChoose, canDefault, editChoice, setFieldProp } from '../lib/fields';
 import { inclRateOf, isVatField, withVatChoices } from '../lib/vat';
 import { locWh, whFullName } from '../lib/whGroups';
 
@@ -73,7 +73,9 @@ export function ChoiceAdd({ field: f0, disabled, onAdded, children, value }) {
   const { role, canDesign, fieldsOf } = useApp();
   const [busy, setBusy] = useState(false);
   const can = !disabled && f.form && !f.fixedChoices && canChoose(f) && (canDesign || ['admin', 'kinh_doanh', 'ke_toan', 'thu_kho'].includes(role));
-  if (!can) return children;
+  // Nút ☆ đặt mặc định: cả ô chọn cố định (vd. Đơn vị tiền tệ) cũng đổi được mặc định
+  const canDef = !disabled && !!f.form && canDesign && canDefault(f);
+  if (!can && !canDef) return children;
   const add = async () => {
     const txt = window.prompt(`Thêm lựa chọn mới cho "${f.label}":`, '');
     const raw = String(txt ?? '').trim().replace(/%$/, '').trim();
@@ -106,16 +108,30 @@ export function ChoiceAdd({ field: f0, disabled, onAdded, children, value }) {
     catch (e) { window.alert(e.code === 'permission-denied' ? 'Chưa có quyền sửa danh sách chọn (cần quản trị).' : e.message); }
     setBusy(false);
   };
-  // Quản trị / người thiết kế biểu mẫu: đặt lựa chọn đang chọn làm mặc định (bấm lại = bỏ mặc định)
+  // Quản trị / người thiết kế biểu mẫu: đổi giá trị mặc định ngay tại ô (gợi ý sẵn giá trị đang chọn; để trống = bỏ mặc định)
   const isDef = cur !== '' && isDefault(f, cur);
+  const hasDef = f.default !== undefined && f.default !== '';
   const setDef = async () => {
     const num = ['number', 'percent', 'currency'].includes(f.type);
-    const next = isDef ? '' : num ? Number(cur) : cur;
     const sfx = f.type === 'percent' ? '%' : '';
-    if (!window.confirm(isDef ? `Bỏ mặc định "${cur}${sfx}" của "${f.label}"?` : `Đặt "${cur}${sfx}" làm giá trị mặc định của "${f.label}"? Đơn / phiếu lập mới sẽ tự điền giá trị này (người nhập vẫn đổi được).`)) return;
+    const optText = (f.options || []).map((o) => `${o}${sfx}`).join(', ');
+    const txt = window.prompt(`Giá trị mặc định của "${f.label}"${hasDef ? ` (đang là ${f.default}${sfx})` : ' (chưa có)'}.\n`
+      + `${optText ? `Chọn một trong: ${optText}.\n` : ''}Để trống = bỏ mặc định.`, cur !== '' && !isDef ? cur : hasDef ? String(f.default) : cur);
+    if (txt === null) return;
+    const raw = String(txt).trim().replace(/%$/, '').trim();
+    let next = '';
+    if (raw) {
+      const hit = (f.options || []).find((o) => String(o).toLowerCase() === raw.toLowerCase() || String(f.labels?.[o] || '').toLowerCase() === raw.toLowerCase());
+      if (num && !Number.isFinite(Number(raw))) return window.alert(`"${f.label}" là trường số, chỉ nhập được số.`);
+      if (f.options?.length && hit === undefined) return window.alert(`"${raw}${sfx}" chưa có trong danh sách. Bấm + để thêm trước, rồi đặt mặc định.`);
+      next = hit !== undefined ? hit : num ? Number(raw) : raw;
+    }
+    if (String(next) === (hasDef ? String(f.default) : '')) return;
     setBusy(true);
-    try { await setFieldProp(f, fieldsOf(f.form), { default: next, ...(f.vatFallback ? { options: f.options } : {}) }); }
-    catch (e) { window.alert(e.code === 'permission-denied' ? 'Chưa có quyền đặt mặc định (cần quản trị hoặc người thiết kế biểu mẫu).' : e.message); }
+    try {
+      await setFieldProp(f, fieldsOf(f.form), { default: next, ...(f.vatFallback ? { options: f.options } : {}) });
+      window.alert(next === '' ? `Đã bỏ mặc định của "${f.label}".` : `Đã đặt ${next}${sfx} làm mặc định của "${f.label}". Đơn / phiếu lập mới và dòng mới thêm sẽ tự điền giá trị này.`);
+    } catch (e) { window.alert(e.code === 'permission-denied' ? 'Chưa có quyền đặt mặc định (cần quản trị hoặc người thiết kế biểu mẫu).' : `Không lưu được mặc định: ${e.message}`); }
     setBusy(false);
   };
   // VAT 0% = giá đã gồm VAT: thuế suất thực dùng để tính ngược giá chưa VAT + tiền VAT
@@ -132,16 +148,16 @@ export function ChoiceAdd({ field: f0, disabled, onAdded, children, value }) {
   };
   return (
     <div className="cell-add">{children}
-      <button type="button" className="btn sm quick-add" disabled={busy} title={`Thêm lựa chọn mới cho ${f.label}`} onClick={add}>+</button>
-      {canDesign && cur && (
+      {can && <button type="button" className="btn sm quick-add" disabled={busy} title={`Thêm lựa chọn mới cho ${f.label}`} onClick={add}>+</button>}
+      {canDef && (
         <button type="button" className={'btn sm quick-add' + (isDef ? ' on' : '')} disabled={busy} onClick={setDef}
-          title={isDef ? `"${cur}" đang là mặc định của ${f.label} — bấm để bỏ mặc định` : `Đặt "${cur}" làm mặc định của ${f.label}`}>{isDef ? '★' : '☆'}</button>
+          title={`Đổi giá trị mặc định của ${f.label}${hasDef ? ` (đang là ${f.default}${f.type === 'percent' ? '%' : ''})` : ''}`}>{isDef ? '★' : '☆'}</button>
       )}
       {canDesign && vat && Number(cur) === 0 && cur !== '' && (
         <button type="button" className="btn sm quick-add" disabled={busy} onClick={setIncl}
           title={`0% = giá đã gồm VAT. Đang tính ngược theo ${inclRateOf(f)}% — bấm để đổi thuế suất`}>{inclRateOf(f)}%↺</button>
       )}
-      {cur && (f.options || []).some((o) => String(o) === cur) && (
+      {can && cur && (f.options || []).some((o) => String(o) === cur) && (
         <button type="button" className="btn sm quick-add" disabled={busy} title={`Sửa / xóa lựa chọn "${cur}"`} onClick={edit}>✏</button>
       )}
     </div>

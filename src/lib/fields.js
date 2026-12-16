@@ -246,5 +246,9 @@ export async function clearChoices(...forms) {
 export async function setFieldProp(f, all, patch) {
   const { doc, setDoc } = await import('firebase/firestore');
   const { db } = await import('../firebase');
-  await setDoc(doc(db, 'settings', 'fields'), { [f.form]: toStored(all.map((y) => (y.key === f.key ? { ...y, ...patch } : y))) }, { merge: true });
+  const list = toStored(all.map((y) => (y.key === f.key ? { ...y, ...patch } : y)))
+    // Bỏ mặc định của trường có sẵn (vd. Đơn vị tiền tệ = VNĐ): lưu '' để không quay lại mặc định trong code
+    .map((o) => (o.key === f.key && patch.default === '' && f.builtin ? { ...o, default: '' } : o));
+  // Firestore không nhận undefined: bỏ hết trước khi ghi
+  await setDoc(doc(db, 'settings', 'fields'), { [f.form]: JSON.parse(JSON.stringify(list)) }, { merge: true });
 }
