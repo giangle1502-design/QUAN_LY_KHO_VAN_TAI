@@ -271,6 +271,9 @@ export const CATALOGS = [
       { key: 'bySupplier', label: 'Vị trí theo mã khách hàng / NCC', type: 'checkbox',
         help: 'Tích với Kho Mua nội địa: mỗi NCC / khách để hàng ở kho riêng họ thuê, nên vị trí đặt tên "Mã NCC - Vị trí" (VD OPEC - KHO1, ADONG - KHO1). '
           + 'Phiếu nhập vào kho này chỉ hiện vị trí của đúng NCC / khách trên phiếu, thêm vị trí mới ngay trên phiếu nhập. Chưa đặt: Kho chung có chữ "nội địa" = có' },
+      { key: 'autoPartyLoc', label: 'Mỗi khách / NCC 1 vị trí tự động (Mã kho - Mã KH/NCC)', type: 'checkbox',
+        help: 'Tích với KHO KHÁCH HÀNG (hàng mượn của khách, PO loại POM): phiếu nhập không phải chọn / thêm vị trí, app tự dùng vị trí "Mã kho chung - Mã KH/NCC" '
+          + '(VD KHOKHACHHANG - BBDD), chưa có thì tự tạo. Chưa đặt: Kho chung có chữ "khách hàng" trong mã / tên = có' },
       { key: 'isPort', label: 'Kho cảng (PO cần phân bổ)', type: 'checkbox',
         help: 'Tích với kho cảng: PO nhập về kho này hiện trạng thái phân bổ (Chưa phân bổ / Phân bổ 1 phần). PO về kho khác (VD kho Đức Hòa) không cần phân bổ → Hoàn thành. Chưa tích kho nào thì tự nhận kho có chữ "Cảng" trong mã / tên' },
       { key: 'poReceive', label: 'Nhận hàng mua (PO)', type: 'checkbox',

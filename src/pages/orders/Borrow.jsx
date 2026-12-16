@@ -13,11 +13,8 @@ const t = (v) => fmtNum(Number(v) || 0);
 // - SO trả (TMK): PO mượn gốc, nút ✔ Complete → đóng SO trả, PO mượn thành POK và mở form PO để nhập giá mua lại
 export default function BorrowBox({ o, canManage }) {
   const { email, name } = useApp();
-  const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [ask, setAsk] = useState(false);
-  const [reason, setReason] = useState('');
   const tried = useRef('');
   const po = isBorrowPO(o);
   const tmk = isBorrowReturnSO(o);
@@ -43,35 +40,48 @@ export default function BorrowBox({ o, canManage }) {
         {o.returnSoId ? <>· SO trả hàng: <Link className="mono" to={`/don-hang?tab=SO&q=${o.returnSoId}`}>{o.returnSoId}</Link></> : <span className="small">· chưa có SO trả (app tự lập khi nhập kho xong)</span>}
         {need && <span className="small" style={{ color: 'var(--amber)' }}> · số đã nhận chưa khớp SO trả</span>}
         {canManage && need && <button type="button" className="btn sm" style={{ marginLeft: 8 }} disabled={busy} onClick={sync}>↩ {o.returnSoId ? 'Cập nhật' : 'Lập'} SO trả hàng</button>}
-        <div className="small">Hàng mượn nằm ở kho KHO KHÁCH HÀNG, vị trí theo mã khách. Trả hàng: mở SO trả, lập DO → phiếu xuất. Không trả được: bấm ✔ Complete trên SO trả, PO này chuyển thành mua lại (POK).</div>
+        <div className="small">Hàng mượn nằm ở KHO KHÁCH HÀNG, vị trí "Mã kho - Mã khách". Nhập kho xong app tự lập SO trả + DO trả (kho để trống) ở <Link to="/don-hang?tab=DO&loai=TMK">Danh sách DO chờ trả khách</Link>. Không trả được: bấm ✔ Complete, PO này chuyển thành mua lại (POK).</div>
         <ErrorBox error={err} />
       </div>
     );
   }
   const x = orderTotals(o);
-  const open = ['open', 'partial'].includes(o.status);
-  const go = async () => {
-    setErr(''); setBusy(true);
-    try {
-      const poId = await completeBorrowReturn(o.id, reason, { email, name });
-      navigate(`/don-hang?tab=PO&q=${encodeURIComponent(poId)}&edit=${encodeURIComponent(poId)}&kind=POK`);
-    } catch (e) { setErr(e.message); setBusy(false); }
-  };
   return (
     <div className="card" style={{ padding: 10, marginBottom: 10 }}>
       <b>🤝 SO trả hàng mượn của khách</b> · PO mượn: <Link className="mono" to={`/don-hang?tab=PO&q=${o.borrowPoId}`}>{o.borrowPoId}</Link>
       {' · '}đã trả {t(x.done)} / {t(x.qty)} kg
-      <div className="small">Đổi mã, đổi giá, đổi số lượng: bấm ✏️ Sửa đơn. Có hàng thì lập DO → phiếu xuất như SO thường.</div>
-      {canManage && open && !ask && <button type="button" className="btn sm" style={{ marginTop: 6 }} onClick={() => setAsk(true)}
-        title="Không trả được hàng: đóng SO trả, PO mượn chuyển thành mua lại của khách (POK)">✔ Complete: không trả nữa, chuyển thành mua lại</button>}
-      {ask && (
-        <div className="form-actions" style={{ justifyContent: 'flex-start', flexWrap: 'wrap', marginTop: 6 }}>
-          <span className="small">Đóng SO trả (còn {t(x.left)} kg không trả), <b>{o.borrowPoId}</b> chuyển thành <b>POK - Mua lại của khách</b>, rồi mở PO để nhập giá.</span>
-          <input placeholder="Lý do (không bắt buộc)" value={reason} onChange={(e) => setReason(e.target.value)} />
-          <button type="button" className="btn primary sm" disabled={busy} onClick={go}>Xác nhận Complete</button>
-          <button type="button" className="btn sm" disabled={busy} onClick={() => setAsk(false)}>Thôi</button>
-        </div>
-      )}
+      <div className="small">DO trả nằm ở <Link to="/don-hang?tab=DO&loai=TMK">Danh sách DO chờ trả khách</Link>. Có tồn thì lập phiếu xuất từ DO (trả đúng mã, hoặc 🔁 Đổi mã trên phiếu xuất). Đổi giá / số lượng: ✏️ Sửa đơn.</div>
+      {canManage && <CompleteBorrow so={o} />}
+      <ErrorBox error={err} />
+    </div>
+  );
+}
+
+// ✔ Complete SO / DO trả hàng mượn: không trả nữa → đóng SO trả + DO trả, PO mượn thành POK, mở form PO để nhập giá mua lại
+export function CompleteBorrow({ so, sm = true }) {
+  const { email, name } = useApp();
+  const navigate = useNavigate();
+  const [ask, setAsk] = useState(false);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  if (!isBorrowReturnSO(so) || !['open', 'partial'].includes(so.status)) return null;
+  const x = orderTotals(so);
+  const go = async () => {
+    setErr(''); setBusy(true);
+    try {
+      const poId = await completeBorrowReturn(so.id, reason, { email, name });
+      navigate(`/don-hang?tab=PO&q=${encodeURIComponent(poId)}&edit=${encodeURIComponent(poId)}&kind=POK`);
+    } catch (e) { setErr(e.message); setBusy(false); }
+  };
+  if (!ask) return <button type="button" className={'btn' + (sm ? ' sm' : '')} style={{ marginTop: 4 }} onClick={() => setAsk(true)}
+    title="Không trả được hàng: đóng SO / DO trả, PO mượn chuyển thành mua lại của khách (POK)">✔ Complete (chuyển mua lại)</button>;
+  return (
+    <div className="form-actions" style={{ justifyContent: 'flex-start', flexWrap: 'wrap', marginTop: 6 }} onClick={(e) => e.stopPropagation()}>
+      <span className="small">Đóng {so.id} và DO trả (còn {t(x.left)} kg không trả), <b>{so.borrowPoId}</b> chuyển thành <b>POK - Mua lại của khách</b>, rồi mở PO để nhập giá.</span>
+      <input placeholder="Lý do (không bắt buộc)" value={reason} onChange={(e) => setReason(e.target.value)} />
+      <button type="button" className="btn primary sm" disabled={busy} onClick={go}>Xác nhận Complete</button>
+      <button type="button" className="btn sm" disabled={busy} onClick={() => setAsk(false)}>Thôi</button>
       <ErrorBox error={err} />
     </div>
   );

@@ -49,13 +49,19 @@ export const noCapacity = (whOrGroup) => {
 // nên vị trí = "Mã NCC - Vị trí" để biết tồn của NCC nào. Ô "Vị trí theo mã khách hàng / NCC" của Kho chung (hoặc kho lẻ);
 // chưa đặt: Kho chung / kho có chữ "nội địa" trong mã / tên = có
 const isNoiDia = (g) => { const t = String(`${g?.code || ''} ${g?.name || ''}`).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toUpperCase(); return t.includes('NOIDIA') || t.includes('NOI DIA'); };
-export const locByParty = (wh) => {
+// Kho KHÁCH HÀNG (hàng mượn của khách, LE 16/12/2026): mã / tên có chữ "khách hàng"
+const isKhachHang = (g) => { const t = String(`${g?.code || ''} ${g?.name || ''}`).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toUpperCase(); return t.includes('KHACHHANG') || t.includes('KHACH HANG'); };
+const whFlag = (wh, key, guess) => {
   if (!wh) return false;
   const g = groups.get(wh) || byWh.get(wh);
-  if (g) return typeof g.bySupplier === 'boolean' ? g.bySupplier : isNoiDia(g);
+  if (g) return g[key] === true || (typeof g[key] !== 'boolean' && guess(g));
   const w = whRows.get(wh);
-  return typeof w?.bySupplier === 'boolean' ? w.bySupplier : isNoiDia(w || { code: wh });
+  return w?.[key] === true || (typeof w?.[key] !== 'boolean' && guess(w || { code: wh }));
 };
+// Mỗi khách / NCC đúng 1 vị trí tự động "Mã kho chung - Mã KH/NCC" (KHO KHÁCH HÀNG): phiếu nhập không chọn / thêm vị trí
+export const autoPartyLoc = (wh) => whFlag(wh, 'autoPartyLoc', isKhachHang);
+export const autoPartyLocCode = (wh, party) => `${locWh(wh)}${PARTY_SEP}${String(party || '').trim()}`;
+export const locByParty = (wh) => whFlag(wh, 'bySupplier', (g) => isNoiDia(g) || isKhachHang(g)) || autoPartyLoc(wh);
 // Nhập kho chỉ hiện vị trí trống / đang chứa cùng mã hàng (LE 16/12/2026, Kho chung Đức Hòa): vị trí chứa mã khác ẩn khỏi ô chọn vị trí
 // trên phiếu nhập / thủ kho nhận hàng. Muốn dồn 2 mã vào 1 vị trí thì xem Tồn kho theo vị trí rồi gõ mã vị trí.
 // Ô "Nhập kho chỉ hiện vị trí trống / cùng mã" của Kho chung (hoặc kho lẻ); chưa đặt: kho chung có tính sức chứa = có

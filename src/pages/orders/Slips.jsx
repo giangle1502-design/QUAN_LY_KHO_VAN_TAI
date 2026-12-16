@@ -9,6 +9,7 @@ import { useApp } from '../../context/AppContext';
 import { useCollection, useOrders, usePendingIn, useWaitingOut } from '../../lib/hooks';
 import { OPEN_PLAN, isSalePlan, planLeft, plannedByLine, usePlans } from '../../lib/shipPlans';
 import { DrtFromMove } from './Returns';
+import { CompleteBorrow } from './Borrow';
 import { DO_SOURCES, doSource, orderTypeOf, useSlips } from '../../lib/slips';
 import { leftKg, lineShip, lineWh, lineTo, orderTotals, OPEN_STATUSES, stoRoute, transitKg } from '../../lib/orders';
 import { stepOf } from '../../lib/moveCodes';
@@ -45,7 +46,9 @@ export default function SlipList({ kind, loai = '' }) {
   const scope = useOpScope();
   const [oTypePref, setOType] = usePref(`slips:${kind}:type`, '');
   // Mở từ nhóm Chuyển kho (?loai=STO): chỉ STO; mở từ nhóm Bán / Mua: theo lựa chọn đã nhớ
-  const [oTypeUrl, setOTypeUrl] = useState(loai);
+  // ?loai=TMK: Danh sách DO chờ trả khách (DO của SO trả hàng mượn, LE 16/12/2026)
+  const borrowOnly = isDO && loai === 'TMK';
+  const [oTypeUrl, setOTypeUrl] = useState(borrowOnly ? '' : loai);
   const oType = oTypeUrl || oTypePref;
   const [fStep, setFStep] = usePref(`slips:${kind}:step`, isDO ? '' : 'doing');
   const [fSrc, setFSrc] = useState('');
@@ -181,6 +184,7 @@ export default function SlipList({ kind, loai = '' }) {
       .filter((r) => !scope.cos.length || scope.inCo(r.o?.company) || scope.inCo(r.m.company) || (r.m.lines || []).some((l) => scope.inCo(l.company)))
       .filter((r) => !scope.locs.length || (r.m.lines || []).some((l) => scope.inLoc(r.m.warehouse, l.location)))
       .filter((r) => !salesOnly || r.o || (isDO && !r.m.orderId)) // Sale chỉ thấy phiếu của đơn mình phụ trách (và phiếu xuất không theo đơn)
+      .filter((r) => !borrowOnly || r.o?.orderKind === 'TMK')
       .filter((r) => !oType || r.type === oType)
       .filter((r) => !fStep || bucketOf(r) === fStep)
       .filter((r) => !fSrc || r.src?.key === fSrc)
@@ -216,6 +220,10 @@ export default function SlipList({ kind, loai = '' }) {
   const actions = (r) => {
     const m = r.m;
     // DO chuyển pháp nhân (SO CPN): kế toán cũng lập phiếu xuất (đổi chủ hàng tại chỗ)
+    if (r.virtual === 'plan' && r.o?.orderKind === 'TMK') return (
+      <>{(hasRole('thu_kho') || isAdmin) && <Link className="btn sm primary" to={`/kho/out?plan=${r.plan.id}`} title="Có tồn: lập phiếu xuất trả khách (đúng mã, hoặc 🔁 Đổi mã trên phiếu xuất)">📤 Lập phiếu xuất trả</Link>}
+        {(isAdmin || hasRole('ke_toan', 'kinh_doanh')) && <CompleteBorrow so={r.o} />}</>
+    );
     if (r.virtual === 'plan') return hasRole('thu_kho') || (r.plan.legal && hasRole('ke_toan')) ? r.ships.map((sc) => <Link key={sc} className="btn sm primary" to={`/kho/out?plan=${r.plan.id}&ship=${encodeURIComponent(sc)}`}>📤 Lập phiếu xuất{r.ships.length > 1 ? ` (${sc || 'chưa có mã giao'})` : ''}</Link>) : null;
     if (r.virtual === 'sale') return hasRole('ke_toan') ? <Link className="btn sm primary" to={`/du-kien-xuat?xac-nhan=${r.plan.id}`}>✔ Xác nhận DO</Link> : null;
     // SO chưa có DO: chỉ lập DO (kế toán kho), không lập phiếu xuất thẳng từ SO; STO vẫn lập phiếu xuất
@@ -314,7 +322,8 @@ export default function SlipList({ kind, loai = '' }) {
   return (
     <div>
       <p className="small" style={{ marginTop: 0 }}>
-        {isDO ? <>Mọi SO phải qua DO rồi mới lập phiếu xuất. SO chưa có DO: kế toán kho bấm <b>📝 Lập DO</b> (chọn dòng, số lượng, mã giao, kho xuất, vận tải). Dự kiến của Sale (<Link to="/du-kien-xuat">Dự kiến xuất kho</Link>): kế toán kho bấm <b>✔ Xác nhận DO</b> để chọn kho, vận tải. DO đã có: kho bấm <b>📤 Lập phiếu xuất</b> ngay trên dòng. Phiếu xuất đã lập nằm ở đây với đủ tình trạng; khách trả hàng thì bấm <b>↩ Trả hàng</b> ở dòng phiếu xuất. STO vẫn lập phiếu xuất thẳng.</>
+        {borrowOnly ? <>🤝 <b>Danh sách DO chờ trả khách</b>: DO trả hàng mượn của khách, app tự lập khi nhập kho PO mượn (POM), kho để trống. Khi có tồn: bấm <b>📤 Lập phiếu xuất trả</b> chọn kho, trả đúng mã hoặc <b>🔁 Đổi mã</b> trên phiếu xuất. Không trả được: bấm <b>✔ Complete</b>, PO mượn chuyển thành mua lại (POK) để nhập giá.</>
+          : isDO ? <>Mọi SO phải qua DO rồi mới lập phiếu xuất. SO chưa có DO: kế toán kho bấm <b>📝 Lập DO</b> (chọn dòng, số lượng, mã giao, kho xuất, vận tải). Dự kiến của Sale (<Link to="/du-kien-xuat">Dự kiến xuất kho</Link>): kế toán kho bấm <b>✔ Xác nhận DO</b> để chọn kho, vận tải. DO đã có: kho bấm <b>📤 Lập phiếu xuất</b> ngay trên dòng. Phiếu xuất đã lập nằm ở đây với đủ tình trạng; khách trả hàng thì bấm <b>↩ Trả hàng</b> ở dòng phiếu xuất. STO vẫn lập phiếu xuất thẳng.</>
           : <>Danh sách hàng nhập: PO / STO / SO trả hàng (DRT) đã lập phiếu nhập kho (chờ thủ kho nhận hoặc đã nhập), STO kho đi đã xuất nhưng chưa lập phiếu nhập, và DRT chưa lập phiếu nhập. Sửa / hủy phiếu thì số đã nhận, còn phải nhập của đơn cập nhật lại.</>}
       </p>
       <div className="stats">

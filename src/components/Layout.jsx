@@ -143,6 +143,7 @@ export default function Layout() {
       { to: '/du-kien-xuat', ico: '📅', label: 'Dự kiến xuất kho (Sale)' },
       { to: '/kho/out', cls: srcTab(false), ico: '📤', label: 'Lập phiếu xuất kho', show: hasRole('thu_kho') },
       { to: '/don-hang?tab=DO', cls: slipTab('DO', ''), ico: '🚚', label: 'Danh sách đơn hàng xuất kho DO' },
+      { to: '/don-hang?tab=DO&loai=TMK', cls: slipTab('DO', 'TMK'), ico: '🤝', label: 'Danh sách DO chờ trả khách' },
       { to: '/xe/giao-hang', ico: '✅', label: 'Xác nhận giao hàng', show: hasRole('van_tai') },
       { to: '/don-hang?tab=DRT', cls: orderTab('DRT'), ico: '↩️', label: 'Danh sách SO trả hàng (DRT)' },
       { to: '/kho/in?src=so', cls: srcTab('so'), ico: '↩️', label: 'Thu hồi / khách trả hàng (MVT 651)', show: isAdmin },
