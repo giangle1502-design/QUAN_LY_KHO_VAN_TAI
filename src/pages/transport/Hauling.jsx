@@ -29,7 +29,7 @@ import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { JobCostModal, JobModal } from './JobBits';
 import { leaveJob } from '../../lib/jobs';
 import { carrierCodeOf } from '../../lib/carrierCode';
-import { byAllocMap, customsOfTrip } from '../../lib/customs';
+import { byAllocMap, customsOfConts, customsOfTrip } from '../../lib/customs';
 import { CustomsInfo } from '../../components/CustomsBits';
 
 // Vận chuyển theo chuyến: đơn cần chia xe → chuyến xe (tài xế xác nhận từng bước) → chi phí & cước
@@ -246,8 +246,11 @@ function TripList({ trips, priv, orders = [] }) {
   // Khai Hải Quan (kho Cảng): Mã EIR, lệnh hạ rỗng + nút Copy thông tin cont gửi tài xế
   const customsAll = useCollection('customsConts').rows;
   const hqByAlloc = useMemo(() => byAllocMap(customsAll), [customsAll]);
+  // Theo dòng kế hoạch của chuyến, thêm theo số cont (chuyến STO / không gắn kế hoạch – LE 16/12/2026)
   const hqOf = (t) => {
-    return customsOfTrip(t, hqByAlloc);
+    const m = new Map(customsOfTrip(t, hqByAlloc).map((c) => [c.id, c]));
+    for (const c of customsOfConts(contsOf(t), customsAll, t.plannedDate || t.createdAt)) if (!m.has(c.id) && c.status === 'done') m.set(c.id, c);
+    return [...m.values()];
   };
   const contLine = (t) => {
     const cs = contsOf(t);

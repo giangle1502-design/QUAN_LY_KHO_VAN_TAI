@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { useCollection } from '../../lib/hooks';
-import { CUSTOMS_LANES, CUSTOMS_ST, recallCustoms, syncCustomsDoc } from '../../lib/customs';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { db } from '../../firebase';
+import { CUSTOMS_LANES, CUSTOMS_ST, carrierConts, recallCustoms, syncCustomsDoc } from '../../lib/customs';
 import { whLabel } from '../../lib/whGroups';
 import { exportSheets } from '../../lib/excel';
 import { fmtDate, fmtNum, norm, today } from '../../lib/utils';
@@ -18,6 +20,8 @@ import { ReportTable, toSheet } from '../reports/Reports';
 // Đơn vị khai HQ (Đơn vị vận tải tick "Khai dịch vụ Hải Quan") chỉ thấy cont gửi cho mình: nhập Mã EIR, lệnh hạ rỗng,
 // đính kèm phiếu hạ rỗng; lấy cont khác thì sửa số cont; không lấy được thì báo về kế hoạch.
 // Kế toán / quản trị thấy tất cả, thu hồi yêu cầu gửi nhầm, copy thông tin cont gửi tài xế.
+// Đơn vị vận tải được chỉ định chở cont (LE 16/12/2026): chỉ xem cont của mình (EIR, PDF lệnh hạ rỗng, nơi / hạn hạ rỗng,
+// hạn lưu bãi) và gửi tài xế của mình; không thấy phí tờ khai, không nhập EIR.
 // ============================================================================
 
 const n = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? 0 : Number(v));
@@ -43,10 +47,19 @@ export default function Customs() {
   const user = { email, name };
   const office = isAdmin || hasRole('ke_toan', 'kinh_doanh');
   const agentMode = role === 'van_tai' && carrierDoc?.customsService === true;
+  // Mọi đơn vị vận tải: thấy cont cần EIR mình được chỉ định chở
+  const carrierMode = !office && role === 'van_tai' && !!myCarrier;
+  const carrierOnly = carrierMode && !agentMode;
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') ?? 'waiting';
-  const { rows: all, error } = useCollection(office || agentMode ? 'customsConts' : '');
-  const allocs = useCollection(office || agentMode ? 'allocations' : '').rows;
+  const tab = params.get('tab') ?? (carrierOnly ? 'done' : 'waiting');
+  const { rows: all, error } = useCollection(office || carrierMode ? 'customsConts' : '');
+  const allocs = useCollection(office || carrierMode ? 'allocations' : '').rows;
+  const [myTrips, setMyTrips] = useState([]);
+  const [myOrders, setMyOrders] = useState([]);
+  useEffect(() => (carrierMode ? onSnapshot(query(collection(db, 'trips'), where('carrier', '==', myCarrier)),
+    (s) => setMyTrips(s.docs.map((d) => ({ ...d.data(), id: d.id }))), () => setMyTrips([])) : undefined), [carrierMode, myCarrier]);
+  useEffect(() => (carrierMode ? onSnapshot(query(collection(db, 'orders'), where('carriers', 'array-contains', myCarrier)),
+    (s) => setMyOrders(s.docs.map((d) => d.data())), () => setMyOrders([])) : undefined), [carrierMode, myCarrier]);
   const allocMap = useMemo(() => new Map(allocs.map((a) => [a._id, a])), [allocs]);
   const carriers = useCollection('carriers').rows;
   const [co, setCo] = useState('');
@@ -59,7 +72,22 @@ export default function Customs() {
   const [err, setErr] = useState('');
   useCustomsSync(all, office && (isAdmin || hasRole('ke_toan')), user);
 
-  const mine = useMemo(() => all.filter((c) => (agentMode && !office ? c.agent === myCarrier : true)), [all, agentMode, office, myCarrier]);
+  const mine = useMemo(() => {
+    if (office) return all;
+    const ids = new Set(carrierConts(all, myCarrier, { allocMap, trips: myTrips, orders: myOrders }).map((c) => c.id));
+    return all.filter((c) => (agentMode && c.agent === myCarrier) || ids.has(c.id));
+  }, [all, agentMode, office, myCarrier, allocMap, myTrips, myOrders]);
+  // Số xe chuyến của đơn vị chở cont này (điều phối copy gửi tài xế qua Zalo: có luôn số xe)
+  const plateOf = (c) => {
+    if (!carrierMode) return '';
+    const ids = new Set(c.allocIds || []);
+    const k = String(c.contNo || '').toUpperCase();
+    const t = myTrips.find((x) => x.status !== 'cancelled' && x.plate && ([...(x.allocIds || []), ...(x.lines || []).map((l) => l.allocId)].some((id) => ids.has(id))
+      || (k && String([x.contNo, ...(x.lines || []).map((l) => l.contNo)].join(',')).toUpperCase().split(/[,;\n]+/).map((y) => y.trim()).includes(k))));
+    return t?.plate || '';
+  };
+  // Phí tờ khai chỉ đơn vị khai HQ của cont + văn phòng thấy
+  const seesFee = (c) => office || (agentMode && c.agent === myCarrier);
   const count = (st) => mine.filter((c) => (st ? c.status === st : c.status !== 'recalled')).length;
   const rows = useMemo(() => {
     const f = norm(q);
@@ -74,12 +102,13 @@ export default function Customs() {
           from: whLabel(c.fromWarehouse) + (c.fromLocation ? ` · ${c.fromLocation}` : ''),
           stLabel: CUSTOMS_ST[c.status]?.label || c.status, changed: c.contNoSent && c.contNo !== c.contNoSent ? c.contNoSent : '',
           sentDay: String(c.sentAt || '').slice(0, 10), filesN: (c.files || []).length,
-          laneLabel: CUSTOMS_LANES[c.customsLane]?.label || '', fee: c.customsFee ?? null,
+          laneLabel: seesFee(c) ? CUSTOMS_LANES[c.customsLane]?.label || '' : '', fee: seesFee(c) ? c.customsFee ?? null : null,
+          customsLane: seesFee(c) ? c.customsLane : '', customsFeeNote: seesFee(c) ? c.customsFeeNote : '',
         };
       })
       .filter((r) => !f || norm([r.contNo, r.contNoSent, r.eir, r.bct, r.po, r.tk, r.items, r.agent, r.dest, r.from, r.orders, r.supplier, r.emptyReturn].join(' ')).includes(f))
       .sort((a, b) => String(a.demurrageDate || '9999').localeCompare(String(b.demurrageDate || '9999')) || String(b.sentAt).localeCompare(String(a.sentAt)));
-  }, [mine, tab, co, agentF, q]);
+  }, [mine, tab, co, agentF, q]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const recall = async (c) => {
     if (!window.confirm(`Thu hồi yêu cầu khai HQ cont ${c.contNo || ''}? Đơn vị khai HQ sẽ không thấy cont này nữa.`)) return;
@@ -91,7 +120,7 @@ export default function Customs() {
   const samePo = (r) => mine.filter((c) => c.status === 'waiting' && c.agent === r.agent && (c.bcts || c.poIds || []).some((b) => (r.bcts || r.poIds || []).includes(b)));
   const togglePick = (id) => setPick((s0) => { const x = new Set(s0); if (x.has(id)) x.delete(id); else x.add(id); return x; });
   const picked = mine.filter((c) => pick.has(c.id) && c.status === 'waiting' && canAgent(c));
-  const COLS = [
+  const ALL_COLS = [
     { key: 'pick', label: '☑ Chọn', excel: () => '', render: (r) => (r.status === 'waiting' && canAgent(r) ? <input type="checkbox" checked={pick.has(r.id)} onChange={() => togglePick(r.id)} title="Chọn để nhập EIR nhiều cont 1 lần" /> : null) },
     { key: 'stLabel', label: 'Tình trạng', nowrap: true, render: (r) => <CustomsBadge st={r.status} /> },
     { key: 'act', label: 'Thao tác', excel: () => '', render: (r) => (
@@ -101,7 +130,7 @@ export default function Customs() {
         {canAgent(r) && r.status === 'waiting' && <button className="btn sm danger" onClick={() => setModal({ c: r, mode: 'fail' })}>✖ Không lấy được</button>}
         {canAgent(r) && r.status === 'done' && <button className="btn sm" onClick={() => setModal({ c: r, mode: 'eir' })}>✎ Sửa EIR</button>}
         {(canAgent(r) || office) && r.status !== 'recalled' && <button className={'btn sm' + (r.fee == null ? '' : ' ghost')} title="Luồng khai + phí khai tờ khai" onClick={() => setFeeC(r)}>💵 {r.fee == null ? 'Phí tờ khai' : 'Sửa phí'}</button>}
-        {r.status === 'done' && <ContShare c={r} carrier={r.carrier} />}
+        {r.status === 'done' && <ContShare c={r} plate={plateOf(r)} carrier={carrierMode && r.agent !== myCarrier ? myCarrier : r.carrier} />}
         {office && r.status === 'waiting' && <button className="btn sm ghost" onClick={() => recall(r)}>↩ Thu hồi</button>}
       </span>) },
     { key: 'contNo', label: 'Số cont', nowrap: true, render: (r) => <><b className="mono cont-no">{r.contNo || '–'}</b>{r.contType ? <div className="small">{r.contType}</div> : null}
@@ -135,18 +164,22 @@ export default function Customs() {
     { key: 'sentByName', label: 'Người gửi', hideDefault: true },
     { key: 'doneAt', label: 'Ngày có EIR', nowrap: true, hideDefault: true, render: (r) => fmtTime(r.doneAt), excel: (r) => fmtTime(r.doneAt), sortVal: (r) => r.doneAt || '' },
   ];
+  // Đơn vị vận tải (không khai HQ): chỉ xem, không có cột chọn / phí khai; nơi + hạn hạ rỗng hiện sẵn
+  const HIDE_CARRIER = ['pick', 'laneLabel', 'fee', 'customsFeeNote', 'sentByName'];
+  const COLS = carrierOnly ? ALL_COLS.filter((c) => !HIDE_CARRIER.includes(c.key)).map((c) => (['emptyReturn', 'emptyDeadline'].includes(c.key) ? { ...c, hideDefault: false } : c)) : ALL_COLS;
   const agents = carriers.filter((c) => c.customsService === true);
-  if (!office && !agentMode) return <div className="card">Chỉ kế toán, quản trị và đơn vị khai Hải Quan dùng mục này.</div>;
+  if (!office && !carrierMode) return <div className="card">Chỉ kế toán, quản trị và đơn vị vận tải dùng mục này.</div>;
   return (
     <div>
       <div className="page-head">
-        <h1>🛃 Khai Hải Quan – lấy EIR</h1>
+        <h1>{carrierOnly ? '🛃 EIR cont được giao' : '🛃 Khai Hải Quan – lấy EIR'}</h1>
         <div className="actions">
           <button className="btn" onClick={() => exportSheets(`Khai_HQ_${today()}`, { 'Khai HQ': toSheet(COLS, rows) })}>⬇ Excel</button>
           <CloseButton />
         </div>
       </div>
-      <p className="hint">Chỉ cont hàng ở <b>kho Cảng</b> (kế toán gửi từ Kế hoạch phân bổ). Lấy đúng cont: bấm <b>🧾 Nhập EIR</b>, nhập Mã EIR và đính kèm <b>file PDF Lệnh hạ rỗng</b>. Lấy cont khác: chọn <b>Lấy cont khác</b> và sửa số cont. Không lấy được: bấm <b>✖ Không lấy được</b>, cont quay về kế hoạch phân bổ.</p>
+      {carrierMode && <p className="hint"><b>Cont bạn được giao chở</b> (kế hoạch phân bổ, đơn SO / STO hoặc chuyến của đơn vị): khi đã có EIR, bấm <b>📋 Copy thông tin cont</b> / <b>⬇ Tải PDF</b> (máy tính) hoặc <b>📤 Gửi tài xế</b> (điện thoại) để gửi Mã EIR + lệnh hạ rỗng cho tài xế qua Zalo. Thông tin chỉ xem, không sửa được.</p>}
+      {!carrierOnly && <p className="hint">Chỉ cont hàng ở <b>kho Cảng</b> (kế toán gửi từ Kế hoạch phân bổ). Lấy đúng cont: bấm <b>🧾 Nhập EIR</b>, nhập Mã EIR và đính kèm <b>file PDF Lệnh hạ rỗng</b>. Lấy cont khác: chọn <b>Lấy cont khác</b> và sửa số cont. Không lấy được: bấm <b>✖ Không lấy được</b>, cont quay về kế hoạch phân bổ.</p>}
       <div className="seg wrap" style={{ marginBottom: 8 }}>
         {TABS.map(([k, l]) => <button key={k} type="button" className={tab === k ? 'on' : ''} onClick={() => setParams(k ? { tab: k } : { tab: '' })}>{l} ({count(k)})</button>)}
       </div>
@@ -157,7 +190,7 @@ export default function Customs() {
         <input type="search" style={{ flex: 1, minWidth: 260 }} placeholder="🔎 Số cont, Mã EIR, Số PO (Bộ CT), tờ khai, mã hàng, nơi giao…" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       <ErrorBox error={error || err} />
-      <ReportTable id="khai-hq" cols={COLS} rows={rows} defaultSort={[]} empty={tab === 'waiting' ? 'Không có cont nào chờ khai Hải Quan.' : 'Không có dữ liệu.'} />
+      <ReportTable id={carrierOnly ? 'khai-hq-vt' : 'khai-hq'} cols={COLS} rows={rows} defaultSort={[]} empty={carrierOnly ? 'Chưa có cont cần EIR nào được giao cho đơn vị của bạn.' : tab === 'waiting' ? 'Không có cont nào chờ khai Hải Quan.' : 'Không có dữ liệu.'} />
       {bulk && <BulkEirModal list={bulk} onClose={(ok) => { setBulk(null); if (ok) setPick(new Set()); }} />}
       {feeC && <CustomsFeeModal c={feeC} onClose={() => setFeeC(null)} />}
       {modal && <EirModal c={modal.c} mode={modal.mode} allocMap={allocMap} onClose={() => setModal(null)} />}

@@ -405,7 +405,9 @@ export default function Layout() {
         </nav>
         ) : role === 'van_tai' ? (
         <nav>
-          {carrierDoc?.customsService === true && <NavLink to="/khai-hai-quan" onClick={close}><span className="ico">🛃</span>Chờ khai Hải Quan</NavLink>}
+          {carrierDoc?.customsService === true
+            ? <NavLink to="/khai-hai-quan" onClick={close}><span className="ico">🛃</span>Chờ khai Hải Quan / EIR</NavLink>
+            : <NavLink to="/khai-hai-quan?tab=done" onClick={close}><span className="ico">🛃</span>EIR cont được giao</NavLink>}
           <NavLink to="/van-tai?tab=chuyen" onClick={close}><span className="ico">🚛</span>Vận chuyển</NavLink>
           <NavLink to="/van-tai?tab=tinh-trang" onClick={close}><span className="ico">🚦</span>Tình trạng xe</NavLink>
           <NavLink to="/xe/giao-hang" onClick={close}><span className="ico">✅</span>Xác nhận giao hàng</NavLink>
