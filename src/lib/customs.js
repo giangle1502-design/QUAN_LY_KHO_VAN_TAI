@@ -143,6 +143,7 @@ export async function saveEir(c, f, newFiles, user, { preAdded, notify = true } 
     ? `🛃 ${c.agent} lấy cont KHÁC: ${c.contNo || '(trống)'} → ${contNo} · EIR ${f.eir}. Đã cập nhật số cont vào kế hoạch phân bổ, đơn và Shipment.`
     : `🛃 ${c.agent} đã có EIR cont ${contNo}: ${f.eir}`;
   await notifyUsers([c.sentBy], msg, { event: 'customs_done', ref: c.id, link: '/khai-hai-quan?tab=done' }, user);
+  await notifyCarriersEir([{ ...c, contNo, eir: String(f.eir || '').trim() }], user);
 }
 // Đơn vị khai HQ cập nhật 1 lần cho nhiều cont (VD cùng 1 PO, cùng điểm hạ rỗng): 1 file PDF lệnh hạ rỗng,
 // nơi / hạn hạ rỗng dùng chung; Mã EIR và số cont từng cont. items: [{ c, contNo, eir }]
@@ -161,6 +162,7 @@ export async function saveEirBulk(items, common, newFiles, user) {
     await notifyUsers([to], `🛃 ${list[0].c.agent} đã có EIR ${list.length} cont: ${list.map((x) => `${String(x.contNo).toUpperCase()} (${x.eir})`).join(', ')}`
       + (changes.length ? `. Đổi cont: ${changes.join(', ')} – đã cập nhật kế hoạch, đơn và Shipment.` : ''), { event: 'customs_done', link: '/khai-hai-quan?tab=done' }, user);
   }
+  await notifyCarriersEir(items.map((it) => ({ ...it.c, contNo: String(it.contNo || '').trim().toUpperCase(), eir: String(it.eir || '').trim() })), user);
 }
 
 async function deleteFile(fid, parts = 1) {
@@ -293,4 +295,81 @@ export async function saveCustomsFee(c, { lane, fee, feeNote }, user) {
     updatedAt: at, updatedBy: user.email,
     history: [...(c.history || []), { at, by: user.email, byName: user.name || '', action: `Phí tờ khai: luồng ${CUSTOMS_LANES[lane]?.label || '–'} · ${fmtNum(amount, 0)} đ` }],
   });
+}
+
+// ============================================================================
+// Đơn vị vận tải được chỉ định chở cont cần EIR (LE 16/12/2026): tự vào 🛃 lấy Mã EIR, PDF lệnh hạ rỗng, nơi / hạn hạ rỗng,
+// hạn lưu bãi rồi gửi tài xế của mình (📋 Copy / ⬇ Tải PDF / 📤 Gửi tài xế). Chỉ thấy cont của mình, chỉ xem.
+// Cont là "của mình" khi: dòng kế hoạch phân bổ giao cho mình (Giao đơn vị vận tải), dòng đơn SO / STO giao cho mình,
+// chuyến (Shipment) của mình chở dòng kế hoạch đó hoặc ghi đúng số cont (gần ngày gửi khai HQ).
+// EIR vẫn KHÔNG hiện trên link tài xế (LE 15/12/2026).
+// ============================================================================
+const normCont = (x) => String(x || '').trim().toUpperCase();
+const splitConts = (x) => String(x || '').split(/[,;\n]+/).map(normCont).filter(Boolean);
+const dayNum = (s) => { const t = Date.parse(String(s || '').slice(0, 10)); return Number.isNaN(t) ? null : t / 86400000; };
+// Số cont được dùng lại cho lô hàng khác: chỉ khớp theo số cont khi chuyến / đơn trong ±60 ngày quanh ngày gửi khai HQ
+const nearSent = (c, day) => { const a = dayNum(c.sentAt); const b = dayNum(day); return a == null || b == null || Math.abs(a - b) <= 60; };
+
+export function carrierConts(list, carrier, { allocMap = new Map(), trips = [], orders = [] } = {}) {
+  if (!carrier) return [];
+  const tripAlloc = new Set();
+  const tripCont = [];
+  for (const t of trips) {
+    if (t.carrier !== carrier || t.status === 'cancelled') continue;
+    for (const id of [...(t.allocIds || []), ...(t.lines || []).map((l) => l.allocId)]) if (id) tripAlloc.add(id);
+    const day = t.plannedDate || t.createdAt || '';
+    for (const k of [...splitConts(t.contNo), ...(t.lines || []).flatMap((l) => splitConts(l.contNo))]) tripCont.push([k, day]);
+  }
+  const ordAlloc = new Set();
+  const ordCont = [];
+  for (const o of orders) {
+    if (o.status === 'cancelled') continue;
+    for (const l of o.lines || []) {
+      if (l.carrier !== carrier) continue;
+      if (l.allocId) ordAlloc.add(l.allocId);
+      for (const k of splitConts(l.contNo || l.container || o.transport?.contNo || o.contNo)) ordCont.push([k, o.date || o.createdAt || '']);
+    }
+  }
+  return list.filter((c) => {
+    if (c.status === 'recalled') return false;
+    const ids = c.allocIds || [];
+    const allocCarriers = ids.map((id) => allocMap.get(id)?.carrier).filter(Boolean);
+    if (allocCarriers.includes(carrier)) return true;
+    // Lúc gửi khai HQ đã có nhà vận chuyển và kế hoạch chưa đổi sang đơn vị khác
+    if (!allocCarriers.length && c.carrier === carrier) return true;
+    if (ids.some((id) => tripAlloc.has(id) || ordAlloc.has(id))) return true;
+    const k = normCont(c.contNo);
+    return !!k && [...tripCont, ...ordCont].some(([x, day]) => x === k && nearSent(c, day));
+  });
+}
+
+// Yêu cầu khai HQ của chuyến theo số cont (chuyến STO / chuyến không gắn dòng kế hoạch)
+export function customsOfConts(conts, list, day = '') {
+  const ks = new Set(conts.map(normCont).filter(Boolean));
+  if (!ks.size) return [];
+  return list.filter((c) => c.status !== 'recalled' && ks.has(normCont(c.contNo)) && nearSent(c, day));
+}
+
+// Có EIR → nhắn điều phối của đơn vị vận tải được chỉ định chở cont (trừ chính đơn vị khai HQ)
+export async function notifyCarriersEir(cs, user) {
+  try {
+    const byCarrier = new Map();
+    for (const c of cs) {
+      const codes = new Set();
+      for (const id of c.allocIds || []) {
+        const a = (await getDoc(doc(db, 'allocations', id))).data();
+        if (a?.carrier) codes.add(a.carrier);
+      }
+      if (!codes.size && c.carrier) codes.add(c.carrier);
+      codes.delete(c.agent);
+      for (const k of codes) byCarrier.set(k, [...(byCarrier.get(k) || []), c]);
+    }
+    for (const [code, list] of byCarrier) {
+      const us = await getDocs(query(collection(db, 'users'), where('carrier', '==', code)));
+      const emails = us.docs.filter((d) => d.data().active !== false && d.data().role === 'van_tai').map((d) => d.id);
+      if (!emails.length) continue;
+      await notifyUsers(emails, `🛃 Đã có EIR ${list.length} cont bạn được giao chở: ${list.map((c) => `${c.contNo} (${c.eir})`).join(', ')}. Vào 🛃 EIR cont được giao để tải PDF lệnh hạ rỗng và gửi tài xế.`,
+        { event: 'customs_carrier', link: '/khai-hai-quan?tab=done' }, user);
+    }
+  } catch (e) { console.warn('Không nhắn được đơn vị vận tải', e); }
 }
