@@ -56,6 +56,15 @@ export const locByParty = (wh) => {
   const w = whRows.get(wh);
   return typeof w?.bySupplier === 'boolean' ? w.bySupplier : isNoiDia(w || { code: wh });
 };
+// Nhập kho chỉ hiện vị trí trống / đang chứa cùng mã hàng (LE 16/12/2026, Kho chung Đức Hòa): vị trí chứa mã khác ẩn khỏi ô chọn vị trí
+// trên phiếu nhập / thủ kho nhận hàng. Muốn dồn 2 mã vào 1 vị trí thì xem Tồn kho theo vị trí rồi gõ mã vị trí.
+// Ô "Nhập kho chỉ hiện vị trí trống / cùng mã" của Kho chung (hoặc kho lẻ); chưa đặt: kho chung có tính sức chứa = có
+export const sameItemOnly = (wh) => {
+  if (!wh) return false;
+  const g = groups.get(wh) || byWh.get(wh);
+  if (g) return typeof g.sameItemOnly === 'boolean' ? g.sameItemOnly : !g.noCapacity;
+  return whRows.get(wh)?.sameItemOnly === true;
+};
 export const PARTY_SEP = ' - ';
 export const partyLocCode = (party, pos) => `${String(party || '').trim()}${PARTY_SEP}${String(pos || '').trim()}`;
 // Vị trí thuộc NCC / khách: trường partner, hoặc mã vị trí bắt đầu bằng "Mã NCC - "

@@ -1,4 +1,4 @@
-import { PARTY_SEP, locByParty, locOfParty, partyLocCode } from '../../lib/whGroups';
+import { PARTY_SEP, locByParty, locOfParty, partyLocCode, sameItemOnly } from '../../lib/whGroups';
 import { allGroups, whGroupsReady, buysInto, buyWhText, companyOfWh, groupByCode, groupOf, locWh, locsOfWh, printsLabels, siblingsOf, whsForCo, whsOfLocWh } from '../../lib/whGroups';
 import { vehicleFill } from '../../lib/plates';
 import { MV_FORM, blockLocSet, inBlockLoc, kindOf, statusChoices } from '../../catalogs';
@@ -2029,14 +2029,20 @@ export function LocationSelect({ value, onChange, locations, exclude, wh, item, 
   // Kho Mua nội địa (vị trí theo mã NCC / khách): chỉ hiện vị trí "Mã NCC - …" của NCC / khách trên phiếu
   const byParty = party !== undefined && !!wh && locByParty(wh);
   const pCode = String(party || '').trim();
-  const list = byParty ? locations.filter((x) => locOfParty(x, pCode) || x.code === value) : locations;
+  const list0 = byParty ? locations.filter((x) => locOfParty(x, pCode) || x.code === value) : locations;
+  // Nhập kho (có used) ở kho tích "chỉ hiện vị trí trống / cùng mã": ẩn vị trí đang chứa mã khác (vẫn giữ vị trí đang chọn của dòng).
+  // Gõ đúng nguyên mã vị trí vào ô tìm thì vẫn hiện, để kho dồn nhiều mã vào 1 vị trí khi đã xem Tồn kho theo vị trí
+  const [typed, setTyped] = useState('');
+  const sameOnly = !!used && !!item && sameItemOnly(wh || whCode);
+  const exact = (x) => typed && x.code.trim().toUpperCase() === typed.trim().toUpperCase();
+  const list = sameOnly ? list0.filter((x) => x.code === value || !otherItemsAt(x, item) || exact(x)) : list0;
   const choose = (v) => {
     const other = otherItemsAt(locations.find((x) => x.code === v), item);
     if (other && !window.confirm(`${DIFF_ITEM_MSG}?\n\nVị trí ${v} đang chứa: ${other.join(', ')}\nMã hàng nhập: ${item}`)) return onChange('');
     onChange(v);
   };
   const sel = (
-    <Select value={value} onChange={(e) => choose(e.target.value)} searchable={list.length > 0}>
+    <Select value={value} onChange={(e) => choose(e.target.value)} searchable={list0.length > 0} onSearch={sameOnly ? setTyped : undefined}>
       <option value="">{byParty ? (pCode ? `-- Vị trí của ${pCode} --` : '-- Chọn NCC / khách trước --') : '-- Vị trí --'}</option>
       {list.filter((x) => x.code !== exclude && (x.code === value || !used || !hasCapacity(x) || num(x.capacity) - num(x.currentPallets) - (used.get(x.code) || 0) > 0.01)).sort((a, b) => a.code.localeCompare(b.code)).map((x) => {
         const free = Math.max(0, num(x.capacity) - num(x.currentPallets) - (used?.get(x.code) || 0));
