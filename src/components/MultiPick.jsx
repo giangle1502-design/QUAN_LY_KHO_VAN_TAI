@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { norm } from '../lib/utils';
+import { isMultiPaste, parseList, PastePanel } from './PasteList';
 
 // Ô chọn nhiều có ô tìm kiếm (không dấu, nhiều từ). opts: [{ value, label, group?, search? }]
 // quick: [{ label, values: [...] }] → nút chọn nhanh cả nhóm (VD "Cảng (tất cả)" = VAP-Cảng, PLA-Cảng, DAM-Cảng)
+// 📋 Dán danh sách (kiểu SAP Multiple selection): dán 1 cột mã từ Excel để chọn / loại trừ cả danh sách, báo mã không khớp.
+// Dán nhiều dòng vào ô tìm cũng tự mở khung dán.
 // Danh sách lớn chỉ vẽ MAX dòng đầu, gõ để tìm thêm (chịu được hàng chục nghìn lựa chọn).
 const MAX = 300;
 
@@ -12,6 +15,7 @@ export default function MultiPick({ value = [], onChange, opts, quick = [], allL
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [pos, setPos] = useState(null);
+  const [paste, setPaste] = useState(null); // null | { initial }
   const box = useRef();
   const pop = useRef();
   const hayOpts = useMemo(() => opts.map((o) => ({ ...o, hay: norm(`${o.value} ${o.label} ${o.group || ''} ${o.search || ''}`) })), [opts]);
@@ -31,6 +35,7 @@ export default function MultiPick({ value = [], onChange, opts, quick = [], allL
     const move = (e) => !pop.current?.contains(e.target) && place();
     document.addEventListener('mousedown', out, true);
     const esc = (e) => e.key === 'Escape' && setOpen(false);
+    setPaste(null);
     document.addEventListener('keydown', esc);
     window.addEventListener('scroll', move, true);
     window.addEventListener('resize', place);
@@ -52,10 +57,23 @@ export default function MultiPick({ value = [], onChange, opts, quick = [], allL
       </button>
       {open && pos && createPortal(
         <div ref={pop} className="ss-pop mp-pop" style={{ left: pos.left, width: pos.width, top: pos.top }} onMouseDown={(e) => e.stopPropagation()}>
-          <input autoFocus className="ss-search" value={q} placeholder="🔍 Gõ để tìm" onChange={(e) => setQ(e.target.value)}
+          {paste ? (
+            <div style={{ padding: 8 }}>
+              <div style={{ fontWeight: 600, marginBottom: 6 }}>📋 Dán danh sách để chọn nhiều</div>
+              <PastePanel known={opts} initial={paste.initial} keepOld={value.length > 0} onCancel={() => setPaste(null)}
+                onOk={(vals, ex, { keep }) => {
+                  if (ex) { const out = new Set(vals); set(opts.map((o) => o.value).filter((v) => !out.has(v))); }
+                  else set(keep ? [...value, ...vals] : vals);
+                  setPaste(null);
+                }} />
+            </div>
+          ) : (<>
+          <input autoFocus className="ss-search" value={q} placeholder="🔍 Gõ để tìm, hoặc dán danh sách từ Excel" onChange={(e) => setQ(e.target.value)}
+            onPaste={(e) => { const t = e.clipboardData?.getData('text') || ''; if (isMultiPaste(t)) { e.preventDefault(); setPaste({ initial: parseList(t) }); } }}
             onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setOpen(false); } }} />
           <div className="mp-bar">
             <button type="button" className="btn sm" onClick={() => onChange([])}>{allLabel}</button>
+            <button type="button" className="btn sm" onClick={() => setPaste({ initial: [] })} title="Copy 1 cột mã trong Excel rồi dán vào để chọn (hoặc loại trừ) cả danh sách">📋 Dán danh sách</button>
             <button type="button" className="btn sm" onClick={() => set([...value, ...shown.map((o) => o.value)])}>Chọn {words.length ? 'kết quả tìm' : 'hết'}</button>
             {quick.map((g) => (
               <button key={g.label} type="button" className={'btn sm' + (allOn(g.values) ? ' primary' : '')} title={g.values.join(', ')} onClick={() => toggleMany(g.values)}>{g.label}</button>
@@ -72,6 +90,7 @@ export default function MultiPick({ value = [], onChange, opts, quick = [], allL
             {!shown.length && <div className="ss-empty">Không tìm thấy “{q}”</div>}
           </div>
           <div className="ss-foot">{value.length ? `Đã chọn ${value.length}` : allLabel} · {opts.length} lựa chọn</div>
+          </>)}
         </div>,
         document.body,
       )}

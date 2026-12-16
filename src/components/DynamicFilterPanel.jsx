@@ -5,6 +5,7 @@ import { norm } from '../lib/utils';
 import { displayValue } from './FieldInput';
 import Select from './Select';
 import MultiPick from './MultiPick';
+import { isListVal, PasteField } from './PasteList';
 
 // ============================================================================
 // Bảng tìm kiếm nâng cao (kiểu MISA): nút Tìm kiếm (F3) mở bảng có nhiều thẻ (Mặc định, Thông tin khác, Thông tin bổ sung…),
@@ -22,6 +23,8 @@ export const OPERATORS = [
   ['lt', 'Nhỏ hơn'],
   ['gte', 'Từ (≥)'],
   ['lte', 'Đến (≤)'],
+  ['inList', 'Thuộc danh sách (dán)'],
+  ['notInList', 'Không thuộc danh sách (dán)'],
   ['empty', 'Rỗng'],
   ['notEmpty', 'Không rỗng'],
 ];
@@ -39,18 +42,20 @@ function test(f, r, c) {
   // Trường theo dòng hàng (mảng giá trị): khớp khi có ít nhất 1 dòng khớp ("Không chứa" = không dòng nào chứa)
   if (Array.isArray(raw) && raw.length && !['empty', 'notEmpty'].includes(c.op)) {
     const one = (v) => test(f, { [f.key]: v }, c);
-    return c.op === 'notContains' ? raw.every(one) : raw.some(one);
+    return c.op === 'notContains' || c.op === 'notIn' || c.op === 'notInList' ? raw.every(one) : raw.some(one);
   }
   const isEmpty = raw === '' || raw == null || (Array.isArray(raw) && !raw.length);
   if (c.op === 'empty') return isEmpty;
   if (c.op === 'notEmpty') return !isEmpty;
   if (f.type === 'checkbox') return !!raw === (c.value === 'true' || c.value === true);
   // Danh sách chọn chọn nhiều giá trị: khớp khi bằng 1 trong các giá trị đã chọn
-  if (c.op === 'in') {
-    const vs = (c.value || []).map(norm).filter(Boolean);
-    if (!vs.length) return true;
-    const hay = [raw, displayValue(f, raw)].flat().map(norm);
-    return hay.some((h) => vs.includes(h));
+  // Danh sách dán (kiểu SAP): in / inList = thuộc danh sách, notIn / notInList = loại trừ danh sách (so khớp cả mã)
+  if (['in', 'notIn', 'inList', 'notInList'].includes(c.op)) {
+    const arr = isListVal(c.value) ? c.value.list : Array.isArray(c.value) ? c.value : [];
+    const vs = new Set(arr.map(norm).filter(Boolean));
+    if (!vs.size) return true;
+    const hit = [raw, displayValue(f, raw)].flat().map(norm).some((h) => vs.has(h));
+    return c.op === 'notIn' || c.op === 'notInList' ? !hit : hit;
   }
   if (NUMERIC_TYPES.includes(f.type) || f.type === 'date') {
     if (c.value === '' || c.value == null) return true;
@@ -71,7 +76,7 @@ function test(f, r, c) {
 
 const isNumDate = (f) => NUMERIC_TYPES.includes(f?.type) || f?.type === 'date';
 const hasOpts = (f) => f?.type === 'checkbox' || !!f?.options?.length;
-const filled = (v) => (Array.isArray(v) ? v.some(filled) : v && typeof v === 'object' ? filled(v.from) || filled(v.to) : String(v ?? '').trim() !== '');
+const filled = (v) => (Array.isArray(v) ? v.some(filled) : isListVal(v) ? v.list.length > 0 : v && typeof v === 'object' ? filled(v.from) || filled(v.to) : String(v ?? '').trim() !== '');
 
 // Ô tìm theo trường (form) → điều kiện: chữ = Chứa, danh sách chọn = Bằng, số / ngày = Từ… Đến…
 function formConds(form, fields) {
@@ -83,6 +88,7 @@ function formConds(form, fields) {
       if (filled(v?.from)) out.push({ c: { op: 'gte', value: v.from }, f });
       if (filled(v?.to)) out.push({ c: { op: 'lte', value: v.to }, f });
     } else if (Array.isArray(v)) out.push({ c: { op: 'in', value: v }, f });
+    else if (isListVal(v)) out.push({ c: { op: v.ex ? 'notIn' : 'in', value: v.list }, f });
     else out.push({ c: { op: hasOpts(f) ? 'equals' : 'contains', value: v }, f });
   });
   return out;
@@ -92,7 +98,7 @@ function formConds(form, fields) {
 export function applyFilter(rows, fields, filter) {
   const fc = formConds(filter?.form, fields);
   const conds = (filter?.conds || []).map((c) => ({ c, f: fields.find((x) => x.key === c.field) }))
-    .filter(({ c, f }) => f && (NO_VALUE.includes(c.op) || f.type === 'checkbox' || String(c.value ?? '').trim() !== ''));
+    .filter(({ c, f }) => f && (NO_VALUE.includes(c.op) || f.type === 'checkbox' || (isListVal(c.value) ? c.value.list.length > 0 : String(c.value ?? '').trim() !== '')));
   if (!fc.length && !conds.length) return rows;
   return rows.filter((r) => fc.every(({ c, f }) => test(f, r, c))
     && (!conds.length || (filter.logic === 'or' ? conds.some(({ c, f }) => test(f, r, c)) : conds.every(({ c, f }) => test(f, r, c)))));
@@ -118,7 +124,8 @@ const uid = () => Math.random().toString(36).slice(2, 8);
 // scope: khóa nhớ bố cục / bộ lọc đã lưu (vd. 'partners', 'orders:SO'); fields: các trường tìm được
 // value: bộ lọc đang áp dụng; onApply(bộ lọc mới); extra: ô lọc cố định riêng của trang (vd. tình trạng sử dụng), hiện ở thẻ đầu
 // defaultTabs: [{ name, keys }] bố cục gợi ý riêng của trang (không có thì tự chia)
-export default function DynamicFilterPanel({ scope = 'x', fields, value = EMPTY_FILTER, onApply, onReset, extra, defaultTabs }) {
+// rows (tùy chọn, mảng hoặc hàm trả mảng): dữ liệu đang lọc, dùng để báo giá trị dán không khớp ở ô 📋 Dán danh sách
+export default function DynamicFilterPanel({ scope = 'x', fields, value = EMPTY_FILTER, onApply, onReset, extra, defaultTabs, rows }) {
   const init = (v) => ({ form: { ...(v.form || {}) }, logic: v.logic || 'and', conds: v.conds?.length ? v.conds : [newCond()] });
   const [draft, setDraft] = useState(() => init(value));
   const [layout, setLayout] = usePref(`filter-layout:${scope}`, null);
@@ -171,6 +178,16 @@ export default function DynamicFilterPanel({ scope = 'x', fields, value = EMPTY_
   const delPreset = () => { if (preset && window.confirm(`Xóa bộ lọc đã lưu "${preset}"?`)) { setPresets(presets.filter((x) => x.name !== preset)); setPreset(''); } };
   const builtin = fields.filter((f) => !f.custom);
   const custom = fields.filter((f) => f.custom);
+  // Các giá trị có thật của 1 trường (để báo mã dán không khớp)
+  const knownOf = (f) => (rows ? () => {
+    const m = new Map();
+    (typeof rows === 'function' ? rows() : rows).forEach((r) => [r[f.key]].flat().forEach((x) => {
+      if (x === '' || x == null || typeof x === 'object') return;
+      const d = displayValue(f, x);
+      if (!m.has(String(x))) m.set(String(x), { value: String(x), label: typeof d === 'string' ? d : String(x) });
+    }));
+    return [...m.values()];
+  } : null);
   const fieldOpts = (list) => (
     <>
       <optgroup label="Thông tin chung">{list.filter((f) => !f.custom).map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</optgroup>
@@ -210,7 +227,7 @@ export default function DynamicFilterPanel({ scope = 'x', fields, value = EMPTY_
                 return (
                   <div key={k} className="adv-row">
                     <span className="adv-label">{f.label}</span>
-                    <FormInput f={f} value={draft.form[k]} onChange={(v) => setForm(k, v)} onEnter={apply} />
+                    <FormInput f={f} value={draft.form[k]} onChange={(v) => setForm(k, v)} onEnter={apply} known={knownOf(f)} />
                     {editing && (
                       <span className="nowrap">
                         <button type="button" className="btn sm ghost" disabled={!i} onClick={() => move(k, -1)} title="Lên">↑</button>
@@ -249,10 +266,16 @@ export default function DynamicFilterPanel({ scope = 'x', fields, value = EMPTY_
                     <option value="">-- Chọn trường --</option>
                     {fieldOpts(builtin.concat(custom))}
                   </Select>
-                  <Select value={c.op} onChange={(e) => upd(c.id, { op: e.target.value })} style={{ width: 140 }}>
+                  <Select value={c.op} onChange={(e) => {
+                    const op = e.target.value, isL = (o) => o === 'inList' || o === 'notInList';
+                    upd(c.id, isL(op) === isL(c.op) ? { op } : { op, value: '' });
+                  }} style={{ width: 170 }}>
                     {ops.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                   </Select>
-                  {!NO_VALUE.includes(c.op) && <ValueInput f={f} value={c.value} onChange={(v) => upd(c.id, { value: v })} onEnter={apply} />}
+                  {!NO_VALUE.includes(c.op) && (c.op === 'inList' || c.op === 'notInList'
+                    ? <PasteField value={isListVal(c.value) ? { ...c.value, ex: c.op === 'notInList' } : ''}
+                      onChange={(v) => upd(c.id, isListVal(v) ? { value: { list: v.list, ex: false }, op: v.ex ? 'notInList' : 'inList' } : { value: '' })} label={f?.label} known={f ? knownOf(f) : null} placeholder="Dán danh sách (Ctrl+V)…" style={{ minWidth: 220, flex: '1 1 220px', maxWidth: 380 }} />
+                    : <ValueInput f={f} value={c.value} onChange={(v) => upd(c.id, { value: v })} onEnter={apply} />)}
                   <button type="button" className="btn sm ghost" title="Bỏ điều kiện này"
                     onClick={() => setDraft((d) => ({ ...d, conds: d.conds.length > 1 ? d.conds.filter((x) => x.id !== c.id) : [newCond()] }))}>✕</button>
                 </div>
@@ -278,7 +301,7 @@ export default function DynamicFilterPanel({ scope = 'x', fields, value = EMPTY_
 }
 
 // Ô nhập của 1 trường trong thẻ: chữ (chứa), danh sách chọn, Có / Không, số và ngày (từ… đến…)
-function FormInput({ f, value, onChange, onEnter }) {
+function FormInput({ f, value, onChange, onEnter, known }) {
   const key = (e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter(); } };
   if (f.type === 'checkbox')
     return <Select value={value ?? ''} onChange={(e) => onChange(e.target.value)}><option value="">Tất cả</option><option value="true">Có</option><option value="false">Không</option></Select>;
@@ -298,7 +321,8 @@ function FormInput({ f, value, onChange, onEnter }) {
       </span>
     );
   }
-  return <input value={value ?? ''} placeholder={f.label} onChange={(e) => onChange(e.target.value)} onKeyDown={key} />;
+  // Chữ: gõ = chứa; 📋 / dán nhiều dòng = danh sách giá trị (chọn hoặc loại trừ, kiểu SAP)
+  return <PasteField value={value} onChange={onChange} onKeyDown={key} placeholder={f.label} label={f.label} known={known} />;
 }
 
 function ValueInput({ f, value, onChange, onEnter }) {
