@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+import { auth } from '../firebase';
 import { HELP_FIELDS, cleanGuide, guideTarget, linkParts, saveHelpItems, searchGuides, useHelpGuides } from '../lib/help';
 import { HELP_GROUPS } from '../lib/helpGuides';
 import { tcodeOf } from '../lib/tcodes';
@@ -93,6 +94,7 @@ function Ask({ guides }) {
             Vẫn chưa thấy: nhắn quản trị ở <Link to="/tro-chuyen">💬 Trò chuyện</Link> để được bổ sung hướng dẫn.</p>
         </div>
       )}
+      {asked && <AiAnswer key={asked} question={asked} guides={results.map((r) => r.guide)} />}
       {best && (
         <>
           <div className="small help-tag">{best.sure ? '✅ Câu trả lời phù hợp nhất' : '🤔 Có thể bạn cần (chưa chắc chắn, xem thêm các hướng dẫn bên dưới)'}</div>
@@ -112,6 +114,50 @@ function Ask({ guides }) {
         </>
       )}
       <Browse guides={guides} title={asked ? 'Tất cả hướng dẫn' : '📚 Tất cả hướng dẫn theo nhóm'} closed={!!asked} />
+    </div>
+  );
+}
+
+// 🤖 Trợ lý AI: gửi câu hỏi + các hướng dẫn tìm được lên máy chủ (/api/help-ask), AI ghép thành câu trả lời theo đúng tình huống
+const AI_FIELDS = ['title', 'summary', 'steps', 'notes', 'to'];
+function AiAnswer({ question, guides }) {
+  const [st, setSt] = useState({ busy: false, answer: '', error: '' });
+  const ask = async () => {
+    setSt({ busy: true, answer: '', error: '' });
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const r = await fetch('/api/help-ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ question, guides: guides.slice(0, 6).map((g) => Object.fromEntries(AI_FIELDS.map((k) => [k, g[k] || '']))) }),
+      });
+      const j = await r.json().catch(() => ({ error: r.status === 404 ? 'Máy chủ chưa có trợ lý AI (chạy trên máy tính / bản cũ).' : `Lỗi ${r.status}` }));
+      if (!r.ok) throw new Error(j.error || `Lỗi ${r.status}`);
+      setSt({ busy: false, answer: j.answer, error: '' });
+    } catch (e) { setSt({ busy: false, answer: '', error: e.message }); }
+  };
+  const lines = st.answer.split('\n').map((x) => x.trim()).filter(Boolean);
+  return (
+    <div className="card help-ai">
+      {!st.answer && (
+        <div className="help-ai-row">
+          <span>🤖 Muốn trợ lý AI đọc các hướng dẫn và trả lời đúng tình huống của bạn?</span>
+          <button type="button" className="btn sm primary" disabled={st.busy} onClick={ask}>{st.busy ? 'Trợ lý đang soạn…' : '🤖 Hỏi trợ lý AI'}</button>
+        </div>
+      )}
+      {st.error && <div className="error-box" style={{ marginTop: 8 }}>{st.error}</div>}
+      {st.answer && (
+        <div>
+          <div className="help-ai-head"><b>🤖 Trợ lý AI trả lời</b><span className="small"> · dựa trên hướng dẫn trong app, hãy kiểm tra lại trước khi làm</span></div>
+          {lines.map((l, i) => {
+            const m = l.match(/^(\d+)[.)]\s+(.*)$/);
+            if (m) return <div key={i} className="help-ai-step"><span className="help-ai-no">{m[1]}</span><span><Linked text={m[2]} /></span></div>;
+            if (/^lưu ý/i.test(l)) return <div key={i} className="help-notes">💡 <Linked text={l} /></div>;
+            return <p key={i} className="help-summary"><Linked text={l} /></p>;
+          })}
+          <button type="button" className="btn sm ghost" onClick={ask} disabled={st.busy}>↻ Hỏi lại</button>
+        </div>
+      )}
     </div>
   );
 }

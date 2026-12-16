@@ -1412,3 +1412,8 @@ small.ok { color: var(--green); } small.warn { color: var(--amber); } small.erro
 .top-help { text-decoration: none; font-size: 13px; }
 .help-table td.help-title { min-width: 260px; }
 .help-table td.help-q { min-width: 240px; }
+.help-ai { border-color: #7e57c2; background: #faf7ff; margin-bottom: 12px; }
+.help-ai-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.help-ai-head { margin-bottom: 8px; }
+.help-ai-step { display: flex; gap: 8px; margin-bottom: 6px; line-height: 1.5; }
+.help-ai-no { flex: none; width: 22px; height: 22px; border-radius: 50%; background: #7e57c2; color: #fff; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
