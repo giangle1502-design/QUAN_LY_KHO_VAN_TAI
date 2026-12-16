@@ -1103,6 +1103,8 @@ table.do-lines td, table.do-lines th { padding: 4px 6px; }
 .order-form table.so-lines td.nowrap .btn { padding: 2px 5px; }
 /* Ô chọn danh mục trong dòng hàng: ô nhập chiếm cả bề ngang, nút + / ✏ / 📦 và tên hàng xuống dòng dưới (đọc đủ mã, không phải kéo ngang) */
 .order-form table.so-lines .cell-add > input, .order-form table.so-lines .cell-add > select, .order-form table.so-lines .cell-add > .ss-trigger { flex: 1 0 100%; }
+/* Ô chọn có nút + / ☆ (vd. VAT) trong cột hẹp: nút xuống dòng dưới, không bị che */
+.order-form table.so-lines .cell-add { flex-wrap: wrap; }
 .order-form table.so-lines .cell-add .item-sub { flex: 1 0 100%; order: 1; }
 .order-form table.so-lines td.w-item .cell-add > :not(input):not(.item-sub) { order: 2; }
 .order-form table.so-lines td.w-money .cell-add > input, .order-form table.so-lines td.w-qty .cell-add > input { flex: 1 1 0; }

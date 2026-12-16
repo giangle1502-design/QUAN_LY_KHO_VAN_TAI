@@ -68,7 +68,8 @@ function choiceLabel(f, o) {
   return base + incl + (isDefault(f, o) ? ' ★ mặc định' : '');
 }
 
-export function ChoiceAdd({ field: f, disabled, onAdded, children, value }) {
+export function ChoiceAdd({ field: f0, disabled, onAdded, children, value }) {
+  const f = withVatChoices(f0);
   const { role, canDesign, fieldsOf } = useApp();
   const [busy, setBusy] = useState(false);
   const can = !disabled && f.form && !f.fixedChoices && canChoose(f) && (canDesign || ['admin', 'kinh_doanh', 'ke_toan', 'thu_kho'].includes(role));
@@ -132,7 +133,7 @@ export function ChoiceAdd({ field: f, disabled, onAdded, children, value }) {
   return (
     <div className="cell-add">{children}
       <button type="button" className="btn sm quick-add" disabled={busy} title={`Thêm lựa chọn mới cho ${f.label}`} onClick={add}>+</button>
-      {canDesign && cur && (f.options || []).some((o) => String(o) === cur) && (
+      {canDesign && cur && (
         <button type="button" className={'btn sm quick-add' + (isDef ? ' on' : '')} disabled={busy} onClick={setDef}
           title={isDef ? `"${cur}" đang là mặc định của ${f.label} — bấm để bỏ mặc định` : `Đặt "${cur}" làm mặc định của ${f.label}`}>{isDef ? '★' : '☆'}</button>
       )}
