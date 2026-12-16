@@ -72,8 +72,11 @@ export function ItemStockModal({ item, itemName, whCode, warehouses, company, bl
             {groups.map((g) => {
               const isOpen = openWh === g.code;
               return [
-                <tr key={g.code} className={'wh-row' + (g.code === whCode ? ' cur' : '')} onClick={noSel(() => setOpenWh(isOpen ? '' : g.code))} style={{ cursor: 'pointer' }}>
-                  <td>{isOpen ? '▾' : '▸'}</td>
+                <tr key={g.code} className={'wh-row' + (g.code === whCode ? ' cur' : '')}
+                  // Chỉ chọn kho (lập SO / DO): bấm dòng kho là chọn luôn; bấm ▸ để xem chi tiết lot, vị trí
+                  onClick={noSel(() => (!pickRows && g.ok ? onPick(g.code, []) : setOpenWh(isOpen ? '' : g.code)))} style={{ cursor: 'pointer' }}
+                  title={!pickRows && g.ok ? `Bấm để chọn ${g.code} làm kho xuất` : undefined}>
+                  <td onClick={(e) => { e.stopPropagation(); setOpenWh(isOpen ? '' : g.code); }} title="Xem chi tiết lot, vị trí" style={{ cursor: 'pointer' }}>{isOpen ? '▾' : '▸'}</td>
                   <td colSpan={5}><b>{g.code}</b> {whName.get(g.code) || ''} <small className="small">· {g.rs.length} dòng tồn{g.code === whCode ? ' · kho đang chọn' : ''}</small></td>
                   {cols.map((c) => <td key={c} className="num">{g.by[c] ? fmtNum(g.by[c], 2) : ''}</td>)}
                   <td className="num"><b>{fmtNum(g.total, 2)}</b></td>

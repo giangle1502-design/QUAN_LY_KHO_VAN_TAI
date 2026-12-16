@@ -496,8 +496,7 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
       {stockRow && sel[stockRow.key] && (
         <ItemStockModal item={stockRow.l.item} itemName={stockRow.l.itemName || ''} whCode={sel[stockRow.key].wh || ''} warehouses={warehouses} company={stockRow.o.company}
           pickRows={false} pickLabel="Chọn làm kho xuất" curLabel="Đang chọn" need={Number(sel[stockRow.key].qty) || 0}
-          allowWh={(c) => whsForCo(warehouses, stockRow.o.company, sel[stockRow.key].wh).some((w) => w.code === c)}
-          note={<>{stockRow.o.id} · dòng {stockRow.l.no}: chọn kho đang có hàng làm <b>kho xuất</b> của DO. Bấm vào kho để xem chi tiết lot, vị trí, tình trạng.</>}
+          note={<>{stockRow.o.id} · dòng {stockRow.l.no}: bấm vào dòng kho (hoặc nút <b>Chọn làm kho xuất</b>) để chọn làm kho xuất của DO; bấm ▸ để xem chi tiết lot, vị trí, tình trạng.</>}
           onClose={() => setStockRow(null)} onPick={(c) => { setOne(stockRow.key, { wh: c }); setStockRow(null); }} />
       )}
     </Modal>
