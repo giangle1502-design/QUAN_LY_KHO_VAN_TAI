@@ -638,6 +638,44 @@ service cloud.firestore {
       allow delete: if isSale() && (isAdmin() || resource.data.owner == me());
     }
 
+    // ==== Sale control › Công nợ & Thu tiền (chép từ app Sale control) ====
+    // Kế toán (và quản trị) nhập file MISA; sale chỉ thấy công nợ khách mình (ownerEmail); sale quản lý, quản trị, kế toán thấy tất cả
+    function debtImport() { return isAdmin() || hasRole('ke_toan'); }
+    match /receivables/{id} {
+      allow read: if isStaff() && (saleAll() || resource.data.ownerEmail == me());
+      allow create, delete: if debtImport();
+      allow update: if saleAll();
+    }
+    match /invoiceDebts/{id} {
+      allow read: if isStaff() && (saleAll() || resource.data.ownerEmail == me());
+      allow create, delete: if debtImport();
+      allow update: if saleAll();
+    }
+    // Bản chụp công nợ theo ngày (phân tích so sánh 2 ngày)
+    match /receivableSnapshots/{id} {
+      allow read, write: if saleAll();
+    }
+    // Sale ghi nhận công nợ (đã báo khách, phản hồi, hẹn trả): thời gian do máy chủ ghi, không sửa
+    match /debtNotes/{id} {
+      allow read: if isStaff() && (saleAll() || resource.data.by == me() || resource.data.custOwner == me());
+      allow create: if isStaff() && request.resource.data.by == me() && request.resource.data.at == request.time;
+      allow update: if saleAll() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['custOwner']);
+      allow delete: if isAdmin();
+    }
+    // Phiếu thu sale ghi trên app
+    match /payments/{id} {
+      allow read: if isStaff() && (saleAll() || resource.data.ownerEmail == me());
+      allow create: if isSale() && request.resource.data.ownerEmail == me();
+      allow update: if isAdmin() || (resource.data.ownerEmail == me() && request.resource.data.ownerEmail == me());
+      allow delete: if isAdmin() || resource.data.ownerEmail == me();
+    }
+    // Thông tin lần nhập file (receivables, invoiceDebts), bảng ghép khách ↔ sale, danh sách hành động ghi nhận
+    match /debtSettings/{id} {
+      allow read: if isStaff();
+      allow write: if saleAll();
+      allow create, update: if id == 'debtNoteActions' && isStaff() && request.resource.data.keys().hasOnly(['list']);
+    }
+
     // ==== Xóa dữ liệu ====
     // Chỉ quản trị gốc xóa thẳng; người khác gửi yêu cầu xóa để quản trị gốc duyệt
     match /deleteRequests/{id} {

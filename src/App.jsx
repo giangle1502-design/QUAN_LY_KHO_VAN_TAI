@@ -46,9 +46,10 @@ import ChatRules from './pages/admin/ChatRules';
 import PhotoRetention from './pages/admin/PhotoRetention';
 import SaleCustomers from './pages/sale/Customers';
 import SaleActivities from './pages/sale/Activities';
+import SaleDebts from './pages/sale/debt/Debts';
 
 export default function App() {
-  const { user, allowed, isAdmin, isSuper, role, canDesign, hasRole, loading, logout, email } = useApp();
+  const { user, allowed, isAdmin, isSuper, role, canDesign, hasRole, isSale, loading, logout, email } = useApp();
   if (loading) return <div className="center">Đang tải…</div>;
   if (!user) return <Login />;
   if (!user.emailVerified) return <VerifyEmail user={user} logout={logout} />;
@@ -127,6 +128,7 @@ export default function App() {
         <Route path="quan-tri/xoa" element={<Deletes />} />
         {hasRole('kinh_doanh') && <Route path="sale/khach-hang" element={<SaleCustomers />} />}
         {hasRole('kinh_doanh') && <Route path="sale/hoat-dong" element={<SaleActivities />} />}
+        {(hasRole('kinh_doanh', 'ke_toan') || isSale) && <Route path="sale/cong-no" element={<SaleDebts />} />}
         <Route path="tro-chuyen" element={<Chat />} />
         <Route path="cai-dat" element={<Settings />} />
         {isAdmin && <Route path="quan-tri/tin-nhan" element={<ChatRules />} />}

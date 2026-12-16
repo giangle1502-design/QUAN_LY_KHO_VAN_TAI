@@ -14,6 +14,7 @@ export const TCODES = {
   '/sale/khach-hang?tab=tiep-can': 'KTC',
   '/sale/khach-hang?tab=da-chot': 'KDC',
   '/sale/hoat-dong': 'HD',
+  '/sale/cong-no': 'CNO',
   // Điều phối kho
   '/dieu-phoi': 'DP',
   '/dieu-phoi/cho-xuat': 'CX',
