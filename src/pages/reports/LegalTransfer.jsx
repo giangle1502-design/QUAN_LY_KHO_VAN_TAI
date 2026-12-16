@@ -77,7 +77,7 @@ export default function LegalTransfer({ wh, co, q }) {
 
   const cols = [
     { key: 'date', label: 'Ngày', render: (r) => fmtDate(r.date), nowrap: true },
-    { key: 'id', label: 'Số phiếu xuất', render: (r) => <Link className="mono" to={`/kho/phieu/${r.id}/in`} target="_blank">{r.id}</Link>, excel: (r) => r.id, nowrap: true },
+    { key: 'id', label: 'Số phiếu xuất', render: (r) => <Link className="mono" to={`/kho/phieu/${r.id}/in${r.m?.toCompany ? '' : '?cpn=1'}`} target="_blank">{r.id}</Link>, excel: (r) => r.id, nowrap: true },
     { key: 'orderId', label: 'SO', nowrap: true },
     { key: 'party', label: 'Khách hàng' },
     { key: 'warehouse', label: 'Kho xuất' },

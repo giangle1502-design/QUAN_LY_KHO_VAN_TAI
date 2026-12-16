@@ -17,6 +17,7 @@ import { useCollection } from '../../lib/hooks';
 import { lotRequired } from '../../lib/lots';
 import { SlipQr } from '../../lib/qr';
 import PrintBtn, { PrintNowBtn, printCountOf, printTitle } from '../../components/PrintBtn';
+import { crossLines } from '../../lib/legalTransfer';
 
 // Phiếu giao hàng in 3 liên giống hệt nhau (không ghi liên nào giao vận tải / khách / kho giữ, người dùng tự chia)
 const COPIES = [{ key: 'l1', label: '' }, { key: 'l2', label: '' }, { key: 'l3', label: '' }];
@@ -29,6 +30,8 @@ export default function PrintMovement({ pick = false }) {
   const nCopies = Math.min(3, Math.max(1, Number(params.get('lien') || 3)));
   // 1 xe nhiều SO: mặc định in chung cả nhóm; ?rieng=1 in riêng phiếu này
   const alone = params.get('rieng') === '1';
+  // ?cpn=1: phiếu chuyển pháp nhân (chỉ 2 công ty) cho phần hàng lấy tồn pháp nhân khác trên phiếu giao khách
+  const cpn = params.get('cpn') === '1';
   const [ver, setVer] = useState(0);
   const reload = () => setVer((x) => x + 1);
   const [m, setM] = useState(undefined);
@@ -56,7 +59,7 @@ export default function PrintMovement({ pick = false }) {
   // In phiếu soạn hàng / phiếu xuất kho: ghi lại ai in, lúc nào (lần đầu giữ nguyên), đếm số lần in để tô màu nút in
   // (chưa in đỏ, in lần đầu xanh, in lại vàng). Ecount sửa phiếu sau khi in soạn thì cảnh báo thay vì tự sửa.
   useEffect(() => {
-    if (!m || m.type !== 'out') return undefined;
+    if (!m || m.type !== 'out' || cpn) return undefined;
     const pre = pick ? 'pick' : 'slip';
     let done = false;
     const log = () => {
@@ -75,7 +78,7 @@ export default function PrintMovement({ pick = false }) {
     };
     window.addEventListener('beforeprint', log);
     return () => window.removeEventListener('beforeprint', log);
-  }, [pick, m, id, email, name]);
+  }, [pick, cpn, m, id, email, name]);
 
   // Kho không quản lý pallet: phiếu chỉ ghi Kiện / Xá, không có bảng pallet
   const managed = !!wh && palletManaged(wh) && m?.palletTracked !== false;
@@ -87,9 +90,22 @@ export default function PrintMovement({ pick = false }) {
 
   if (m === undefined || choice.loading) return <div className="center">Đang tải…</div>;
   if (!m) return <div className="center">Không tìm thấy phiếu {id}.</div>;
-  const toolbar = (
+  // Phần hàng lấy tồn của pháp nhân khác (vd PLAC bán cho VAPC rồi VAPC giao khách); phiếu chọn "Không chuyển" thì không có
+  const xLines = m.type === 'out' && !m.toCompany && !pick ? crossLines(m) : [];
+  const setCpn = (on) => { const p = new URLSearchParams(params); if (on) p.set('cpn', '1'); else p.delete('cpn'); setParams(p, { replace: true }); };
+  const toolbar = cpn && xLines.length ? (
     <>
       <Link className="btn" to="/kho/phieu">← Phiếu kho</Link>
+      <button className="btn primary" onClick={() => window.print()}>🖨 In / Lưu PDF</button>
+      <button className="btn" onClick={() => setCpn(false)}>📄 Về phiếu giao hàng {m.id}</button>
+      <label className="small">Số liên <Select value={nCopies} onChange={(e) => { const p = new URLSearchParams(params); p.set('lien', e.target.value); setParams(p, { replace: true }); }}>
+        <option value="3">3 liên</option><option value="2">2 liên</option><option value="1">1 liên</option>
+      </Select></label>
+    </>
+  ) : (
+    <>
+      <Link className="btn" to="/kho/phieu">← Phiếu kho</Link>
+      {xLines.length > 0 && <button className="btn" style={{ background: '#fde68a' }} onClick={() => setCpn(true)} title="Hàng lấy tồn của pháp nhân khác: in phiếu chuyển pháp nhân chỉ có 2 công ty (bên bán, bên mua), không có khách hàng, Kiện/Xá, pallet">🔁 Phiếu chuyển pháp nhân</button>}
       {m.type === 'out' ? <PrintNowBtn n={printCountOf(m, pick ? 'soan' : 'px')} title={printTitle(m, pick ? 'soan' : 'px')} onClick={() => window.print()}>🖨 In / Lưu PDF</PrintNowBtn>
         : <button className="btn primary" onClick={() => window.print()}>🖨 In / Lưu PDF</button>}
       {m.type === 'in' && m.status === 'posted' && printsLabels(m.warehouse) && <Link className="btn" to={`/kho/phieu/${m.id}/nhan`}>🏷️ In nhãn pallet</Link>}
@@ -115,6 +131,22 @@ export default function PrintMovement({ pick = false }) {
             <LegalSlip m={m} from={coOf(m.company)} to={coOf(m.toCompany)} wh={wh} pick={pick} />
           </div>
         ))}
+      </div>
+    );
+  }
+  // Phiếu chuyển pháp nhân từ phiếu giao khách: mỗi pháp nhân chủ tồn 1 phiếu, bán cho công ty xuất hóa đơn (m.company).
+  // Chỉ chuyển trên hệ thống: không khách hàng, điểm giao, vận tải, Kiện/Xá, pallet
+  if (cpn && xLines.length) {
+    const coOf = (c) => coRows.find((x) => x.code === c) || { code: c, name: c };
+    const froms = [...new Set(xLines.map((l) => l.company))];
+    return (
+      <div className="print-page">
+        <div className="no-print toolbar">{toolbar}</div>
+        {froms.flatMap((f) => COPIES.slice(0, nCopies).map((c, i) => (
+          <div key={`${f}-${i}`} className="print-copy">
+            <LegalSlip m={{ ...m, lines: xLines.filter((l) => l.company === f) }} from={coOf(f)} to={coOf(m.company)} wh={wh} via />
+          </div>
+        )))}
       </div>
     );
   }
@@ -429,7 +461,8 @@ function SlipPallet({ m, managed, onSaved }) {
 }
 
 // Phiếu xuất kho chuyển pháp nhân: hàng không rời kho, chỉ đổi công ty chủ hàng. Canh giữa, tiêu đề bảng chữ đậm trắng nền đen
-function LegalSlip({ m, from, to, wh, pick }) {
+// via: phần chuyển pháp nhân của phiếu giao khách (hàng lấy tồn pháp nhân khác), chỉ chuyển trên hệ thống
+function LegalSlip({ m, from, to, wh, pick, via }) {
   const tot = (k) => (m.lines || []).reduce((s, l) => s + (Number(l[k]) || 0), 0);
   const CoBox = ({ label, c }) => (
     <td style={{ width: '50%', verticalAlign: 'top', textAlign: 'center', border: '1px solid #999', padding: 8 }}>
@@ -441,11 +474,11 @@ function LegalSlip({ m, from, to, wh, pick }) {
   );
   return (
     <div className="legal-slip" style={{ textAlign: 'center' }}>
-      <h2 className="print-title" style={{ marginBottom: 2 }}>{pick ? 'PHIẾU SOẠN HÀNG CHUYỂN PHÁP NHÂN' : 'PHIẾU XUẤT KHO'}</h2>
-      <div className="small" style={{ marginBottom: 8 }}>(Chuyển pháp nhân · hàng giữ nguyên tại kho) · Số <b>{m.id}</b> · Ngày {fmtDate(m.date)}{m.orderId ? ` · Theo ${m.orderId}` : ''}</div>
+      <h2 className="print-title" style={{ marginBottom: 2 }}>{pick ? 'PHIẾU SOẠN HÀNG CHUYỂN PHÁP NHÂN' : via ? 'PHIẾU XUẤT KHO CHUYỂN PHÁP NHÂN' : 'PHIẾU XUẤT KHO'}</h2>
+      <div className="small" style={{ marginBottom: 8 }}>{via ? `(${from.code} bán cho ${to.code} · chuyển trên hệ thống)` : '(Chuyển pháp nhân · hàng giữ nguyên tại kho)'} · Số <b>{m.id}</b> · Ngày {fmtDate(m.date)}</div>
       {m.status === 'cancelled' && <div className="error-box">PHIẾU ĐÃ HỦY: {m.cancelReason}</div>}
       <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 8 }}><tbody><tr>
-        <CoBox label="Công ty xuất" c={from} /><CoBox label="Công ty mua" c={to} />
+        <CoBox label={via ? 'Công ty bán' : 'Công ty xuất'} c={from} /><CoBox label="Công ty mua" c={to} />
       </tr></tbody></table>
       <div className="small" style={{ marginBottom: 6 }}>Kho: {wh ? `${wh.code || m.warehouse} – ${wh.name || ''}` : m.warehouse}{m.note ? ` · Ghi chú: ${m.note}` : ''}</div>
       <table className="print-lines" style={{ textAlign: 'center' }}>
