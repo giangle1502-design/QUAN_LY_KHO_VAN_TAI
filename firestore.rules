@@ -214,6 +214,11 @@ service cloud.firestore {
       allow create: if (isAdmin() || hasRole('ke_toan') || (hasRole('van_tai') && myCarrier() != '' && request.resource.data.carrier == myCarrier()))
         && request.resource.data.status == 'planned' && request.resource.data.source == 'plan'
         && request.resource.data.createdBy == me();
+      // In phiếu giao hàng từ màn hình Vận tải (16/12/2026): đếm số lần in trên Shipment (quy tắc riêng, giới hạn 1000 biểu thức)
+      allow update: if request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['deliveryPrintCount', 'deliveryPrintedAt', 'deliveryPrintedBy', 'deliveryPrintedByName', 'deliveryLastPrintedAt'])
+        && (isAdmin() || hasRole('ke_toan') || (hasRole('van_tai') && myCarrier() != '' && resource.data.get('carrier', '') == myCarrier())
+          || (hasRole('tpl') && myTrip3pl(id)));
       // Khai Hải Quan (15/12/2026): đơn vị khai HQ lấy cont khác → kế toán ghi số cont đúng vào Shipment
       // (để riêng, trước quy tắc dài bên dưới, cho nhẹ phần tính quyền)
       allow update: if hasRole('ke_toan') && request.resource.data.get('carrier', '') == resource.data.get('carrier', '')

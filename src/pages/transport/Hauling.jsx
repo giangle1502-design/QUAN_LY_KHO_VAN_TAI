@@ -31,6 +31,7 @@ import { leaveJob } from '../../lib/jobs';
 import { carrierCodeOf } from '../../lib/carrierCode';
 import { byAllocMap, customsOfConts, customsOfTrip } from '../../lib/customs';
 import { CustomsInfo } from '../../components/CustomsBits';
+import { printTone } from '../../components/PrintBtn';
 
 // Vận chuyển theo chuyến: đơn cần chia xe → chuyến xe (tài xế xác nhận từng bước) → chi phí & cước
 const n = (v) => (v === '' || v == null ? 0 : Number(v) || 0);
@@ -346,6 +347,11 @@ function TripList({ trips, priv, orders = [] }) {
       {!canStep && st && !blocked && isInternal(c) && (isAdmin || isCarrier) && <span className="small" title="Xe nội bộ: tài xế tự xác nhận các bước trên link tài xế, điều phối không làm thay">🚚 chờ tài xế nội bộ: {STEPS[st].toLowerCase()}</span>}{' '}
       {!canStep && canSwap && st === 'reg' && !t.plate && <button className={'btn primary' + sz} onClick={() => setStep({ t, st: 'reg' })}>🚚 Chỉ định xe</button>}{' '}
       {canStep && st && !blocked && <button className={'btn primary' + sz} style={big ? { width: '100%', padding: 10, fontSize: 15 } : undefined} onClick={() => setStep({ t, st })}>{st === 'reg' && can3PL && isGHA(c) && !p3?.threepl ? 'Đăng ký xe / chọn 3PL' : STEPS[st]}</button>}{big ? null : ' '}
+      {/* Đơn vị vận tải in phiếu giao hàng ngay khi có Shipment (LE 16/12/2026): kho đã lập phiếu xuất thì in phiếu của kho, chưa có thì in theo DO */}
+      {(isAdmin || isCarrier || isTpl || hasRole('ke_toan')) && t.status !== 'cancelled' && (t.lines || []).length > 0 && (
+        <Link className={`btn ${printTone(Number(t.deliveryPrintCount) || 0)}${sz}`} to={`/van-tai/chuyen/${t.id}/giao`} target="_blank"
+          title={`${t.deliveryPrintCount ? `Đã in phiếu giao ${t.deliveryPrintCount} lần${t.deliveryLastPrintedAt ? `, gần nhất ${fmtTime(t.deliveryLastPrintedAt)}` : ''}` : 'Chưa in phiếu giao hàng'}. Kho đã lập phiếu xuất: in phiếu giao của kho (số thực xuất); chưa có: in theo số lượng DO`}>
+          🖨 Phiếu giao hàng{Number(t.deliveryPrintCount) > 1 ? <span className="print-n"> ×{t.deliveryPrintCount}</span> : null}</Link>)}{' '}
       {/* Quản trị làm thay bảo vệ khi bảo vệ chưa dùng app; thủ kho làm ở trang Thủ kho điều phối */}
       {isAdmin && waitingIn(t) && <button className={'btn' + sz} onClick={() => window.confirm(`Xe ${t.plate} đã đến ${destPhase(t) ? t.destWarehouseName || t.destWarehouse : 'kho'}?`) && guardArrive(gAct, sameCar(t, waitingIn))}>🛡 Xe đã đến kho (thay bảo vệ)</button>}{' '}
       {isAdmin && inYard(t) && t.status === 'waiting_exit' && <button className={'btn' + sz} onClick={() => guardExit(gAct, sameCar(t, (x) => inYard(x) && x.status === 'waiting_exit'))}>🛡 Xe ra cổng (thay bảo vệ)</button>}{' '}
