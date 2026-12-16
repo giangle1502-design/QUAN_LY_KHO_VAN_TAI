@@ -313,7 +313,12 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
     if (legal && (h.partyCode === h.company || !grpCos.has(h.partyCode))) return setErr('SO chuyển pháp nhân: công ty mua phải là công ty cùng chủ khác công ty xuất.');
     if (usd && !(n(h.fxRate) > 0)) return setErr(`Đơn USD: nhập ${fxLabel}.`);
     if (finished && !editReason.trim()) return setErr('Nhập lý do sửa đơn (đơn đã hoàn tất / đã đóng).');
-    if (isSO && !legal && soTypes.length > 1) return setErr(`Mỗi SO chỉ một loại hạt nhựa: đơn đang có cả ${soTypes.join(' và ')}. Tách thành ${soTypes.length} SO.`);
+    // Mượn hàng của khách: SO trả (TMK) chỉ do app lập từ PO mượn (POM); PO mượn đã có SO trả thì chuyển mua lại bằng Complete trên SO trả
+    if (isSO && h.orderKind === 'TMK' && !order?.borrowPoId) return setErr('SO trả hàng mượn (TMK) không lập tay được: app tự lập khi nhập kho PO mượn (Loại PO = POM).');
+    if (isSO && order?.borrowPoId && h.orderKind !== 'TMK') return setErr(`SO này là SO trả hàng mượn của ${order.borrowPoId}: giữ Loại SO = TMK.`);
+    if (type === 'PO' && order?.orderKind === 'POM' && order.returnSoId && h.orderKind !== 'POM')
+      return setErr(`PO mượn đã có SO trả ${order.returnSoId}: mở SO trả, bấm "✔ Complete" để chuyển PO này thành mua lại (POK).`);
+    if (isSO && !legal && h.orderKind !== 'TMK' && soTypes.length > 1) return setErr(`Mỗi SO chỉ một loại hạt nhựa: đơn đang có cả ${soTypes.join(' và ')}. Tách thành ${soTypes.length} SO.`);
     if (isSO && salesOnly && cust && !saleSeesCustomer(cust, email)) return setErr(`Bạn không phụ trách khách hàng ${h.partyCode}.`);
     if (isSO && salesOnly && cust) {
       const bad = lines.find((l) => l.item && !itemAllowed(itemMap.get(l.item), cust, email));

@@ -45,8 +45,10 @@ export const ROLES = [
 export const roleLabel = (r) => ROLES.find((x) => x[0] === r)?.[1] || r || '';
 
 // Loại đơn (gợi ý giống movetype): SO mặc định DBH, PO mặc định PON
-export const SO_KIND_LABELS = { DBH: 'DBH - Bán hàng thông thường', DMH: 'DMH - Mượn hàng của khách', CPN: 'CPN - Chuyển pháp nhân (bán cho công ty cùng chủ)', DRT: 'DRT - Khách trả hàng (lập từ SO gốc)' };
-export const PO_KIND_LABELS = { PON: 'PON - Mua hàng của nhà cung cấp', POK: 'POK - Mua lại hàng của khách hàng', RTV: 'RTV - Trả hàng NCC (lập từ PO gốc)' };
+// Mượn hàng của khách (LE 16/12/2026): PO loại POM nhập hàng mượn vào kho KHO KHÁCH HÀNG (vị trí theo mã khách) → app tự lập SO loại TMK
+// để trả lại khách; không trả được thì Complete SO TMK, PO mượn chuyển thành POK (mua lại). DMH (thiết kế cũ, chưa từng dùng) không còn chọn được
+export const SO_KIND_LABELS = { DBH: 'DBH - Bán hàng thông thường', CPN: 'CPN - Chuyển pháp nhân (bán cho công ty cùng chủ)', TMK: 'TMK - Trả hàng mượn của khách (tự lập từ PO mượn)', DMH: 'DMH - Mượn hàng của khách (cũ)', DRT: 'DRT - Khách trả hàng (lập từ SO gốc)' };
+export const PO_KIND_LABELS = { PON: 'PON - Mua hàng của nhà cung cấp', POK: 'POK - Mua lại hàng của khách hàng', POM: 'POM - Mượn hàng của khách hàng', RTV: 'RTV - Trả hàng NCC (lập từ PO gốc)' };
 export const kindOf = (o) => o?.orderKind || (o?.type === 'PO' ? 'PON' : o?.type === 'SO' ? 'DBH' : o?.type || '');
 
 // Hàng block (không bán được) KHÔNG phải một TTHH: hàng block vẫn có thể là KTC / HTC / DGC.
@@ -588,8 +590,8 @@ export const FORM_DEFS = [
   {
     key: 'soHead', group: 'Biểu mẫu đơn hàng', icon: '🧾', title: 'Đơn bán (SO) – phần chung', short: 'SO phần chung', form: true,
     fields: [
-      { key: 'orderKind', label: 'Loại SO', type: 'select', options: ['DBH', 'DMH', 'CPN'], labels: SO_KIND_LABELS, default: 'DBH', fixedChoices: true, listCol: true,
-        help: 'DBH: bán hàng thông thường. DMH: mượn hàng của khách. CPN: chuyển pháp nhân (VD PLA bán cho VAP): Công ty mua thay cho khách hàng, lưu đơn là lập DO + phiếu xuất ngay, hàng giữ nguyên kho / vị trí, tồn đổi sang công ty mua. Khách trả hàng (DRT) lập từ SO gốc: mở SO → ↩ Tạo đơn trả hàng'},
+      { key: 'orderKind', label: 'Loại SO', type: 'select', options: ['DBH', 'CPN', 'TMK'], labels: SO_KIND_LABELS, default: 'DBH', fixedChoices: true, listCol: true,
+        help: 'DBH: bán hàng thông thường. TMK: trả hàng mượn của khách, app tự lập khi nhập kho PO mượn (POM), không lập tay. CPN: chuyển pháp nhân (VD PLA bán cho VAP): Công ty mua thay cho khách hàng, lưu đơn là lập DO + phiếu xuất ngay, hàng giữ nguyên kho / vị trí, tồn đổi sang công ty mua. Khách trả hàng (DRT) lập từ SO gốc: mở SO → ↩ Tạo đơn trả hàng'},
       { key: 'date', label: 'Ngày tạo đơn', type: 'date', required: true },
       { key: 'company', label: 'Công ty xuất', type: 'ref', ref: 'companies', required: true },
       { key: 'partyCode', label: 'Khách hàng', type: 'ref', ref: 'soldto', required: true },
@@ -650,8 +652,8 @@ FORM_DEFS.push(
     fields: [
       { key: 'date', label: 'Ngày tạo đơn', type: 'date', required: true },
       { key: 'company', label: 'Công ty mua', type: 'ref', ref: 'companies', required: true },
-      { key: 'orderKind', label: 'Loại PO', type: 'select', options: ['PON', 'POK'], labels: PO_KIND_LABELS, default: 'PON', fixedChoices: true, listCol: true,
-        help: 'PON: mua của nhà cung cấp (thông thường). POK: mua lại hàng của khách hàng (khách cũng là NCC: tích "Là nhà cung cấp" ở Đối tác)' },
+      { key: 'orderKind', label: 'Loại PO', type: 'select', options: ['PON', 'POK', 'POM'], labels: PO_KIND_LABELS, default: 'PON', fixedChoices: true, listCol: true,
+        help: 'PON: mua của nhà cung cấp (thông thường). POK: mua lại hàng của khách hàng (khách cũng là NCC: tích "Là nhà cung cấp" ở Đối tác). POM: mượn hàng của khách, nhập vào kho KHO KHÁCH HÀNG; nhập kho xong app tự lập SO trả (TMK), không trả được thì Complete SO trả → PO thành POK' },
       { key: 'partyCode', label: 'Nhà cung cấp', type: 'ref', ref: 'suppliers', required: true },
       { key: 'sales', label: 'Sale phụ trách', type: 'email', help: 'Sale chỉ thấy đơn của mình (trừ người được cho xem đơn của mọi sale)' },
       { key: 'tolerancePct', label: 'Dung sai cho phép (%)', type: 'percent', help: 'Được nhận vượt số đặt tối đa bao nhiêu %' },

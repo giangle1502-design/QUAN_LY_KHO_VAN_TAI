@@ -26,6 +26,8 @@ import OrderGrid from './OrderGrid';
 import { MuaImportButton } from './MuaImport';
 import DrtList, { DrtButton } from './Returns';
 import RtvList, { RtvButton } from './VendorReturns';
+import BorrowBox from './Borrow';
+import { afterBorrowMove, borrowNeedsSync } from '../../lib/borrow';
 import { ColumnPicker, WithAdd } from '../../components/FormTools';
 import { displayValue } from '../../components/FieldInput';
 import { moneyUnit } from '../../lib/currency';
@@ -144,16 +146,16 @@ export default function Orders() {
       {tab === 'can-doi' ? <Balance /> : tab === 'DO' ? <SlipList key={"DO" + (params.get('loai') || '')} kind="DO" loai={params.get('loai') || ''} /> : tab === 'cho-nhap' ? <SlipList key={"IN" + (params.get('loai') || '')} kind="IN" loai={params.get('loai') || ''} />
         : tab === 'DRT' ? <DrtList initialQ={params.get('q') || ''} />
         : tab === 'RTV' ? <RtvList initialQ={params.get('q') || ''} />
-        : <OrderList key={tab} type={tab} initialQ={params.get('q') || ''} startNew={params.get('new') === '1'} onNewDone={() => setParams({ tab })} />}
+        : <OrderList key={tab} type={tab} initialQ={params.get('q') || ''} startNew={params.get('new') === '1'} onNewDone={() => setParams({ tab })} editId={params.get('edit') || ''} editKind={params.get('kind') || ''} />}
     </div>
   );
 }
 
-function OrderList({ type, initialQ = '', startNew = false, onNewDone }) {
+function OrderList({ type, initialQ = '', startNew = false, onNewDone, editId = '', editKind = '' }) {
   const pendIn = usePendingIn();
   const waitOut = useWaitingOut();
   const meta = ORDER_TYPES[type];
-  const { hasRole, inMyWarehouses, fieldsOf, seenFieldsOf, isAdmin, email, salesOnly } = useApp();
+  const { hasRole, inMyWarehouses, fieldsOf, seenFieldsOf, isAdmin, email, name: userName, salesOnly } = useApp();
   const canManage = canManageOrders(hasRole, type);
   const sto = type === 'STO';
   const so = type === 'SO';
@@ -200,6 +202,25 @@ function OrderList({ type, initialQ = '', startNew = false, onNewDone }) {
   const [msg, setMsg] = useState('');
   // Mở thẳng form lập đơn mới từ menu / thanh yêu thích (?new=1)
   useEffect(() => { if (startNew && canManage) setEdit('new'); }, [startNew]); // eslint-disable-line react-hooks/exhaustive-deps
+  // PO mượn của khách (POM) đã nhập kho mà chưa có / chưa khớp SO trả (vd. thủ kho nhập kho, không được lập SO): người quản lý đơn mở danh sách PO thì app tự lập / cập nhật
+  const borrowTried = useRef(new Set());
+  useEffect(() => {
+    if (type !== 'PO' || !canManage) return;
+    for (const o of rawRows) {
+      const k = `${o.id}|${o.updatedAt}`;
+      if (!borrowNeedsSync(o) || borrowTried.current.has(k)) continue;
+      borrowTried.current.add(k);
+      afterBorrowMove(o.id, { email, name: userName });
+    }
+  }, [type, canManage, rawRows]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Mở thẳng form sửa 1 đơn (?edit=PO000123), vd. PO mượn vừa chuyển thành mua lại (POK) để nhập giá
+  const editDone = useRef('');
+  useEffect(() => {
+    if (!editId || editDone.current === editId || !canManage) return;
+    const o = rows.find((x) => x.id === editId);
+    // editKind (vd. POK sau Complete SO trả hàng mượn): chờ danh sách nhận bản đơn đã đổi loại, tránh mở form với dữ liệu cũ
+    if (o && (!editKind || o.orderKind === editKind)) { editDone.current = editId; setEdit(o); }
+  }, [editId, editKind, rows, canManage]); // eslint-disable-line react-hooks/exhaustive-deps
   const today = vnDate();
   // PO: 3 báo cáo nhanh (thanh toán / hàng về / chưa khai), bấm ô → lọc đúng các đơn của ô (bỏ qua bộ lọc trạng thái)
   const money = useOrderMoney(type);
@@ -598,6 +619,7 @@ function OrderDetail({ o, onClose, onEdit }) {
         </table>
       </div>
 
+      <BorrowBox o={o} canManage={canManage} />
       {o.fromPo && <p className="small">🔁 Lệnh chuyển kho tự lập từ đơn mua <b className="mono">{o.fromPo}</b> (file MUA): hàng đã xuất khỏi kho chung, chờ Kho Đức Hòa nhập.</p>}
       {o.type === 'PO' && !o.direct && <PoAllocations o={o} />}
       <div className="form-actions" style={{ justifyContent: 'flex-start', marginBottom: 8 }}><MoveButtons o={o} pend={pendIn.get(o.id)} wait={waitOut.get(o.id)} />

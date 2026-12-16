@@ -267,6 +267,8 @@ export async function saveOrder(id, patch, user, secrets, log = {}) {
       if (n(l.qtyKg) < done - EPS) throw new Error(`Dòng ${l.item}: số lượng đặt không được nhỏ hơn phần đã giao/nhận (${done} kg).`);
       return { ...l, no: o ? o.no : next++, doneKg: done, ...(cur.type === 'STO' ? { receivedKg: o ? n(o.receivedKg) : 0 } : {}),
         ...(o && n(o.returnedKg) ? { returnedKg: n(o.returnedKg) } : {}),
+        // Mượn hàng của khách: dòng PO mượn nhớ số kg đã đưa sang SO trả, dòng SO trả nhớ dòng PO mượn (form đơn không sửa 2 trường này)
+        ...(o && o.tmkKg != null ? { tmkKg: o.tmkKg } : {}), ...(o && o.borrowLine != null && l.borrowLine == null ? { borrowLine: o.borrowLine } : {}),
         // Đơn vị vận tải admin đã giao cho dòng (form đơn không sửa trường này)
         ...(o && o.carrier && l.carrier == null ? { carrier: o.carrier } : {}) };
     });

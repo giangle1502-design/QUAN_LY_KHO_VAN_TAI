@@ -5,6 +5,7 @@ import { applyOrder, applyPoReturn, drtToSo, summarizeLines } from './orders';
 import { palletEffects, palletManaged, readPallets } from './pallets';
 import { locWh } from './whGroups';
 import { fmtNum } from './utils';
+import { afterBorrowMove } from './borrow';
 import { fitPids, palletAllocator, withPack, splitKg, splitPallets, sumKg, takeFromPids, usesPalletIds } from './palletIds';
 
 // ============================================================================
@@ -95,13 +96,16 @@ async function nextNo(tx, code) {
 // Ghi phiếu mới: cấp số, kiểm tra tồn/vị trí/tình trạng, cập nhật tồn và pallet vị trí
 // newOrder (nhập trực tiếp): lập luôn đơn mua PO đã nhận đủ theo đúng các dòng phiếu, trong cùng giao dịch
 export async function postMovement(m, user, { newOrder } = {}) {
-  return runTransaction(db, async (tx) => {
+  const r = await runTransaction(db, async (tx) => {
     const no = await nextNo(tx, MOVE_TYPES[m.type].code);
     const at = new Date().toISOString();
     const mv = { ...m, id: no.id, status: 'posted', createdAt: at, createdBy: user.email, createdByName: user.name,
       history: [{ at, by: user.email, byName: user.name, action: 'Lập phiếu' }] };
     return commit(tx, mv, user, at, newOrder, no.bump);
   });
+  // Phiếu nhập theo PO mượn của khách (POM): tự lập / cập nhật SO trả hàng (TMK)
+  if (m.type === 'in') await afterBorrowMove(m.orderId, user);
+  return r;
 }
 
 // Phiếu nhập 2 bước: quản trị lập và in phiếu (chưa vào tồn), thủ kho nhận hàng thực tế rồi xác nhận
@@ -143,7 +147,8 @@ export async function postWaitingOut(id, user) {
 
 // Thủ kho xác nhận: số thực nhận, lot, vị trí… → ghi tồn, cập nhật đơn (nhập trực tiếp: lập PO theo số thực nhận)
 export async function confirmIn(id, lines, user, patch = {}) {
-  return runTransaction(db, async (tx) => {
+  let orderId = '';
+  const r = await runTransaction(db, async (tx) => {
     const snap = await tx.get(doc(db, 'movements', id));
     if (!snap.exists()) throw new Error(`Không tìm thấy phiếu ${id}.`);
     const cur = snap.data();
@@ -151,8 +156,11 @@ export async function confirmIn(id, lines, user, patch = {}) {
     const at = new Date().toISOString();
     const mv = { ...cur, ...patch, lines, status: 'posted', confirmedBy: user.email, confirmedByName: user.name, confirmedAt: at,
       history: [...(cur.history || []), { at, by: user.email, byName: user.name, action: 'Thủ kho xác nhận đã nhận hàng' }] };
+    orderId = cur.orderId || '';
     return commit(tx, mv, user, at, cur.directPO || null, null);
   });
+  await afterBorrowMove(orderId, user);
+  return r;
 }
 
 async function commit(tx, mv, user, at, newOrder, bump) {
@@ -234,7 +242,7 @@ async function readDrtSo(tx, order, m, sign, then = null) {
 
 // Hủy phiếu (quản trị): đảo ngược toàn bộ biến động
 export async function cancelMovement(m, reason, user) {
-  return runTransaction(db, async (tx) => {
+  await runTransaction(db, async (tx) => {
     const ref = doc(db, 'movements', m.id);
     const cur = await tx.get(ref);
     if (!cur.exists() || cur.data().status === 'cancelled') throw new Error('Phiếu đã bị hủy.');
@@ -259,6 +267,7 @@ export async function cancelMovement(m, reason, user) {
     tx.update(ref, { status: 'cancelled', cancelReason: reason, cancelledAt: at, cancelledBy: user.email,
       history: [...(m.history || []), { at, by: user.email, byName: user.name, action: `Hủy phiếu: ${reason}` }] });
   });
+  if (m.type === 'in') await afterBorrowMove(m.orderId, user);
 }
 
 // Sửa phiếu đã lập (phiếu xuất / phiếu nhập): ngày, số chứng từ, ghi chú, mã giao, thông tin vận tải và từng dòng hàng
@@ -268,7 +277,7 @@ export async function cancelMovement(m, reason, user) {
 // retag { số dòng đơn: { item, itemName } }: đơn cũng ghi nhầm mã hàng → đổi luôn mã hàng của dòng đơn
 // (chỉ khi dòng đơn đó chưa có phiếu nào khác giao / nhận).
 export async function editMovement(id, patch, reason, user, { retag } = {}) {
-  return runTransaction(db, async (tx) => {
+  const r = await runTransaction(db, async (tx) => {
     const ref = doc(db, 'movements', id);
     const snap = await tx.get(ref);
     if (!snap.exists()) throw new Error(`Không tìm thấy phiếu ${id}.`);
@@ -332,6 +341,8 @@ export async function editMovement(id, patch, reason, user, { retag } = {}) {
     tx.set(ref, next);
     return { old, next };
   });
+  if (r.old?.type === 'in') await afterBorrowMove(r.old.orderId, user);
+  return r;
 }
 
 // Liệt kê thay đổi dòng hàng để ghi lịch sử phiếu: "Dòng 1: mã A → B, lot x → y, 1.000 → 900 kg"
