@@ -147,6 +147,8 @@ export default function LinkDriver() {
           : <div>Điểm nhận hàng: <b>{t.warehouseName || t.warehouse}</b>
           {t.warehouseAddress && <div className="small">Địa chỉ: {t.warehouseAddress}</div>}
           {!t.pickupLocAddress && !t.pickupLocMap && navUrl({ mapLink: t.warehouseMap, address: t.warehouseAddress }) && <div className="small"><a href={navUrl({ mapLink: t.warehouseMap, address: t.warehouseAddress })} target="_blank" rel="noreferrer">📍 Chỉ đường đến kho</a></div>}</div>}
+        {(t.pickupContact || t.pickupPhone) && <div className="small">Liên hệ lấy hàng: {t.pickupContact}{t.pickupPhone ? <> · <a href={`tel:${t.pickupPhone}`}>📞 {t.pickupPhone}</a></> : null}</div>}
+        {t.external && <div className="small">🧾 Đơn ngoài hệ thống{t.externalRef ? `: ${t.externalRef}` : ''}</div>}
         {t.pickupLocation && <div className="small">Vị trí lấy hàng: <b>{t.pickupLocation}</b>{t.pickupLocAddress ? <> · {t.pickupLocAddress}</> : null}
           {navUrl({ mapLink: t.pickupLocMap, address: t.pickupLocAddress }) && <> · <a href={navUrl({ mapLink: t.pickupLocMap, address: t.pickupLocAddress })} target="_blank" rel="noreferrer">📍 Chỉ đường đến vị trí</a></>}</div>}
         {[...new Map(t.lines.map((l) => [`${l.partyCode}|${l.shipCode}`, l])).values()].map((l) => {

@@ -724,6 +724,7 @@ FORM_DEFS.push(
   { key: 'mvStatus', group: OPS, icon: '🔒', title: 'Phiếu đổi tình trạng (TC)', short: 'Phiếu đổi tình trạng', form: true, ops: true, fields: [] },
   { key: 'mvAdjust', group: OPS, icon: '⚖️', title: 'Phiếu điều chỉnh tồn (DC)', short: 'Phiếu điều chỉnh', form: true, ops: true, fields: [] },
   { key: 'tripReg', group: OPS, icon: '🚚', title: 'Đăng ký xe vào cổng', short: 'Đăng ký xe', form: true, ops: true, fields: [] },
+  { key: 'tripExt', group: OPS, icon: '🧾', title: 'Đơn vận tải ngoài hệ thống', short: 'Đơn vận tải ngoài HT', form: true, ops: true, fields: [] },
   { key: 'tripPlan', group: OPS, icon: '🚛', title: 'Chia xe / chuyến điều phối', short: 'Chuyến điều phối', form: true, ops: true, fields: [] },
   { key: 'shipPlan', group: OPS, icon: '🗓️', title: 'Dự kiến xuất kho', short: 'Dự kiến xuất', form: true, ops: true, fields: [] },
   { key: 'stockCount', group: OPS, icon: '📋', title: 'Phiếu kiểm kê / cycle count', short: 'Phiếu kiểm kê', form: true, ops: true, fields: [] },

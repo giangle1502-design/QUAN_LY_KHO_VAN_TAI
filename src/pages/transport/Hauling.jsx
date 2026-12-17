@@ -30,6 +30,7 @@ import { emptyReturnOptions } from '../../components/emptyReturnOptions';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { JobCostModal, JobModal } from './JobBits';
 import RedirectModal from './RedirectModal';
+import ExternalTrip from './ExternalTrip';
 import { canRedirect } from '../../lib/redirect';
 import { leaveJob } from '../../lib/jobs';
 import { carrierCodeOf } from '../../lib/carrierCode';
@@ -60,6 +61,9 @@ export default function Hauling() {
   const [priv, setPriv] = useState({});
   const [error, setError] = useState('');
   const [split, setSplit] = useState(null);
+  // Tạo đơn và giao vận tải ngoài hệ thống (chuyển mẫu…): quản trị, kế toán (LE 17/12/2026)
+  const [extOpen, setExtOpen] = useState(false);
+  const [extMsg, setExtMsg] = useState('');
   // Đơn đang mở: chỉ quản trị cần (Chờ giao vận tải). Đơn vị vận tải chỉ thấy chuyến đã được giao
   useEffect(() => (canDispatch ? onSnapshot(query(collection(db, 'orders'), where('status', 'in', OPEN_STATUSES)),
     (s) => { setOrders(s.docs.map((d) => d.data())); }, (e) => setError(e.message)) : undefined), [canDispatch]);
@@ -85,7 +89,10 @@ export default function Hauling() {
   return (
     <div>
       <div className="page-head"><h1>🚛 Vận chuyển</h1>
-        <div className="actions">{(isAdmin || hasRole('ke_toan')) && <Link className="btn" to="/dm/freightRates">💰 Bảng giá cước</Link>}</div></div>
+        <div className="actions">{canDispatch && <button className="btn primary" title="Chuyển mẫu, chứng từ… không qua SO / PO / STO / tồn kho" onClick={() => { setExtMsg(''); setExtOpen(true); }}>🧾 Tạo đơn và giao vận tải ngoài hệ thống</button>}{' '}
+          {(isAdmin || hasRole('ke_toan')) && <Link className="btn" to="/dm/freightRates">💰 Bảng giá cước</Link>}</div></div>
+      {extMsg && <div className="ok-box" style={{ marginBottom: 10 }}>{extMsg}</div>}
+      {extOpen && <ExternalTrip onClose={(msg) => { setExtOpen(false); if (msg) { setExtMsg(msg); setSp({ tab: 'chuyen' }); } }} />}
       {(isCarrier || isTpl) && !myCarrier && <div className="error-box">Tài khoản chưa gắn đơn vị vận tải. Báo quản trị vào Phân quyền chọn "Thuộc đơn vị vận tải".</div>}
       {isTpl && !myThreepl && <div className="error-box">Tài khoản 3PL chưa gắn mã 3PL. Báo GHA vào Tài khoản tài xế / 3PL để chọn.</div>}
       <div className="seg" style={{ marginBottom: 12 }}>
@@ -272,7 +279,7 @@ function TripList({ trips, priv, orders = [] }) {
   const list = trips.filter((t) => (!f.from || (t.plannedDate || '') >= f.from || ['planned'].includes(t.status)) && (!f.to || (t.plannedDate || '') <= f.to)
     && (f.status === '' || (f.status === 'active' ? !['completed', 'cancelled'].includes(t.status) : t.status === f.status))
     && (!f.carrier || t.carrier === f.carrier)
-    && (!f.q || [t.id, t.plate, t.driverName, t.idCard, t.warehouse, priv[t.id]?.threeplName, ...contsOf(t), ...hqOf(t).map((c) => c.eir), ...(t.lines || []).flatMap((l) => [l.orderId, l.partyName, l.item, l.shipCode])].join(' ').toLowerCase().includes(f.q.toLowerCase())));
+    && (!f.q || [t.id, t.plate, t.driverName, t.idCard, t.warehouse, t.external ? `ngoài hệ thống ngoai he thong ${t.externalRef || ''} ${t.pickupName || ''}` : '', priv[t.id]?.threeplName, ...contsOf(t), ...hqOf(t).map((c) => c.eir), ...(t.lines || []).flatMap((l) => [l.orderId, l.partyName, l.item, l.shipCode])].join(' ').toLowerCase().includes(f.q.toLowerCase())));
   const setFF = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const picked = trips.filter((t) => pick[t.id]);
   const openJob = () => {
@@ -392,8 +399,9 @@ function TripList({ trips, priv, orders = [] }) {
     return (
       <div key={t.id} className="card trip-card" style={{ opacity: t.status === 'cancelled' ? 0.5 : 1 }}>
         <div className="trip-card-head"><b className="mono">{t.id}</b><span>{fmtDate(t.plannedDate)}</span></div>{jobBadge(t)}
-        <div><span className={'badge ' + (STATUS_META[t.status]?.tone || '')}>{statusText(t)}</span>{t.selfPickup ? <span className="badge" style={{ marginLeft: 4 }}>khách tự lấy</span> : null}{isAdminDone(t) ? <span className="badge" style={{ marginLeft: 4 }}>admin tự hoàn thành</span> : null}{confirmBadge(t)}{redirBadge(t)}</div>
-        <div>Đơn hàng: <b>{(t.orderIds || []).join(', ')}</b></div>
+        <div><span className={'badge ' + (STATUS_META[t.status]?.tone || '')}>{statusText(t)}</span>{t.selfPickup ? <span className="badge" style={{ marginLeft: 4 }}>khách tự lấy</span> : null}{isAdminDone(t) ? <span className="badge" style={{ marginLeft: 4 }}>admin tự hoàn thành</span> : null}{t.external ? <span className="badge amber" style={{ marginLeft: 4 }}>🧾 ngoài hệ thống</span> : null}{confirmBadge(t)}{redirBadge(t)}</div>
+        {t.external ? <div>Đơn ngoài hệ thống{t.externalRef ? <>: <b>{t.externalRef}</b></> : null}</div> : <div>Đơn hàng: <b>{(t.orderIds || []).join(', ')}</b></div>}
+        {(t.pickupContact || t.pickupPhone) && <div className="small">Liên hệ lấy hàng: {t.pickupContact}{t.pickupPhone ? <> · <a href={`tel:${t.pickupPhone}`}>📞 {t.pickupPhone}</a></> : null}</div>}
         {contLine(t)}
         {t.company && <div>Công ty xuất hàng: <b>{companyName(t.company)}</b></div>}
         {t.pickup && <div>Điểm nhận hàng: <b>{t.pickupName || t.pickup}</b>{t.pickupAddress ? <div className="small">{t.pickupAddress}</div> : null}</div>}
@@ -444,11 +452,11 @@ function TripList({ trips, priv, orders = [] }) {
               return (
                 <tr key={t.id} style={{ opacity: t.status === 'cancelled' ? 0.5 : 1 }}>
                   {canJob && <td>{t.status === 'planned' && !t.jobId ? <input type="checkbox" checked={!!pick[t.id]} onChange={() => setPick((m) => ({ ...m, [t.id]: !m[t.id] }))} /> : null}</td>}
-                  <td className="mono">{t.id}{t.selfPickup ? <div className="small">khách tự lấy</div> : null}{isAdminDone(t) ? <div className="small">admin tự hoàn thành</div> : null}{jobBadge(t)}</td><td><div className="mono cont-no">{contsOf(t).map((c) => <div key={c}>{c}</div>)}</div><CustomsInfo list={hqOf(t)} plate={t.plate} carrier={carrierCodeOf(t)} /></td><td className="nowrap">{fmtDate(t.plannedDate)}</td><td>{t.warehouse}{t.pickup ? <div className="small">⚓ {t.pickupName || t.pickup}</div> : null}</td>
+                  <td className="mono">{t.id}{t.selfPickup ? <div className="small">khách tự lấy</div> : null}{isAdminDone(t) ? <div className="small">admin tự hoàn thành</div> : null}{t.external ? <div className="small" title={t.externalRef || ''}>🧾 ngoài hệ thống</div> : null}{jobBadge(t)}</td><td><div className="mono cont-no">{contsOf(t).map((c) => <div key={c}>{c}</div>)}</div><CustomsInfo list={hqOf(t)} plate={t.plate} carrier={carrierCodeOf(t)} /></td><td className="nowrap">{fmtDate(t.plannedDate)}</td><td>{t.warehouse}{t.pickup ? <div className="small">⚓ {t.pickupName || t.pickup}</div> : null}</td>
                   <td>{t.plate ? <b>{t.plate}</b> : <span className="small">{isInternal(c) ? 'chờ tài xế nhóm nhận' : 'chưa có xe'}</span>}{t.driverName ? <div className="small">{t.driverName}{t.driverPhone ? ` · ${t.driverPhone}` : ''}</div> : null}</td>
                   {!isCarrier && !isTpl && <td title={t.carrierName || ''}>{carrierCodeOf(t)}<div className="small">{kindText(c)}</div></td>}
                   {can3PL && <td>{isGHA(c) ? (p3?.threeplName || p3?.threepl || 'Xe nhà GHA') : ''}</td>}
-                  <td className="small">{[...new Set(t.lines.map((l) => { const pl = placeOf(l, warehouses); return pl.sto ? pl.name : pl.short; }))].join(', ')}<div>{t.lines.map((l) => `${l.orderId} ${l.item}`).join('; ')}</div></td>
+                  <td className="small">{[...new Set(t.lines.map((l) => { const pl = placeOf(l, warehouses); return pl.sto ? pl.name : pl.short; }))].join(', ')}<div>{t.lines.map((l) => `${l.orderId ? `${l.orderId} ` : ''}${l.item}`).join('; ')}</div></td>
                   <td className="num">{t3(tripKg(t))}</td>
                   <td><span className={'badge ' + (STATUS_META[t.status]?.tone || '')}>{statusText(t)}</span>{confirmBadge(t)}{redirBadge(t)}
                     <div className="small">{[['driverArrivedAt', 'đến kho'], ['driverLoadedAt', 'lấy xong'], ['driverAtDestAt', 'đến điểm giao'], ['driverDeliveredAt', 'giao xong']].filter(([k]) => t[k]).map(([k, l]) => `${l} ${fmtTime(t[k])}`).join(' · ')}</div>
@@ -649,7 +657,7 @@ function CostModal({ t, onClose }) {
       </div>
       <div className="cost-grid">
         <label className="field"><span>Điểm nhận hàng</span>
-          <PickupSelect value={pickup} disabled={!canEdit} onChange={setPickup} whLabel={t.warehouseName || t.warehouse} points={points} shipto={shipto} /></label>
+          <PickupSelect value={pickup} disabled={!canEdit} onChange={setPickup} whLabel={t.warehouseName || t.warehouse} points={points} shipto={shipto} curLabel={pickup === t.pickup ? t.pickupName : ''} /></label>
         <div className="field"><span>Điểm giao</span><b>{route.to || destOf(t, warehouses)}</b></div>
         <label className="field"><span>Điểm hạ rỗng (chưa có thì bấm +){eirEmpty ? <span className="small"> · theo EIR: {eirEmpty.text}</span> : null}</span>
           <WithAdd cat="pickupPoints" preset={{ kind: 'ICD / depot' }} onAdded={(id) => set('emptyReturn', id)}>
