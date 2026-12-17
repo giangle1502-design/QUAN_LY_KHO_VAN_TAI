@@ -30,6 +30,8 @@ export const BASE_COST_FIELDS = [
   { key: 'contDeposit', label: 'Phí cược cont', group: 'chiho', inv: 'cược' },
   { key: 'chiHo', label: 'Phí chi hộ (cũ)', group: 'chiho', legacy: true, alias: ['Phí chi hộ'] },
   { key: 'bocXep', label: 'Phí bốc xếp', group: 'boc' },
+  // LE 17/12/2026: vận tải nhập phí tờ khai ngay ở form cước (cộng vào tổng chi phí chuyến, có cột riêng trong báo cáo / bảng kê)
+  { key: 'customsFee', label: 'Phí tờ khai', group: 'fee', alias: ['Phí khai hải quan'] },
   { key: 'other', label: 'Phí khác', group: 'fee' },
 ];
 // Tên cũ của khoản có sẵn: cấu hình còn lưu tên cũ thì lấy tên mới

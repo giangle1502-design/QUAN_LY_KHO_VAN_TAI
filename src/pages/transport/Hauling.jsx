@@ -599,6 +599,9 @@ function CostModal({ t, onClose }) {
     getDocs(query(collection(db, 'customsConts'), where('contNo', 'in', conts.slice(0, 30)))).then((snap) => {
       const list = snap.docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => x.status !== 'recalled');
       setHq(list);
+      // Phí tờ khai đơn vị khai HQ đã nhập ở 🛃 Khai Hải Quan: điền sẵn vào ô Phí tờ khai nếu chuyến chưa nhập
+      const fee = list.filter((x) => seesFee(x) && Number(x.customsFee) > 0).reduce((a, x) => a + Number(x.customsFee), 0);
+      if (fee && (c.customsFee == null || c.customsFee === '')) setF((x) => (x.customsFee === '' || x.customsFee == null ? { ...x, customsFee: fee } : x));
       const d = list.find((x) => x.status === 'done' && String(x.emptyReturn || '').trim());
       if (!d) return;
       const text = String(d.emptyReturn).trim();
@@ -692,7 +695,7 @@ function CostModal({ t, onClose }) {
         {box(3, 'Phí bốc xếp', <div className="cost-fields">{grp('boc').map(input)}</div>, sumc.boc)}
         {box(4, 'Phí khác', <div className="cost-fields">{grp('fee').map(input)}
           <label className="field wide"><span>Lý do phí khác</span><input value={f.otherReason} disabled={!canEdit} onChange={(e) => set('otherReason', e.target.value)} placeholder="VD: chờ hàng quá giờ, phí qua cân…" /></label></div>, sumc.fees)}
-        {hq.length > 0 && box('🛃', 'Tờ khai Hải Quan (tính riêng, không cộng vào chi phí chuyến)', <div className="table-wrap"><table>
+        {hq.length > 0 && box('🛃', 'Tờ khai Hải Quan (luồng khai; phí tờ khai điền sẵn vào ô Phí tờ khai ở khung Phí khác)', <div className="table-wrap"><table>
           <thead><tr><th>Cont</th><th>Số tờ khai</th><th>Luồng khai</th><th>Phí tờ khai (đ)</th><th>Ghi chú phí</th><th>Đơn vị khai</th><th></th></tr></thead>
           <tbody>{hq.map((h) => <tr key={h.id}>
             <td className="mono cont-no">{h.contNo || '–'}</td><td className="mono">{(h.customsNos || []).join(', ') || '–'}</td>
