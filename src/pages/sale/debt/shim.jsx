@@ -224,9 +224,10 @@ function test(val, op, q) {
   return true;
 }
 
-export function ColumnTable({ id, columns, rows, exportName, empty, rowKey, actions, noExport, foot, rowStyle, toolbar }) {
+export function ColumnTable({ id, columns, rows, exportName, empty, rowKey, actions, noExport, foot, rowStyle, toolbar, defaultHidden = [], extraButtons }) {
+  const hidden0 = [...defaultHidden, ...columns.filter((c) => c.hide).map((c) => c.k)];
   const [order0, setOrder] = usePref(`rpOrder:debt.${id}`, []);
-  const [hidden, setHidden] = usePref(`rpHidden:debt.${id}`, columns.filter((c) => c.hide).map((c) => c.k));
+  const [hidden, setHidden] = usePref(`rpHidden:debt.${id}`, hidden0);
   const [pick, setPick] = useState(false);
   const [adv, setAdv] = useState(false);
   const [conds, setConds] = useState([]);
@@ -251,6 +252,7 @@ export function ColumnTable({ id, columns, rows, exportName, empty, rowKey, acti
           🔎 Tìm kiếm nâng cao{active.length ? ` (${active.length})` : ''}
         </button>
         {!noExport && <button className="btn sm" onClick={doExport} disabled={!list.length}>⬇ Excel</button>}
+        {extraButtons && extraButtons(list, shown)}
         <span className="small">{list.length.toLocaleString('en-US')} dòng</span>
         {toolbar}
       </div>
@@ -307,7 +309,7 @@ export function ColumnTable({ id, columns, rows, exportName, empty, rowKey, acti
             );
           })}
           <div className="form-actions">
-            <button className="btn" onClick={() => { setOrder([]); setHidden(columns.filter((c) => c.hide).map((c) => c.k)); }}>Về mặc định</button>
+            <button className="btn" onClick={() => { setOrder([]); setHidden(hidden0); }}>Về mặc định</button>
             <button className="btn primary" onClick={() => setPick(false)}>Xong</button>
           </div>
         </Modal>

@@ -45,7 +45,7 @@ export default function DebtAnalysis({ staffFilter = '' }) {
   const snaps = useMemo(() => {
     if (!allSnaps) return null;
     const m = new Map();
-    allSnaps.filter((x) => (x.entity || 'VAP') === ent).forEach((x) => {
+    allSnaps.filter((x) => x.asOf && (x.entity || 'VAP') === ent).forEach((x) => {
       if (!m.has(x.asOf) || x.entity) m.set(x.asOf, x);
     });
     // Lọc theo nhân viên sale đang chọn (gán theo nhóm KH trong file kế toán)
