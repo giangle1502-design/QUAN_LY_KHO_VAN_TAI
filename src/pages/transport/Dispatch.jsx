@@ -9,6 +9,7 @@ import { PlanForm } from '../orders/ShipPlans';
 import { useMovesRange } from '../../lib/slips';
 import { setCarrier as setAllocCarrier } from '../../lib/allocations';
 import { KIND_LABEL, SRC_LABEL, isAdminDone, kindText, pendingDispatch, pickupFrom, pointOf, pointText } from '../../lib/dispatch';
+import { useOrdersWithRefs } from '../../lib/orderRefs';
 import PickupSelect from '../../components/PickupSelect';
 import PlateDriver from '../../components/PlateDriver';
 import { createPlannedTrips, splitLoads } from '../../lib/transport';
@@ -39,12 +40,15 @@ export default function Dispatch({ orders, trips, onSplit }) {
   const points = useCollection('pickupPoints').rows;
   const plans = usePlans().rows;
   const moves = useMovesRange(daysAgo(30), '9999').rows;
+  // Phiếu xuất chờ vận tải của đơn đã xong (STO xuất hết): đọc thêm đơn để lấy Số cont (LE 17/12/2026)
+  const pxOrderIds = useMemo(() => moves.filter((m) => m.type === 'out' && m.carrier && !m.tripId && m.status !== 'cancelled').map((m) => m.orderId), [moves]);
+  const ordersAll = useOrdersWithRefs(orders, pxOrderIds);
   const [allocs, setAllocs] = useState([]);
   useEffect(() => onSnapshot(query(collection(db, 'allocations'), where('status', '==', 'ordered')),
     (s) => setAllocs(s.docs.map((d) => ({ ...d.data(), _id: d.id }))), () => setAllocs([])), []);
   // Vận tải "Admin tự hoàn thành" (Grab, Lalamove…): admin tự lo, không chuyển qua vận tải (không DO chờ vận tải, không tạo Shipment; LE 07/12/2026)
-  const all = useMemo(() => pendingDispatch({ orders, plans, allocs, moves, trips, shipto })
-    .filter((r) => !isAdminDone(carriers.find((c) => c.code === r.carrier))), [orders, plans, allocs, moves, trips, shipto, carriers]);
+  const all = useMemo(() => pendingDispatch({ orders: ordersAll, plans, allocs, moves, trips, shipto })
+    .filter((r) => !isAdminDone(carriers.find((c) => c.code === r.carrier))), [ordersAll, plans, allocs, moves, trips, shipto, carriers]);
   const [sp] = useSearchParams();
   // Mở từ nút "Giao đơn vị vận tải" của SO / STO: ?q=<số đơn> lọc sẵn đơn đó, xem cả dòng đã có vận tải
   const [f, setF] = useState(() => ({ q: sp.get('q') || '', src: '', type: '', carrier: '', st: sp.get('q') ? 'all' : 'need' }));

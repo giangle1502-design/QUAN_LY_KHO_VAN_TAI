@@ -7,6 +7,7 @@ import { useApp } from '../../context/AppContext';
 import { useCollection } from '../../lib/hooks';
 import { usePref } from '../../lib/prefs';
 import { OPEN_STATUSES } from '../../lib/orders';
+import { useOrdersWithRefs } from '../../lib/orderRefs';
 import PickupSelect from '../../components/PickupSelect';
 import { enrichLine, tripConts, pickupFrom, navUrl, placeOf, whOf, whText, isGHA, isInternal, isAdminDone, canProxySteps, kindText, usesVehicleList } from '../../lib/dispatch';
 import Dispatch from './Dispatch';
@@ -72,6 +73,9 @@ export default function Hauling() {
     return onSnapshot(q, (s) => setPriv(Object.fromEntries(s.docs.map((d) => [d.id, d.data()]))), () => setPriv({}));
   }, [can3PL, isTpl, isSuper, myCarrier, myThreepl]);
   const trips = isTpl ? allTrips.filter((t) => priv[t.id]?.threepl === myThreepl) : allTrips;
+  // Đơn đã xong nhưng Shipment còn chạy (STO xuất hết ở cảng, xe đang về kho): đọc thêm để có Số cont
+  const runIds = useMemo(() => allTrips.filter((t) => !['completed', 'cancelled'].includes(t.status) && !t.contNo).flatMap((t) => t.orderIds || []), [allTrips]);
+  const tripOrders = useOrdersWithRefs(orders, runIds, canDispatch);
   // Danh bạ số xe cho QR chung ở cổng: chuyến đang chạy có số xe + xóa chuyến vừa xong / hủy (2 ngày gần đây)
   useEffect(() => {
     const since = new Date(Date.now() - 2 * 864e5).toISOString();
@@ -89,7 +93,7 @@ export default function Hauling() {
       </div>
       <ErrorBox error={error} />
       {tab === 'cho-giao' && <Dispatch orders={orders} trips={allTrips} onSplit={setSplit} />}
-      {tab === 'chuyen' && <TripList trips={trips} priv={priv} orders={orders} />}
+      {tab === 'chuyen' && <TripList trips={trips} priv={priv} orders={tripOrders} />}
       {tab === 'chi-phi' && <Costs trips={trips} priv={priv} />}
       {tab === 'tinh-trang' && <TripReport trips={trips} priv={priv} />}
       {tab === 'bang-ke' && <Statements trips={trips} priv={priv} />}
@@ -241,7 +245,8 @@ function TripList({ trips, priv, orders = [] }) {
   const contsOf = (t) => tripConts(t, oMap);
   const contFilled = useRef(new Set());
   useEffect(() => {
-    if (!isAdmin || !orders.length) return;
+    // Quản trị / kế toán ghi bổ sung (kế toán được ghi Số cont vào Shipment)
+    if (!(isAdmin || hasRole('ke_toan')) || !orders.length) return;
     for (const t of trips) {
       if (['completed', 'cancelled'].includes(t.status) || contFilled.current.has(t.id) || tripConts(t).length) continue;
       const cs = tripConts(t, oMap);
@@ -249,7 +254,7 @@ function TripList({ trips, priv, orders = [] }) {
       contFilled.current.add(t.id);
       updateDoc(doc(db, 'trips', t.id), { contNo: cs.join(', ') }).catch(() => {});
     }
-  }, [isAdmin, trips, orders, oMap]);
+  }, [isAdmin, hasRole, trips, orders, oMap]);
   // Khai Hải Quan (kho Cảng): Mã EIR, lệnh hạ rỗng + nút Copy thông tin cont gửi tài xế
   const customsAll = useCollection('customsConts').rows;
   const hqByAlloc = useMemo(() => byAllocMap(customsAll), [customsAll]);
@@ -461,7 +466,7 @@ function TripList({ trips, priv, orders = [] }) {
       {photo && <PhotoModal t={photo} onClose={() => setPhoto(null)} />}
       {cost && <CostModal t={trips.find((x) => x.id === cost.id) || cost} onClose={() => setCost(null)} />}
       {cost3 && <Cost3plModal t={cost3} p={priv[cost3.id] || {}} onClose={() => setCost3(null)} />}
-      {redir && <RedirectModal t={trips.find((x) => x.id === redir.id) || redir} orders={orders} onClose={() => setRedir(null)} />}
+      {redir && <RedirectModal t={trips.find((x) => x.id === redir.id) || redir} orders={orders.filter((o) => OPEN_STATUSES.includes(o.status))} onClose={() => setRedir(null)} />}
       {cut && <CutModal t={cut} p3={priv[cut.id]} onClose={() => setCut(null)} />}
       {jobM && <JobModal trips={jobM.trips} carrier={jobM.carrier} onClose={(m) => { setJobM(null); if (m) { setOkMsg(m); setPick({}); } }} />}
       {jobC && <JobCostModal jobId={jobC} trips={jobOf({ jobId: jobC })} carrier={carOf(jobOf({ jobId: jobC })[0] || {})} onClose={(m) => { setJobC(null); if (m) setOkMsg(m); }} />}
