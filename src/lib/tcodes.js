@@ -29,6 +29,7 @@ export const TCODES = {
   '/nhan-su/lich-xe': 'LXT',
   '/nhan-su/thanh-toan': 'DNTT',
   '/nhan-su/xe': 'XCT',
+  '/nhan-su/qua-tang': 'QTKH',
   '/nhan-su/tang-ca': 'TCA',
   '/nhan-su/nhan-vien': 'NV',
   '/nhan-su/phong-ban': 'PBAN',

@@ -258,6 +258,13 @@
 .hr-app .gift-help ol { margin: 0; padding-left: 18px; }
 .hr-app .gift-help li { margin-bottom: 4px; }
 .hr-app .gift-help p { margin: 0; }
+.hr-app .gift-h { font-size: 15px; margin: 16px 0 6px; }
+.hr-app .select-add { display: flex; gap: 6px; align-items: center; }
+.hr-app .select-add > :first-child { flex: 1; min-width: 0; }
+.hr-app .day-strip { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.hr-app .day-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.hr-app .sched-input { padding: 3px 6px; font-size: 13px; }
+.hr-app .sched-input.late { border-color: var(--red); color: var(--red); }
 @media (max-width: 1100px) {
   .hr-app .gift-layout { grid-template-columns: minmax(0, 1fr); }
   .hr-app .gift-help { position: static; max-height: none; order: -1; }

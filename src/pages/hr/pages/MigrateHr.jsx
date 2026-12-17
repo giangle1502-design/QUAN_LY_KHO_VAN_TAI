@@ -38,6 +38,8 @@ const TABLES = [
   ['payrollSettings', 'payrollSettings', 'Cài đặt lương'],
   ['payrollPeriods', 'payrollPeriods', 'Kỳ lương'],
   ['auditLogs', 'hrAuditLogs', 'Nhật ký thay đổi'],
+  ['giftCampaigns', 'giftCampaigns', 'Dịp tặng quà & gói quà'],
+  ['gifts', 'gifts', 'Danh sách tặng quà khách hàng (từ app Sale)'],
   ['hrFiles', 'hrFiles', 'Tệp đính kèm (kèm các phần dữ liệu)'],
 ];
 

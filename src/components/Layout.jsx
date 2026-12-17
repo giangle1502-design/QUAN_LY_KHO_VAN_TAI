@@ -16,6 +16,7 @@ import { BarEditor, FAV_KEY, MenuEditor, itemId, useNavLayout } from './NavCusto
 import { Modal } from './ui';
 import { useApp as useHrApp } from '../pages/hr/context/AppContext';
 import { hrMenuGroups } from '../pages/hr/components/Layout';
+import { useGiftAccess } from '../pages/hr/lib/gifts';
 import { usePending as useHrPendingRaw } from '../pages/hr/lib/pending';
 
 // Đếm việc nhân sự chờ xử lý (đơn nghỉ, công tác, thanh toán…) cho số đỏ trên menu 👥 Nhân sự — chỉ chạy khi người dùng có hồ sơ nhân sự
@@ -134,9 +135,12 @@ export default function Layout() {
   const isSale = hasRole('kinh_doanh');
   // Thư mục 👥 Nhân sự (gộp từ app Nhân sự): mục hiện theo Phân quyền & luồng duyệt nhân sự
   const hr = useHrApp();
+  const giftAcc = useGiftAccess();
   const [hrPend, setHrPend] = useState({});
-  const hrItems = hr.allowed ? hrMenuGroups({ ...hr, pending: hrPend }).flatMap(([, items]) => items)
-    .map(([to, ico, label, n]) => ({ to, ico, label, badge: n || 0, ...(to === '/nhan-su' ? { end: true } : {}) })) : [];
+  const hrItems = hr.allowed ? hrMenuGroups({ ...hr, gifts: giftAcc.show, pending: hrPend }).flatMap(([, items]) => items)
+    .map(([to, ico, label, n]) => ({ to, ico, label, badge: n || 0, ...(to === '/nhan-su' ? { end: true } : {}) }))
+    // Sale chưa có hồ sơ nhân viên vẫn vào được Quà tặng khách hàng
+    : giftAcc.show ? [{ to: '/nhan-su/qua-tang', ico: '🎁', label: 'Quà tặng khách hàng', badge: 0 }] : [];
   const sections = [
     { key: 'nhan-su', title: '👥 Nhân sự', items: hrItems },
     // Thư mục Sale control (gộp từ app Sale control): khách đang tiếp cận / đã chốt đơn, hoạt động, phân tích bán hàng

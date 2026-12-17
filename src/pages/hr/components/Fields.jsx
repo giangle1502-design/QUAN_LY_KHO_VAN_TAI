@@ -9,7 +9,7 @@ import { Field } from './ui';
 
 // ===== Công cụ quản lý trường dữ liệu =====
 export const ENTITIES = [
-  ['employees', 'Nhân viên'], ['leave', 'Đơn nghỉ phép'], ['bookings', 'Đề nghị công tác'], ['vehicles', 'Xe công ty'], ['tasks', 'Kế hoạch công việc'], ['assign', 'Giao việc'], ['payments', 'Đề nghị thanh toán'], ['departments', 'Phòng ban'], ['payroll', 'Hồ sơ lương'],
+  ['employees', 'Nhân viên'], ['leave', 'Đơn nghỉ phép'], ['bookings', 'Đề nghị công tác'], ['vehicles', 'Xe công ty'], ['tasks', 'Kế hoạch công việc'], ['assign', 'Giao việc'], ['payments', 'Đề nghị thanh toán'], ['departments', 'Phòng ban'], ['payroll', 'Hồ sơ lương'], ['gifts', 'Quà tặng khách hàng'],
 ];
 export const FIELD_TYPES = [
   ['text', 'Văn bản ngắn'], ['textarea', 'Văn bản dài'], ['int', 'Số nguyên'], ['number', 'Số thập phân'], ['money', 'Tiền tệ (VND)'],
