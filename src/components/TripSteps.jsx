@@ -26,7 +26,7 @@ export function StepModal({ t, step, onClose, plate = '', threepl: cur3pl = '' }
   const [tp, setTp] = useState(cur3pl);
   // Họ tên, CCCD và danh mục xe chỉ cho xe nội bộ nhóm (Sơn, Hậu, Quân…) và xe nhà GHA; xe dịch vụ, 3PL, khách tự lấy chỉ nhập số xe
   const [f, setF] = useState(() => ({ plate: t.plate || plate || '', vehicleType: t.vehicleType || '', idCard: t.idCard || myIdCard || '',
-    driverName: t.driverName || (myIdCard || role === 'tai_xe' ? userDoc?.name || name : ''), driverPhone: t.driverPhone || (myIdCard || role === 'tai_xe' ? userDoc?.phone || '' : ''), note: '', noPhotoReason: '' }));
+    driverName: t.driverName || (myIdCard || role === 'tai_xe' ? userDoc?.name || name : ''), driverPhone: t.driverPhone || (myIdCard || role === 'tai_xe' ? userDoc?.phone || '' : ''), adhoc3pl: !!t.adhoc3pl, note: '', noPhotoReason: '' }));
   const [photos, setPhotos] = useState([]);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -44,7 +44,7 @@ export function StepModal({ t, step, onClose, plate = '', threepl: cur3pl = '' }
       // Giao cho 3PL, chưa có số xe: để 3PL tự đăng ký xe
       if (pick3 && tp && !f.plate.trim()) { onClose(true); setBusy(false); return; }
       // Tài xế chỉ xác nhận giao nhận; cước do điều phối / kế toán nhập sau (kể cả xe nội bộ)
-      await doStep(t, step, role === 'tpl' ? { email, name, as: t.carrierName || t.carrier || 'GHA' } : { email, name }, { ...f, photos, carrierKind: car.kind || '', proxy, driverConfirm: step === 'reg' && !proxy && !!t.needDriverConfirm });
+      await doStep(t, step, role === 'tpl' ? { email, name, as: t.carrierName || t.carrier || 'GHA' } : { email, name }, { ...f, adhoc3pl: proxy && step === 'reg' ? !!f.adhoc3pl : undefined, photos, carrierKind: car.kind || '', proxy, driverConfirm: step === 'reg' && !proxy && !!t.needDriverConfirm });
       onClose(true);
     } catch (e) { setErr(e.code === 'permission-denied' ? 'Bạn không có quyền thực hiện bước này cho chuyến này.' : e.message); }
     setBusy(false);
@@ -56,8 +56,8 @@ export function StepModal({ t, step, onClose, plate = '', threepl: cur3pl = '' }
           {pick3 && <label className="field full"><span>Xe chạy chuyến này</span><WithAdd cat="threepl" onAdded={(id) => setTp(id)}><Select value={tp} onChange={(e) => setTp(e.target.value)}>
             <option value="">Xe nhà GHA</option>{tpls.map((x) => <option key={x.code} value={x.code}>Thuê 3PL: {x.code} – {x.name}</option>)}</Select></WithAdd>
             {tp && <small className="small">Để trống số xe rồi lưu: 3PL tự đăng ký xe, tài xế. Biết xe rồi thì nhập luôn (đăng ký hộ).</small>}</label>}
-          <p className="small full" style={{ margin: 0 }}>Gõ số xe: xe đơn vị đã khai hoặc đã chạy trước tự hiện tài xế, CCCD (đổi được). Xe mới gõ thẳng, hệ thống tự lưu lịch sử.{pick3 && tp ? ' Để trống số xe nếu 3PL tự đăng ký.' : ''}</p>
-          <div className="full"><PlateDriver carrier={t.carrier} value={f} onChange={(p) => setF((x) => ({ ...x, ...p }))} required={!(pick3 && tp)} /></div>
+          <p className="small full" style={{ margin: 0 }}>Gõ số xe: xe đơn vị đã khai hoặc đã chạy trước tự hiện tài xế, CCCD (đổi được). Xe mới gõ thẳng, hệ thống tự lưu lịch sử. Xe 3PL thuê ngoài thay đổi liên tục: tick « Xe 3PL ngoài, không lưu ».{pick3 && tp ? ' Để trống số xe nếu 3PL tự đăng ký.' : ''}</p>
+          <div className="full"><PlateDriver carrier={t.carrier} value={f} onChange={(p) => setF((x) => ({ ...x, ...p }))} required={!(pick3 && tp)} allowAdhoc={proxy} /></div>
           <label className="field"><span>Loại xe</span><Select value={f.vehicleType} onChange={(e) => set('vehicleType', e.target.value)}>
             {['', 'Xe tải', 'Container 20', 'Container 40', 'Đầu kéo + mooc'].map((x) => <option key={x} value={x}>{x || '--'}</option>)}</Select></label>
         </div>

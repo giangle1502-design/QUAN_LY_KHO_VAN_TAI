@@ -60,7 +60,8 @@ export async function createJob({ trips, carrier, vehicle = {}, cap = '', note =
   const ids = trips.map((t) => t.id);
   const v = { plate: plates[0] || '', vehicleType: vehicle.vehicleType || trips.find((t) => t.vehicleType)?.vehicleType || '',
     driverName: vehicle.driverName || trips.find((t) => t.driverName)?.driverName || '', idCard: vehicle.idCard || trips.find((t) => t.idCard)?.idCard || '',
-    driverPhone: vehicle.driverPhone || trips.find((t) => t.driverPhone)?.driverPhone || '' };
+    driverPhone: vehicle.driverPhone || trips.find((t) => t.driverPhone)?.driverPhone || '',
+    ...(vehicle.adhoc3pl ? { adhoc3pl: true } : {}) };
   await setDoc(doc(db, 'jobs', id), { id, carrier: carrier.code, carrierName: carrier.name || '', tripIds: ids, ...v, capacityTons: num(cap) || null, note,
     date: trips.map((t) => t.plannedDate).filter(Boolean).sort()[0] || '', pricing: { method: pricingOf(carrier), extraStopFee: num(carrier.extraStopFee) },
     createdAt: at, createdBy: user.email, updatedAt: at, updatedBy: user.email });
@@ -69,7 +70,7 @@ export async function createJob({ trips, carrier, vehicle = {}, cap = '', note =
       history: [...(t.history || []), { at, by: user.email, byName: user.name || user.email, action: `Ghép Job ${id} (điểm ${i + 1}/${ids.length})` }] });
     if (v.plate) await gateSync({ ...t, ...v }, t.plate);
   }
-  if (v.plate) await savePlateHistory({ carrier: carrier.code, plate: v.plate, vehicleType: v.vehicleType, payload: cap, driverName: v.driverName, idCard: v.idCard, driverPhone: v.driverPhone });
+  if (v.plate && !v.adhoc3pl) await savePlateHistory({ carrier: carrier.code, plate: v.plate, vehicleType: v.vehicleType, payload: cap, driverName: v.driverName, idCard: v.idCard, driverPhone: v.driverPhone });
   return id;
 }
 
@@ -91,7 +92,7 @@ export async function shareVehicle(t, v, database = db) {
       const s = await getDoc(doc(database, 'trips', id));
       if (!s.exists() || s.data().plate) continue;
       await updateDoc(doc(database, 'trips', id), { plate: v.plate, vehicleType: v.vehicleType || '', idCard: v.idCard || '', driverName: v.driverName || '', driverPhone: v.driverPhone || '',
-        driverRegAt: nowISO(), updatedAt: nowISO(), updatedBy: v.by || '' });
+        ...(v.adhoc3pl != null ? { adhoc3pl: !!v.adhoc3pl } : {}), driverRegAt: nowISO(), updatedAt: nowISO(), updatedBy: v.by || '' });
       await gateSync({ ...s.data(), id, plate: v.plate }, '', database);
     } catch { /* Shipment khác của Job: điều phối nhập lại */ }
   }
