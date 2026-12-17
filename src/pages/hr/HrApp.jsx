@@ -22,7 +22,7 @@ import MigrateHr from './pages/MigrateHr';
 import Gifts from './pages/Gifts';
 import './hr.css';
 
-// Thư mục 👥 Nhân sự (chép từ app Nhân sự – repo HR-APP), mở tại /nhan-su/…
+// Thư mục 👥 Nhân sự (chép từ app Nhân sự – repo HR-APP), mở tại /nhan-su/… (có 🎁 Quà tặng khách hàng /nhan-su/qua-tang)
 // Ai vào được: quản trị app kho, hoặc người có hồ sơ ở Nhân sự › Nhân viên (chưa nghỉ việc).
 export default function HrApp() {
   const { allowed, loading, canHR, canFleet, can, email } = useApp();
