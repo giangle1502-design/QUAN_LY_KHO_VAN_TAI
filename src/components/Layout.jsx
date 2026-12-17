@@ -149,7 +149,7 @@ export default function Layout() {
       { to: '/sale/khach-hang?tab=da-chot', cls: saleTab('da-chot'), ico: '✅', label: 'Khách hàng đã chốt đơn', show: isSale },
       { to: '/sale/hoat-dong', ico: '📞', label: 'Hoạt động khách hàng', show: isSale },
       { to: '/sale/cong-no', ico: '💰', label: 'Công nợ & Thu tiền', show: isSaleMe || hasRole('ke_toan') },
-      { to: '/sale/bao-cao-tuan', ico: '📊', label: 'Báo cáo tuần / tháng', show: isSaleMe },
+      { to: '/sale/bao-cao-tuan', ico: '📊', label: 'Báo cáo tuần / tháng', show: isSale },
       { to: '/bao-cao/phan-tich-ban-hang', ico: '📈', label: 'Phân tích bán hàng', show: isSale },
     ] },
     // Điều phối kho: bàn điều phối đầu ngày + 2 danh sách đơn còn phải xuất / nhập (mỗi dòng 1 đơn)
