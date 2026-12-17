@@ -121,9 +121,9 @@ export function pendingDispatch({ orders: all, plans, allocs, moves, trips, ship
       take(`${o.id}#${l.orderLine}`, kg);
       const wh = l.warehouse || (ol ? lineWh(o, ol, 'out') : '');
       const gk = `${l.shipCode || ''}|${wh}|${carrier}`;
-      const g = groups.get(gk) || { key: `plan:${p.id}:${gk}`, src: 'plan', srcId: p.id, srcLabel: `📦 DO ${p.id}`, plan: p, orderId: o.id, orderType: o.type, company: o.company || '',
+      const g = groups.get(gk) || { key: `plan:${p.id}:${gk}`, src: 'plan', srcId: p.id, srcLabel: `📦 DO ${p.id}${p.contNo ? ` · cont ${p.contNo}` : ''}`, plan: p, orderId: o.id, orderType: o.type, company: o.company || '',
         date: p.date || '', warehouse: wh, partyCode: o.partyCode || '', partyName: o.partyName || '', shipCode: l.shipCode || '', address: l.shipAddress || addr(l.shipCode), carrier, items: [] };
-      g.items.push({ orderId: o.id, no: l.orderLine, item: l.item, itemName: l.itemName || '', kg, planId: p.id, contNo: lineCont(o, ol), shipCode: l.shipCode || '', address: g.address, partyCode: g.partyCode, partyName: g.partyName });
+      g.items.push({ orderId: o.id, no: l.orderLine, item: l.item, itemName: l.itemName || '', kg, planId: p.id, contNo: splitConts([l.contNo || p.contNo]).join(', ') || lineCont(o, ol), shipCode: l.shipCode || '', address: g.address, partyCode: g.partyCode, partyName: g.partyName });
       groups.set(gk, g);
     }
     rows.push(...groups.values());
@@ -131,7 +131,8 @@ export function pendingDispatch({ orders: all, plans, allocs, moves, trips, ship
 
   // 2. Kế hoạch phân bổ đã gắn SO / STO (mỗi dòng phân bổ / cont = 1 chuyến)
   for (const a of allocs) {
-    if (a.status === 'cancelled' || !a.orderId || !a.carrier) continue;
+    // Cont đã gắn SO có DO riêng (doId): DO đó là dòng chờ vận tải, không tính lại ở đây
+    if (a.status === 'cancelled' || !a.orderId || !a.carrier || a.doId) continue;
     const o = oMap.get(a.orderId);
     if (!o || !OPEN_STATUSES.includes(o.status)) continue;
     const kg = Math.max(0, n(a.qtyKg) - n(cov.byAlloc.get(a._id || a.id)));

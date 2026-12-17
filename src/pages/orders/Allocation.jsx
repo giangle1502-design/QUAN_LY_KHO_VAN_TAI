@@ -12,9 +12,10 @@ import { fmtDate, fmtNum, norm, today } from '../../lib/utils';
 import { OPEN_STATUSES, leftKg, lineShip, lineWh } from '../../lib/orders';
 import { deleteOrRequest } from '../../lib/deletes';
 import { usePref } from '../../lib/prefs';
+import { usePlans } from '../../lib/shipPlans';
 import {
   ALLOC_STATUS, CONT_KEYS, DEST_TYPES, planNeedsLocation, addAllocations, addRows, updateRows, allocStatus, allocatedByPoLine, attachToOrder, cancelAllocation, createOrderFromGroup,
-  detachFromOrder, groupForOrders, setCarrier, missingForOrder, poKey, updateAllocation,
+  detachFromOrder, makeContDO, groupForOrders, setCarrier, missingForOrder, poKey, updateAllocation,
 } from '../../lib/allocations';
 import { ColumnPicker, WithAdd } from '../../components/FormTools';
 import { GiveCarrierModal, TransportCell, useAllocTransport } from './AllocTransport';
@@ -431,6 +432,7 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
   const [sel, setSel] = useState(() => new Set());
   const [creating, setCreating] = useState(false);
   const [attach, setAttach] = useState(null);
+  const { rows: plans } = usePlans();
   const [contAdd, setContAdd] = useState(null); // 'new' | nhóm cont
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
@@ -620,6 +622,9 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
                 checked: sel.has(a._id), onCheck: () => toggle(a._id), save: (p) => save(a, p), setQty: (v) => setQty(a, v),
                 onCancel: () => cancel(a), onRemove: () => remove(a), onAttach: () => setAttach(a),
                 onDetach: () => detachFromOrder(a, user).catch((e) => setErr(e.message)),
+                onMakeDO: () => { const o = orderMap.get(a.orderId); const l = o?.lines?.find((x) => x.no === a.orderLine);
+                  if (!o || !l) return setErr(`Không tìm thấy dòng ${a.orderLine} của ${a.orderId}.`);
+                  makeContDO(a, o, l, { allocs, plans }, user).then(setMsg).catch((e) => setErr(e.code === 'permission-denied' ? 'Bạn không có quyền lập DO cho đơn này.' : e.message)); },
                 extra: extraCells(a), po: poOf(a),
               });
               if (g.rows.length === 1) return <AllocRow {...rowProps(g.rows[0], false)} />;
@@ -636,7 +641,7 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
         )}
       </div>
       {creating && <CreateOrders rows={picked} cats={cats} user={user} onClose={(m) => { setCreating(false); if (m) { setMsg(m); setSel(new Set()); } }} />}
-      {attach && <AttachModal a={attach} orders={orders} allocs={allocs} user={user} onClose={() => setAttach(null)} />}
+      {attach && <AttachModal a={attach} orders={orders} allocs={allocs} plans={plans} user={user} onClose={(m) => { setAttach(null); if (m) setMsg(m); }} />}
       {sendHQ && <SendCustomsModal rows={sendHQ} posMap={orderMap} user={user} onClose={(m) => { setSendHQ(null); if (m) setMsg(m); }} />}
       {give && <GiveCarrierModal rows={give} allocs={allocs} customs={customsMap} cats={cats} user={user} onClose={(m) => { setGive(null); if (m) setMsg(m); }} />}
       {contAdd && <ContModal base={contAdd === 'new' ? null : contAdd} pos={pos} allocated={allocated} user={user} onClose={() => setContAdd(null)} />}
@@ -797,7 +802,7 @@ function ContRow({ g, canManage, cats, whs, checked, onCheck, save, onAdd, extra
 }
 
 // 1 dòng kế hoạch (1 mã hàng của 1 dòng PO). sub = mã hàng nằm trong cont nhiều mã (điểm giao sửa ở dòng cont)
-function AllocRow({ a, sub, edit, canManage, cats, whs, checked, onCheck, save, setQty, onCancel, onRemove, onAttach, onDetach, extra, po = {} }) {
+function AllocRow({ a, sub, edit, canManage, cats, whs, checked, onCheck, save, setQty, onCancel, onRemove, onAttach, onDetach, onMakeDO, extra, po = {} }) {
   const miss = missingForOrder(a);
   const st = ALLOC_STATUS[a.st];
   const blur = (k, conv = (v) => v.trim()) => (e) => { const v = conv(e.target.value); if (v !== (a[k] ?? '')) save({ [k]: v }); };
@@ -817,12 +822,14 @@ function AllocRow({ a, sub, edit, canManage, cats, whs, checked, onCheck, save, 
         <span className={'badge ' + (st?.tone || '')}>{st?.label}</span>
         {a.st === 'draft' && miss && <div className="small" style={{ color: 'var(--amber)' }}>{miss}</div>}
         {orderCell && <div>{orderCell}{a.attached ? <span className="small"> (gắn vào)</span> : null}</div>}
+        {a.doId && <div className="small" title="DO riêng của cont này"><Link to={`/du-kien-xuat?q=${encodeURIComponent(a.doId)}`} className="mono">📦 {a.doId}</Link></div>}
       </td>
       {extra}
       <td className="nowrap">
         {canManage && a.st === 'draft' && a.destType !== 'warehouse' && <button className="btn sm" title="Gắn vào dòng đơn bán sale đã lập" onClick={onAttach}>Gắn SO</button>}
         {canManage && ['draft', 'kept'].includes(a.st) && <button className="btn sm ghost" title="Hủy dòng kế hoạch" onClick={onCancel}>✕</button>}
-        {canManage && a.attached && a.st === 'ordered' && <button className="btn sm ghost" title="Bỏ gắn khỏi đơn bán" onClick={onDetach}>Bỏ gắn</button>}
+        {canManage && a.orderType === 'SO' && !a.doId && ['ordered', 'partial'].includes(a.st) && <button className="btn sm" title="Lập DO riêng cho cont này (mỗi cont 1 DO)" onClick={onMakeDO}>📦 Lập DO</button>}
+        {canManage && a.attached && a.st === 'ordered' && <button className="btn sm ghost" title="Bỏ gắn khỏi đơn bán (DO của cont chưa xuất thì bỏ theo)" onClick={onDetach}>Bỏ gắn</button>}
         {canManage && a.st === 'cancelled' && <button className="btn sm ghost" onClick={onRemove}>🗑</button>}
       </td>
     </tr>
@@ -960,7 +967,7 @@ function CreateOrders({ rows, cats, user, onClose }) {
 const soText = (o, l) => norm([o.id, o.refNo, o.partyCode, o.partyName, lineShip(o, l), o.sales, o.salesName, fmtDate(l.dueDate || o.dueDate), l.note, o.note].join(' '));
 
 // Gắn dòng kế hoạch vào dòng SO đang mở cùng công ty + mã hàng (cùng khách nếu đã chọn khách)
-function AttachModal({ a, orders, allocs, user, onClose }) {
+function AttachModal({ a, orders, allocs, plans, user, onClose }) {
   const [err, setErr] = useState('');
   const [q, setQ] = useState('');
   const used = useMemo(() => {
@@ -974,11 +981,11 @@ function AttachModal({ a, orders, allocs, user, onClose }) {
   const shown = cand.filter((r) => !q || soText(r.o, r.l).includes(norm(q)));
   const pick = async (o, l) => {
     setErr('');
-    try { await attachToOrder(a, o, l, user); onClose(); } catch (e) { setErr(e.message); }
+    try { const m = await attachToOrder(a, o, l, user, { allocs, plans }); onClose(`Đã gắn ${a.contNo ? `cont ${a.contNo}` : a.item} vào ${o.id}. ${m || ''}`.trim()); } catch (e) { setErr(e.message); }
   };
   return (
     <Modal title={`Gắn ${a.item} ${kg(a.qtyKg)} kg vào đơn bán có sẵn`} onClose={onClose} wide>
-      <p className="small">Đơn bán đang mở của công ty <b>{a.company}</b>, mã hàng <b>{a.item}</b>{a.partyCode ? <>, khách <b>{a.partyCode}</b></> : ''}. Dòng đơn không thay đổi; dòng kế hoạch chỉ ghi nhớ là hàng cho đơn này.</p>
+      <p className="small">Đơn bán đang mở của công ty <b>{a.company}</b>, mã hàng <b>{a.item}</b>{a.partyCode ? <>, khách <b>{a.partyCode}</b></> : ''}. Dòng đơn không thay đổi; mỗi cont gắn vào được lập <b>1 DO riêng</b> (2 cont → 2 DO).</p>
       {cand.length > 0 && <div className="filters"><input type="search" autoFocus style={{ flex: 1 }} placeholder="Tìm số SO, khách hàng, mã giao, sale, ngày giao…" value={q} onChange={(e) => setQ(e.target.value)} /><span className="small">{shown.length}/{cand.length} dòng</span></div>}
       {!cand.length ? <Empty text="Không có dòng đơn bán phù hợp." /> : !shown.length ? <Empty text="Không tìm thấy đơn bán khớp từ khóa." /> : (
         <table><thead><tr><th>Số SO</th><th>Khách hàng</th><th>Ngày giao</th><th>Kho xuất</th><th>Mã giao</th><th className="num">Còn phải giao (kg)</th><th className="num">Đã có kế hoạch (kg)</th><th></th></tr></thead>
