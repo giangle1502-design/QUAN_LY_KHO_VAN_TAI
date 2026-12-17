@@ -593,7 +593,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
                   </Select>
                 </WithAdd>
               </label>
-              <PlateDriver carrier={tr.carrier} value={tr} onChange={patchTr} />
+              <PlateDriver carrier={tr.carrier} value={tr} onChange={patchTr} allowAdhoc={false} />
             </div>
           </div>
         )}

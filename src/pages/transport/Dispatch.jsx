@@ -242,7 +242,7 @@ function ShipmentModal({ rows, carrier, warehouses, points, shipto, asDO, onClos
       const wh = warehouses.find((w) => w.code === first.warehouse) || { code: first.warehouse };
       const doIds = list.filter((r) => r.src === 'plan').map((r) => r.srcId);
       const [id] = await createPlannedTrips({ wh, carrier, trips: [{ date, company: first.company, pickup: pickupFrom(pickup, points, shipto), note: note.trim(),
-        plate: v.plate, vehicleType: v.vehicleType, driverName: v.driverName, idCard: v.idCard, driverPhone: v.driverPhone, cap: n(cap) || '',
+        plate: v.plate, vehicleType: v.vehicleType, driverName: v.driverName, idCard: v.idCard, driverPhone: v.driverPhone, adhoc3pl: !!v.adhoc3pl, cap: n(cap) || '',
         lines: list.flatMap((r) => r.items), extra: { doIds, ...(n(cap) ? { capacityTons: n(cap) } : {}) } }] }, { email, name }, rows.length > 1 ? `Gộp ${rows.length} DO vào 1 Shipment` : 'Gửi vận tải');
       onClose(`Đã tạo Shipment ${id} (${t3(total)} tấn) và gửi ${carrier.name || carrier.code}.`);
     } catch (e) { setErr(e.code === 'permission-denied' ? 'Không có quyền tạo Shipment.' : e.message); }

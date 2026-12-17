@@ -84,6 +84,8 @@ export async function doStep(t, step, user, data = {}, database = db) {
     for (const k of ['idCard', 'driverName', 'driverPhone', 'vehicleType']) if (!upd[k]) upd[k] = t[k] || '';
     // Chuyến điều phối đã chỉ định lại xe: tài xế mới mở link / tài khoản bấm « Xác nhận nhận chuyến » (LE 15/12/2026)
     if (data.driverConfirm) upd.needDriverConfirm = false;
+    // Xe 3PL ngoài (LE 17/12/2026): xe thuê ngoài thay đổi liên tục → ghi số xe / tài xế vào chuyến, không lưu danh mục xe, lịch sử số xe
+    if (typeof data.adhoc3pl === 'boolean') upd.adhoc3pl = data.adhoc3pl;
   } else if (step === 'arrive') {
     // Kho có bảo vệ nhưng bảo vệ chưa dùng app: tài xế báo đến = xếp tài luôn (vào danh sách chờ vào cửa của thủ kho)
     const status = noYard(t) ? ST.WAITING_DELIVERY : firstStatus(t.hasGuard !== false && !!t.guardArrival);
@@ -121,7 +123,7 @@ export async function doStep(t, step, user, data = {}, database = db) {
   if (step === 'reg' && t.jobTrips?.length > 1) await shareVehicle(t, { ...upd, by: shown.email }, database);
   // Danh bạ số xe cho QR chung ở cổng: có số xe thì tài xế mới lấy được mã QR; xong / hủy thì xóa
   await gateSync({ ...t, ...upd }, t.plate, database);
-  if (step === 'reg') await savePlateHistory({ carrier: t.carrier, plate: upd.plate, vehicleType: upd.vehicleType, driverName: upd.driverName, idCard: upd.idCard, driverPhone: upd.driverPhone }, database);
+  if (step === 'reg' && !(upd.adhoc3pl ?? t.adhoc3pl)) await savePlateHistory({ carrier: t.carrier, plate: upd.plate, vehicleType: upd.vehicleType, driverName: upd.driverName, idCard: upd.idCard, driverPhone: upd.driverPhone }, database);
 }
 
 // ---------------------------------------------------------------------------
@@ -208,6 +210,7 @@ export async function createPlannedTrips({ wh, carrier, trips }, user, action = 
       ...(locCodes.length ? { pickupLocation: locCodes.join(', '), pickupLocAddress: locRec?.address || '', pickupLocMap: locRec?.mapLink || '' } : {}),
       carrier: carrier.code, carrierName: carrier.name || '', plate: normPlate(t.plate), vehicleType: t.vehicleType || '',
       idCard: (t.idCard || '').trim(), driverName: (t.driverName || '').trim(), driverPhone: (t.driverPhone || '').trim(),
+      ...(t.adhoc3pl && t.plate ? { adhoc3pl: true } : {}),
       plannedDate: t.date, arrivalDate: t.date, arrivalTime: null, note: t.note || '',
       lines: t.lines.map((l) => ({ id: sids[k++], orderId: l.orderId, orderLine: l.no, item: l.item, itemName: l.itemName || '', partyCode: l.partyCode || '', partyName: l.partyName || '',
         shipCode: l.shipCode || '', address: l.address || '', contact: l.contact || '', ...(l.location ? { location: l.location } : {}), ...(l.toLocation ? { toLocation: l.toLocation } : {}), ...(l.contNo ? { contNo: String(l.contNo).toUpperCase() } : {}), contactPhone: l.contactPhone || '', mapLink: l.mapLink || '', plannedKg: l.kg, payload: Math.round(l.kg) / 1000, delivered: false, deliveredTime: null,
@@ -227,7 +230,7 @@ export async function createPlannedTrips({ wh, carrier, trips }, user, action = 
     };
     await setDoc(doc(db, 'trips', id), trip);
     if (trip.plate) await gateSync({ ...trip, id });
-    if (trip.plate) await savePlateHistory({ carrier: carrier.code, plate: trip.plate, vehicleType: trip.vehicleType, payload: t.cap || '', driverName: trip.driverName, idCard: trip.idCard, driverPhone: trip.driverPhone });
+    if (trip.plate && !trip.adhoc3pl) await savePlateHistory({ carrier: carrier.code, plate: trip.plate, vehicleType: trip.vehicleType, payload: t.cap || '', driverName: trip.driverName, idCard: trip.idCard, driverPhone: trip.driverPhone });
     // 3PL chỉ GHA thấy: lưu riêng
     if (t.threepl) await setDoc(doc(db, 'tripPrivate', id), { tripId: id, carrier: carrier.code, threepl: t.threepl, threeplName: t.threeplName || '', by: user.email, at });
   }
