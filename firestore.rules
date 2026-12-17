@@ -197,6 +197,11 @@ service cloud.firestore {
       allow read: if isStaff() || isGuard();
       // Link tài xế: thấy chuyến của đơn vị vận tải trên link
       allow read: if txOk() && resource.data.get('carrier', '') == txCarrier();
+      // Bảo vệ (xe đến / ra cổng) và thủ kho (xác nhận cửa, nhập / xuất xong) — 17/12/2026: để riêng, ĐẦU TIÊN, kiểm tra vai trò trước;
+      // nằm cuối quy tắc gộp thì các quy tắc phía trên đã tiêu hết giới hạn 1000 biểu thức → thủ kho bị báo "không có quyền"
+      allow update: if (hasRole('thu_kho') || hasRole('bao_ve'))
+        && (inMyWarehouse(resource.data.warehouse) || (resource.data.get('destGuard', false) == true && inMyWarehouse(resource.data.destWarehouse)))
+        && sameTrip() && ((hasRole('bao_ve') && guardStep()) || (hasRole('thu_kho') && dockStep()));
       // Tài xế mở link của đơn vị (không tài khoản): như tài xế, chỉ trong chuyến của đơn vị trên link
       // (để riêng, trước các quy tắc khác, cho nhẹ phần tính quyền)
       allow update: if request.auth != null && request.auth.token.get('email', null) == null
@@ -220,10 +225,10 @@ service cloud.firestore {
         && request.resource.data.status == 'planned' && request.resource.data.source == 'plan'
         && request.resource.data.createdBy == me();
       // In phiếu giao hàng từ màn hình Vận tải (16/12/2026): đếm số lần in trên Shipment (quy tắc riêng, giới hạn 1000 biểu thức)
-      allow update: if request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['deliveryPrintCount', 'deliveryPrintedAt', 'deliveryPrintedBy', 'deliveryPrintedByName', 'deliveryLastPrintedAt'])
-        && (isAdmin() || hasRole('ke_toan') || (hasRole('van_tai') && myCarrier() != '' && resource.data.get('carrier', '') == myCarrier())
-          || (hasRole('tpl') && myTrip3pl(id)));
+      allow update: if (isAdmin() || hasRole('ke_toan') || (hasRole('van_tai') && myCarrier() != '' && resource.data.get('carrier', '') == myCarrier())
+          || (hasRole('tpl') && myTrip3pl(id)))
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['deliveryPrintCount', 'deliveryPrintedAt', 'deliveryPrintedBy', 'deliveryPrintedByName', 'deliveryLastPrintedAt']);
       // Khai Hải Quan (15/12/2026): đơn vị khai HQ lấy cont khác → kế toán ghi số cont đúng vào Shipment
       // (để riêng, trước quy tắc dài bên dưới, cho nhẹ phần tính quyền)
       allow update: if hasRole('ke_toan') && request.resource.data.get('carrier', '') == resource.data.get('carrier', '')
@@ -267,8 +272,7 @@ service cloud.firestore {
             && resource.data.status in ['waiting_gate', 'waiting_delivery']))
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(driverKeys().concat(['plateLog']));
       allow update: if isAdmin()
-        || ((inMyWarehouse(resource.data.warehouse) || (resource.data.get('destGuard', false) == true && inMyWarehouse(resource.data.destWarehouse))) && sameTrip()
-            && ((hasRole('bao_ve') && guardStep()) || (hasRole('thu_kho') && dockStep())))
+        // Bảo vệ / thủ kho: quy tắc riêng ở đầu match /trips (giới hạn 1000 biểu thức)
         // Điều phối vận tải: sửa chuyến, làm thay tài xế, nhập chi phí
         // Điều phối vận tải: quy tắc riêng ở đầu match /trips (giới hạn 1000 biểu thức)
         // Tài xế: nhập số xe (chuyến chưa có xe) hoặc chạy chuyến điều phối đã chỉ định cho xe đó, xác nhận từng bước;
