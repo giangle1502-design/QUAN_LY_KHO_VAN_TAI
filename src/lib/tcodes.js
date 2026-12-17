@@ -154,6 +154,7 @@ export const TCODES = {
   '/dm/releaseReq': 'BMGC',
   '/dm/drtForm': 'BMDRT',
   '/dm/rtvForm': 'BMRTV',
+  '/dm/tripExt': 'BMVTN',
   '/dm/palletMove': 'BMPL',
   '/dm/prospect': 'BMKTC',
   '/dm/activity': 'BMHD',
