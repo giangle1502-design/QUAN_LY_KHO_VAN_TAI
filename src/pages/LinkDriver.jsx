@@ -137,6 +137,8 @@ export default function LinkDriver() {
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
           <b className="mono">{t.id}{t.jobId ? <span className="badge purple" style={{ marginLeft: 6 }}>🔗 Job {t.jobId} · điểm {t.jobSeq}/{(t.jobTrips || []).length}</span> : null}</b><span className={'badge ' + (STATUS_META[t.status]?.tone || '')}>{t.selfPickup && t.status === 'completed' ? 'Đã lấy xong' : STATUS_META[t.status]?.label}</span></div>
         <div>Ngày đi: <b>{fmtDate(t.plannedDate)}</b>{t.plate ? <> · Xe <b>{t.plate}</b></> : null}</div>
+        {/* Điều phối đổi điểm giao (LE 17/12/2026): cont đang về kho đổi sang giao thẳng khách */}
+        {t.redirect && !t.driverDeliveredAt && <div className="warn-box" style={{ fontSize: 15, margin: '6px 0' }}>⚠ <b>ĐỔI ĐIỂM GIAO</b>: không về {t.redirect.fromWhName || `kho ${t.redirect.fromWh}`}, giao thẳng cho khách <b>{t.redirect.partyName || t.redirect.partyCode}</b> (địa chỉ bên dưới).</div>}
         {t.contNo && <div>Số cont: <b className="mono cont-no">{t.contNo}</b></div>}
         {/* Nơi nhận hàng: điểm nhận (cảng…) hoặc kho; vị trí lấy hàng (cảng SP-ITC, kho mua nội địa…) có địa chỉ riêng thì chỉ đường tới vị trí */}
         {t.pickup ? <div>Điểm nhận hàng: <b>{t.pickupName || t.pickup}</b>

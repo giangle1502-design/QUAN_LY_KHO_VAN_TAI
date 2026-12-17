@@ -228,6 +228,13 @@ service cloud.firestore {
       // (để riêng, trước quy tắc dài bên dưới, cho nhẹ phần tính quyền)
       allow update: if hasRole('ke_toan') && request.resource.data.get('carrier', '') == resource.data.get('carrier', '')
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contNo', 'lines']);
+      // 🔁 Giao thẳng khách (17/12/2026): kế toán đổi Shipment STO về kho mình sang giao thẳng khách theo SO
+      // (giữ xe, tài xế, trạng thái; đổi dòng hàng / điểm giao, bỏ bước kho nhận)
+      allow update: if hasRole('ke_toan') && resource.data.get('source', '') == 'plan'
+        && !(resource.data.status in ['completed', 'cancelled']) && request.resource.data.status == resource.data.status
+        && request.resource.data.get('carrier', '') == resource.data.get('carrier', '') && request.resource.data.get('plate', '') == resource.data.get('plate', '')
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['lines', 'orderIds', 'destGuard', 'destWarehouse', 'destWarehouseName', 'redirect', 'redirectLog', 'history', 'updatedAt', 'updatedBy']);
       // Kế toán (để riêng khỏi quy tắc dài phía dưới: quy tắc gộp vượt giới hạn 1000 biểu thức, kế toán bị từ chối)
       allow update: if hasRole('ke_toan') && (
         // Kế toán làm thay điều phối (15/12/2026): làm thay tài xế các bước / hoàn thành chuyến (không cần ảnh), như điều phối, không sửa cước

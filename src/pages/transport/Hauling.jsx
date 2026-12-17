@@ -28,6 +28,8 @@ import Select from '../../components/Select';
 import { emptyReturnOptions } from '../../components/emptyReturnOptions';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { JobCostModal, JobModal } from './JobBits';
+import RedirectModal from './RedirectModal';
+import { canRedirect } from '../../lib/redirect';
 import { leaveJob } from '../../lib/jobs';
 import { carrierCodeOf } from '../../lib/carrierCode';
 import { byAllocMap, customsOfConts, customsOfTrip } from '../../lib/customs';
@@ -221,6 +223,9 @@ function TripList({ trips, priv, orders = [] }) {
   const [cost, setCost] = useState(null);
   const [cost3, setCost3] = useState(null);
   const [cut, setCut] = useState(null);
+  // 🔁 Giao thẳng khách: Shipment STO về kho mình đổi sang giao thẳng khách theo SO (LE 17/12/2026)
+  const [redir, setRedir] = useState(null);
+  const canRedir = isAdmin || hasRole('ke_toan');
   const [err, setErr] = useState('');
   // Ghép Job: tick nhiều Shipment chưa chạy của cùng 1 đơn vị vận tải
   // Kế toán làm thay điều phối khi vận tải thiếu người
@@ -304,6 +309,8 @@ function TripList({ trips, priv, orders = [] }) {
   };
   const confirmBadge = (t) => (t.needDriverConfirm && !['completed', 'cancelled'].includes(t.status)
     ? <span className="badge amber" style={{ marginLeft: 4 }} title="Xe được chỉ định lại: tài xế mở link bấm Xác nhận nhận chuyến">{t.plate ? '⏳ chờ tài xế xác nhận' : '🚫 chưa có xe'}</span> : null);
+  const redirBadge = (t) => (t.redirect && !['cancelled'].includes(t.status)
+    ? <span className="badge teal" style={{ marginLeft: 4 }} title={`Đổi lúc ${fmtTime(t.redirect.at)} bởi ${t.redirect.byName || t.redirect.by}${t.redirect.reason ? `: ${t.redirect.reason}` : ''}`}>🔁 giao thẳng khách (thay {t.redirect.fromSto})</span> : null);
   const statusText = (t) => (t.selfPickup && t.status === 'completed' ? 'Khách đã lấy xong' : STATUS_META[t.status]?.label);
   // Đơn vị vận tải / 3PL làm trên điện thoại: mặc định xem dạng thẻ; quản trị mặc định dạng bảng
   const [view, setView] = usePref('trips-view', isCarrier || isTpl ? 'card' : 'table');
@@ -359,6 +366,7 @@ function TripList({ trips, priv, orders = [] }) {
       {isAdmin && inYard(t) && ['waiting_gate', 'processing'].includes(t.status) && <Link className={'btn ghost' + sz} to="/xe/thu-kho">🏭 Làm thay thủ kho</Link>}{' '}
       <span className={big ? 'trip-card-more' : ''}>
         {canStep && st && st !== 'reg' && t.status === 'planned' && <button className="btn sm" onClick={() => setStep({ t, st: 'reg' })}>Sửa xe</button>}{' '}
+        {canRedir && canRedirect(t, oMap) && <button className="btn sm" title="Cont đang chỉ định về kho mình (STO) đổi sang giao thẳng cho khách: giữ xe, tài xế; app tự lập DO cho SO, giảm STO, đổi điểm giao trên link tài xế" onClick={() => setRedir(t)}>🔁 Giao thẳng khách</button>}{' '}
         {canSwap && canUnassign(t) && <button className="btn sm" title="Đổi xe: bỏ xe / tài xế đang nhận chuyến (tài xế cũ không còn thấy chuyến), rồi chỉ định xe khác" onClick={() => unassign(t)}>🔄 Hủy chỉ định xe</button>}{' '}
         {(isAdmin || isCarrier) && t.status === 'planned' && t.lines.length > 0 && <button className="btn sm" title="Hàng nhiều hơn 1 xe: tách bớt sang chuyến mới" onClick={() => setCut(t)}>✂ Tách</button>}{' '}
         {(t.photoCount > 0 || t.status === 'completed') && <button className="btn sm" onClick={() => setPhoto(t)}>📷 Ảnh</button>}{' '}
@@ -379,7 +387,7 @@ function TripList({ trips, priv, orders = [] }) {
     return (
       <div key={t.id} className="card trip-card" style={{ opacity: t.status === 'cancelled' ? 0.5 : 1 }}>
         <div className="trip-card-head"><b className="mono">{t.id}</b><span>{fmtDate(t.plannedDate)}</span></div>{jobBadge(t)}
-        <div><span className={'badge ' + (STATUS_META[t.status]?.tone || '')}>{statusText(t)}</span>{t.selfPickup ? <span className="badge" style={{ marginLeft: 4 }}>khách tự lấy</span> : null}{isAdminDone(t) ? <span className="badge" style={{ marginLeft: 4 }}>admin tự hoàn thành</span> : null}{confirmBadge(t)}</div>
+        <div><span className={'badge ' + (STATUS_META[t.status]?.tone || '')}>{statusText(t)}</span>{t.selfPickup ? <span className="badge" style={{ marginLeft: 4 }}>khách tự lấy</span> : null}{isAdminDone(t) ? <span className="badge" style={{ marginLeft: 4 }}>admin tự hoàn thành</span> : null}{confirmBadge(t)}{redirBadge(t)}</div>
         <div>Đơn hàng: <b>{(t.orderIds || []).join(', ')}</b></div>
         {contLine(t)}
         {t.company && <div>Công ty xuất hàng: <b>{companyName(t.company)}</b></div>}
@@ -437,7 +445,7 @@ function TripList({ trips, priv, orders = [] }) {
                   {can3PL && <td>{isGHA(c) ? (p3?.threeplName || p3?.threepl || 'Xe nhà GHA') : ''}</td>}
                   <td className="small">{[...new Set(t.lines.map((l) => { const pl = placeOf(l, warehouses); return pl.sto ? pl.name : pl.short; }))].join(', ')}<div>{t.lines.map((l) => `${l.orderId} ${l.item}`).join('; ')}</div></td>
                   <td className="num">{t3(tripKg(t))}</td>
-                  <td><span className={'badge ' + (STATUS_META[t.status]?.tone || '')}>{statusText(t)}</span>{confirmBadge(t)}
+                  <td><span className={'badge ' + (STATUS_META[t.status]?.tone || '')}>{statusText(t)}</span>{confirmBadge(t)}{redirBadge(t)}
                     <div className="small">{[['driverArrivedAt', 'đến kho'], ['driverLoadedAt', 'lấy xong'], ['driverAtDestAt', 'đến điểm giao'], ['driverDeliveredAt', 'giao xong']].filter(([k]) => t[k]).map(([k, l]) => `${l} ${fmtTime(t[k])}`).join(' · ')}</div>
                     {st && <div className="small">Tiếp: <b>{STEPS[st]}</b>{blocked ? ` (${blocked})` : ''}</div>}</td>
                   {!isTpl && <td>{t.costs ? <><b>{vnd(costTotal(t.costs))}</b><div className="small">{COST[t.costStatus || '']?.[0]}</div></> : <span className="small">{t.status === 'completed' ? 'chưa nhập' : ''}</span>}</td>}
@@ -453,6 +461,7 @@ function TripList({ trips, priv, orders = [] }) {
       {photo && <PhotoModal t={photo} onClose={() => setPhoto(null)} />}
       {cost && <CostModal t={trips.find((x) => x.id === cost.id) || cost} onClose={() => setCost(null)} />}
       {cost3 && <Cost3plModal t={cost3} p={priv[cost3.id] || {}} onClose={() => setCost3(null)} />}
+      {redir && <RedirectModal t={trips.find((x) => x.id === redir.id) || redir} orders={orders} onClose={() => setRedir(null)} />}
       {cut && <CutModal t={cut} p3={priv[cut.id]} onClose={() => setCut(null)} />}
       {jobM && <JobModal trips={jobM.trips} carrier={jobM.carrier} onClose={(m) => { setJobM(null); if (m) { setOkMsg(m); setPick({}); } }} />}
       {jobC && <JobCostModal jobId={jobC} trips={jobOf({ jobId: jobC })} carrier={carOf(jobOf({ jobId: jobC })[0] || {})} onClose={(m) => { setJobC(null); if (m) setOkMsg(m); }} />}
