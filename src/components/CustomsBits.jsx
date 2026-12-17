@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { updateRows } from '../lib/allocations';
 import { useCollection } from '../lib/hooks';
 import { CUSTOMS_LANES, CUSTOMS_ST, contGroups, contText, customsAgents, dataUrlFile, failCont, fileUrl, readAttach, saveCustomsFee, saveEir, saveEirBulk, sendToCustoms } from '../lib/customs';
 import { whLabel } from '../lib/whGroups';
@@ -126,6 +127,9 @@ export function SendCustomsModal({ rows, posMap, user, onClose }) {
   const [note, setNote] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  // Số cont bổ sung ngay tại đây cho dòng chưa có số cont (LE 17/12/2026); để trống = đơn vị khai HQ điền khi nhập EIR
+  const [typed, setTyped] = useState({});
+  const normCont = (x) => String(x || '').replace(/\s+/g, '').toUpperCase();
   const pick = groups.filter((g) => on[g.key]);
   const go = async () => {
     setErr('');
@@ -133,12 +137,25 @@ export function SendCustomsModal({ rows, posMap, user, onClose }) {
     if (!ag) return setErr('Chọn đơn vị khai Hải Quan.');
     if (!pick.length) return setErr('Tick ít nhất 1 cont.');
     setBusy(true);
-    try { await sendToCustoms(pick, ag, note.trim(), posMap, whName, user); onClose(`Đã gửi ${pick.length} cont cho ${ag.code} khai Hải Quan lấy EIR.`); }
+    try {
+      // Lưu số cont vừa nhập về dòng kế hoạch, rồi gom lại (2 dòng cùng số cont = 1 cont nhiều mã hàng)
+      const rowsOut = [];
+      for (const g of pick) {
+        const c = !g.contNo && normCont(typed[g.key]);
+        if (c) await updateRows(g.rows, { contNo: c }, user);
+        g.rows.forEach((a) => rowsOut.push(c ? { ...a, contNo: c } : a));
+      }
+      const send = contGroups(rowsOut);
+      await sendToCustoms(send, ag, note.trim(), posMap, whName, user);
+      const miss = send.filter((g) => !g.contNo).length;
+      onClose(`Đã gửi ${send.length} cont cho ${ag.code} khai Hải Quan lấy EIR.${miss ? ` ${miss} cont chưa có số: đơn vị khai HQ điền số cont khi nhập EIR.` : ''}`);
+    }
     catch (e) { setErr(e.code === 'permission-denied' ? 'Không có quyền gửi khai HQ (dán lại firestore.rules mới).' : e.message); setBusy(false); }
   };
   return (
     <Modal title="🛃 Gửi đơn vị khai Hải Quan lấy EIR" onClose={() => onClose('')} wide>
-      <p className="hint">Chỉ cont lấy ở <b>kho Cảng</b> (kho Ngoại quan khai tổng 1 bộ, không cần EIR). Mỗi cont 1 yêu cầu; cont nhiều mã hàng gom chung. Đơn vị khai HQ thấy ngay ở mục <b>🛃 Chờ khai Hải Quan</b>.</p>
+      <p className="hint">Chỉ cont lấy ở <b>kho Cảng</b> (kho Ngoại quan khai tổng 1 bộ, không cần EIR). Mỗi cont 1 yêu cầu; cont nhiều mã hàng gom chung. Đơn vị khai HQ thấy ngay ở mục <b>🛃 Chờ khai Hải Quan</b>.
+        {groups.some((g) => !g.contNo) && <> Dòng <b>chưa có số cont</b>: gõ số cont vào ô để lưu luôn vào kế hoạch; để trống thì đơn vị khai HQ điền số cont khi nhập EIR.</>}</p>
       {!agents.length && <div className="error-box">Chưa có đơn vị khai Hải Quan: vào Danh mục › Đơn vị vận tải, tick <b>Khai dịch vụ Hải Quan</b> (hoặc bấm + để tạo đơn vị khai HQ độc lập).</div>}
       <div className="form-grid">
         <label className="field"><span>Đơn vị khai Hải Quan <span className="req">*</span></span>
@@ -157,7 +174,9 @@ export function SendCustomsModal({ rows, posMap, user, onClose }) {
             return (
               <tr key={g.key}>
                 <td><input type="checkbox" checked={!!on[g.key]} onChange={(e) => setOn((m) => ({ ...m, [g.key]: e.target.checked }))} /></td>
-                <td className="mono"><b>{g.contNo || <span className="req">chưa có số cont</span>}</b></td>
+                <td className="mono">{g.contNo ? <b>{g.contNo}</b> : <>
+                  <input style={{ width: 140 }} className="mono" placeholder="Nhập số cont" value={typed[g.key] || ''} onChange={(e) => setTyped((m) => ({ ...m, [g.key]: normCont(e.target.value) }))} />
+                  {!typed[g.key] && <div className="small req">chưa có số cont</div>}</>}</td>
                 <td className="mono small">{[...new Set(g.rows.map((a) => a.bct).filter(Boolean))].join(', ')}</td>
                 <td className="mono small">{[...new Set(g.rows.map((a) => a.poId))].join(', ')}</td>
                 <td>{g.rows.map((a) => `${a.item} ${fmtNum(n(a.qtyKg), 0)}`).join(', ')}</td>
@@ -182,7 +201,7 @@ export function EirModal({ c, allocMap, mode = 'eir', onClose }) {
   const { email, name } = useApp();
   const user = { email, name };
   const [f, setF] = useState({ contNo: c.contNo || '', eir: c.eir || '', emptyReturn: c.emptyReturn || '', emptyDeadline: c.emptyDeadline || '', agentNote: c.agentNote || '' });
-  const [same, setSame] = useState(true);
+  const [same, setSame] = useState(!!c.contNo); // chưa có số cont → đơn vị khai HQ điền số cont lấy được
   const [files, setFiles] = useState([]);
   const [removeFiles, setRemove] = useState([]);
   const [reason, setReason] = useState('');
@@ -225,8 +244,8 @@ export function EirModal({ c, allocMap, mode = 'eir', onClose }) {
           <div className="field full">
             <span>Số cont</span>
             <div className="seg wrap">
-              <button type="button" className={same ? 'on' : ''} onClick={() => setSame(true)}>✓ Lấy đúng cont {c.contNo || '(chưa có số)'}</button>
-              <button type="button" className={!same ? 'on' : ''} onClick={() => setSame(false)}>✎ Lấy cont khác (sửa số cont)</button>
+              {c.contNo && <button type="button" className={same ? 'on' : ''} onClick={() => setSame(true)}>✓ Lấy đúng cont {c.contNo}</button>}
+              <button type="button" className={!same ? 'on' : ''} onClick={() => setSame(false)}>{c.contNo ? '✎ Lấy cont khác (sửa số cont)' : '✎ Nhập số cont lấy được (kế toán chưa ghi số cont)'}</button>
             </div>
             {!same && <input style={{ marginTop: 6 }} autoFocus value={f.contNo} onChange={(e) => set('contNo', e.target.value.toUpperCase())} placeholder="Số cont thực lấy, VD TCLU1234567" />}
           </div>
