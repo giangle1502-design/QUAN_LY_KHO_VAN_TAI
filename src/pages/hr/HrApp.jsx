@@ -1,4 +1,5 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { useGiftAccess } from './lib/gifts';
 import { useApp } from './context/AppContext';
 import Layout from './components/Layout';
 import Home from './pages/Home';
@@ -18,13 +19,19 @@ import Attendance from './pages/Attendance';
 import Payroll from './pages/Payroll';
 import DriverOT from './pages/DriverOT';
 import MigrateHr from './pages/MigrateHr';
+import Gifts from './pages/Gifts';
 import './hr.css';
 
 // Thư mục 👥 Nhân sự (chép từ app Nhân sự – repo HR-APP), mở tại /nhan-su/…
 // Ai vào được: quản trị app kho, hoặc người có hồ sơ ở Nhân sự › Nhân viên (chưa nghỉ việc).
 export default function HrApp() {
   const { allowed, loading, canHR, canFleet, can, email } = useApp();
+  const giftAcc = useGiftAccess();
+  const loc = useLocation();
   if (loading) return <div className="center">Đang tải…</div>;
+  // Sale app kho chưa có hồ sơ nhân viên: chỉ mở được Quà tặng khách hàng
+  if (!allowed && giftAcc.show && loc.pathname.startsWith('/nhan-su/qua-tang'))
+    return <div className="hr-app"><div className="embed-main"><Gifts /></div></div>;
   if (!allowed)
     return (
       <div className="hr-app"><div className="card narrow" style={{ margin: '40px auto' }}>
@@ -51,6 +58,7 @@ export default function HrApp() {
           {can('manageSettings') && <Route path="cai-dat" element={<Settings />} />}
           {can('managePerms') && <Route path="phan-quyen" element={<Permissions />} />}
           {can('managePerms') && <Route path="chuyen-du-lieu" element={<MigrateHr />} />}
+          <Route path="qua-tang" element={<Gifts />} />
           <Route path="cham-cong" element={<Attendance />} />
           <Route path="bang-luong" element={<Payroll />} />
           <Route path="*" element={<Navigate to="/nhan-su" />} />

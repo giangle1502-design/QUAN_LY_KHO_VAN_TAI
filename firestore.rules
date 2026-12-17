@@ -973,6 +973,25 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // 🎁 Quà tặng khách hàng (Nhân sự › Quà tặng): sale tạo danh sách tặng quà cho khách mình phụ trách (ownerEmail);
+    // sale quản lý / quản trị / kế toán và người có quyền nhân sự viewGifts xem tất cả; manageGifts (phòng Giám đốc) sửa tất cả.
+    function giftManage() { return hrHasPerm('manageGifts', ['giam_doc', 'admin']); }
+    match /gifts/{id} {
+      allow read: if (isStaff() && (saleAll() || resource.data.ownerEmail == me()))
+        || hrHasPerm('viewGifts', ['ke_toan_truong', 'giam_doc', 'admin']) || giftManage();
+      allow create: if (isSale() && (request.resource.data.ownerEmail == me() || saleEdit())) || giftManage();
+      allow update: if (isSale() && (saleEdit() || (resource.data.ownerEmail == me() && request.resource.data.ownerEmail == me()))) || giftManage();
+      allow delete: if (isSale() && (saleEdit() || resource.data.ownerEmail == me())) || giftManage();
+    }
+    // Dịp tặng quà & gói quà: ai dùng app đều đọc; sale thêm nhanh dịp (＋) và gói (chỉ đổi danh sách gói); phòng Giám đốc sửa / xóa
+    match /giftCampaigns/{id} {
+      allow read: if isStaff() || hrIsEmp();
+      allow create: if isSale() || giftManage();
+      allow update: if giftManage()
+        || (isSale() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['packages', 'updatedAt', 'updatedBy']));
+      allow delete: if giftManage();
+    }
+
     // Bảng lương: Lương doanh số sale lấy sản lượng từ phiếu xuất + SO của app kho
     match /movements/{id} { allow read: if hrHasPerm('payroll', ['giam_doc']); }
     match /orders/{id} { allow get: if hrHasPerm('payroll', ['giam_doc']); }

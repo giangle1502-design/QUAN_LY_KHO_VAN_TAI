@@ -37,6 +37,10 @@ export const PERM_GROUPS = [
     ['tasksAll', 'Xem tất cả, giao việc cho mọi người', ['giam_doc', 'pho_giam_doc', 'ke_toan_truong', 'admin']],
     ['tasksAssignTeam', 'Giao việc cho nhân viên dưới quyền', ['truong_phong']],
   ]],
+  ['Quà tặng khách hàng', [
+    ['viewGifts', 'Menu Quà tặng khách hàng: xem danh sách tặng quà của mọi sale', ['ke_toan_truong', 'giam_doc', 'admin']],
+    ['manageGifts', 'Quản lý dịp tặng quà & nội dung gói quà, sửa danh sách tặng quà (phòng Giám đốc)', ['giam_doc', 'admin']],
+  ]],
   ['Nhân sự & hệ thống', [
     ['manageEmployees', 'Thêm / sửa nhân viên, phòng ban', ['nhan_su', 'admin']],
     ['payroll', 'Xem & làm bảng lương', ['giam_doc']],

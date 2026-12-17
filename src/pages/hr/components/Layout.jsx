@@ -9,9 +9,10 @@ import { useBookings } from '../lib/pending';
 import { fmtDT, nowLocal } from '../lib/utils';
 import { usePending } from '../lib/pending';
 import { AttSyncRunner } from '../pages/MitaSync';
+import { useGiftAccess } from '../lib/gifts';
 
 // Menu Nhân sự [nhóm, [[đường dẫn, biểu tượng, tên, số việc chờ]]]: dùng cho khung riêng và cho thư mục 👥 Nhân sự trong menu app kho
-export function hrMenuGroups({ can, roles, canHR, canFleet, pending = {} }) {
+export function hrMenuGroups({ can, roles, canHR, canFleet, gifts, pending = {} }) {
   return [
     ['', [['/nhan-su', '🏠', 'Tổng quan nhân sự'], ['/nhan-su/phe-duyet', '✅', 'Chờ tôi duyệt', (pending.leave || 0) + (pending.booking || 0) + (pending.paymentApprove || 0) + (pending.assignReview || 0) + (pending.attfix || 0)]]],
     ['Công việc', [...(can('m_assign') ? [['/nhan-su/giao-viec', '📌', 'Giao việc', pending.assign]] : []), ...(can('m_tasks') ? [['/nhan-su/ke-hoach', '📋', 'Kế hoạch công việc']] : [])]],
@@ -20,6 +21,8 @@ export function hrMenuGroups({ can, roles, canHR, canFleet, pending = {} }) {
       ...(can('m_attendance') ? [['/nhan-su/cham-cong', '🕘', 'Chấm công', pending.attfix]] : []),
       ...(can('payroll') ? [['/nhan-su/bang-luong', '💵', 'Bảng lương']] : []),
     ]],
+    // Quà tặng khách hàng: sale (app kho), sale quản lý / quản trị / kế toán, hoặc quyền nhân sự viewGifts / manageGifts
+    ['Khách hàng', [...(gifts ? [['/nhan-su/qua-tang', '🎁', 'Quà tặng khách hàng']] : [])]],
     ['Công tác & xe', [
       ...(can('m_booking') ? [['/nhan-su/dat-xe', '🧳', 'Đề nghị công tác', pending.booking], ['/nhan-su/lich-xe', '📅', 'Lịch xe trống']] : []),
       ...(can('m_payments') ? [['/nhan-su/thanh-toan', '💳', 'Đề nghị thanh toán', pending.payment]] : []),
@@ -47,6 +50,7 @@ export default function Layout() {
   // Bảo vệ, thủ kho dùng màn hình riêng không có menu app kho → cũng dùng khung có menu nhân sự
   const standalone = !wh.allowed || ['bao_ve', 'thu_kho'].includes(wh.role);
   const pending = usePending();
+  const giftAcc = useGiftAccess();
   const notices = useNotices(profile.email).filter((n) => !n.read);
   const nav = useNavigate();
   // Tài xế: nhắc chuyến đã quá giờ về mà chưa xác nhận trả xe
@@ -71,7 +75,7 @@ export default function Layout() {
   );
   // Nhúng trong app Sale Control / Sale Hạt Màu: chỉ hiện nội dung, menu do app chính lo
   if (embedded && !standalone) return <div className="embed-main"><AttSyncRunner />{bar}<Outlet /></div>;
-  const groups = hrMenuGroups({ can, roles, canHR, canFleet, pending });
+  const groups = hrMenuGroups({ can, roles, canHR, canFleet, gifts: giftAcc.show, pending });
   return (
     <div className="shell">
       <AttSyncRunner />
