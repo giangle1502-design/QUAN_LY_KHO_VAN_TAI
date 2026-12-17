@@ -23,7 +23,7 @@ import { DriverLinkBox, PhotoModal, StepModal } from '../../components/TripSteps
 import { ColumnPicker, WithAdd } from '../../components/FormTools';
 import { dragHeadProps, orderCols } from '../../lib/colOrder';
 import { BASE_COST_FIELDS, COST_GROUPS, TRIP_VARS, calcCosts, checkCostFormula, chihoInvLines, costFieldsWith, freightTotalOf, groupTotalOf, invWord, useCostConfig, useCostFields } from '../../lib/tripCosts';
-import { tripItems, tripRoute } from '../../lib/invoiceInfo';
+import { tripItems, tripLocations, tripRoute } from '../../lib/invoiceInfo';
 import Select from '../../components/Select';
 import { emptyReturnOptions } from '../../components/emptyReturnOptions';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
@@ -33,7 +33,7 @@ import { canRedirect } from '../../lib/redirect';
 import { leaveJob } from '../../lib/jobs';
 import { carrierCodeOf } from '../../lib/carrierCode';
 import { byAllocMap, customsOfConts, customsOfTrip } from '../../lib/customs';
-import { CustomsInfo } from '../../components/CustomsBits';
+import { CustomsFeeModal, CustomsInfo, LaneBadge } from '../../components/CustomsBits';
 import { printTone } from '../../components/PrintBtn';
 
 // Vận chuyển theo chuyến: đơn cần chia xe → chuyến xe (tài xế xác nhận từng bước) → chi phí & cước
@@ -546,7 +546,7 @@ function Cost3plModal({ t, p, onClose }) {
 const pickupOf = (t) => t.pickupName || t.warehouseName || t.warehouse || '';
 const destOf = (t, whs) => [...new Set((t.lines || []).map((l) => { const pl = placeOf(l, whs); return pl.sto ? pl.name : `${l.shipCode ? `${l.shipCode} · ` : ''}${l.partyName || l.partyCode}`; }))].join('; ');
 function CostModal({ t, onClose }) {
-  const { email, name, role, hasRole, isAdmin } = useApp();
+  const { email, name, role, hasRole, isAdmin, myCarrier } = useApp();
   const rates = useCollection('freightRates').rows;
   const points = useCollection('pickupPoints').rows;
   const shipto = useCollection('shipto').rows;
@@ -569,17 +569,39 @@ function CostModal({ t, onClose }) {
   // Điểm hạ rỗng lấy từ đơn vị khai HQ / vận tải (Quang Lộc, GHA, Lê Phát…) đã ghi khi nhập EIR của cont; trống thì vận tải chọn
   const conts = tripConts(t);
   const [eirEmpty, setEirEmpty] = useState(null);
-  useEffect(() => {
+  // Tờ khai của cont (LE 17/12/2026): luồng khai Xanh / Vàng / Đỏ + phí tờ khai hiện ngay ở form nhập cước
+  const [hq, setHq] = useState([]);
+  const [allocLoc, setAllocLoc] = useState('');
+  const [feeOf, setFeeOf] = useState(null);
+  const loadHq = () => {
     if (!conts.length) return;
     getDocs(query(collection(db, 'customsConts'), where('contNo', 'in', conts.slice(0, 30)))).then((snap) => {
-      const d = snap.docs.map((x) => x.data()).find((x) => x.status === 'done' && String(x.emptyReturn || '').trim());
+      const list = snap.docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => x.status !== 'recalled');
+      setHq(list);
+      const d = list.find((x) => x.status === 'done' && String(x.emptyReturn || '').trim());
       if (!d) return;
       const text = String(d.emptyReturn).trim();
       setEirEmpty({ text, cont: d.contNo, agent: d.agent });
       // Chưa chọn điểm hạ rỗng: điền theo EIR (khớp danh mục điểm nhận thì lấy mã)
       if (!c.emptyReturn) setF((x) => (x.emptyReturn ? x : { ...x, emptyReturn: 'EIR' }));
     }).catch(() => {});
+  };
+  useEffect(() => {
+    loadHq();
+    // Vị trí lấy cont ở kho Cảng (Cát Lái, SP-ITC, VICT…) theo dòng kế hoạch phân bổ của cont, khi chuyến chưa ghi vị trí
+    if (conts.length && !tripLocations(t).length) {
+      getDocs(query(collection(db, 'allocations'), where('contNo', 'in', conts.slice(0, 30)))).then((snap) => {
+        const locs = [...new Set(snap.docs.map((x) => x.data()).filter((x) => x.status !== 'cancelled')
+          .map((x) => String(x.fromLocation || '').trim()).filter(Boolean))];
+        if (locs.length) setAllocLoc(locs.join(', '));
+      }).catch(() => {});
+    }
   }, [conts.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Phí tờ khai: chỉ đơn vị khai HQ của cont + kế toán / quản trị thấy và sửa; đơn vị vận tải khác chỉ thấy luồng
+  const office = isAdmin || hasRole('ke_toan');
+  const seesFee = (h) => office || (role === 'van_tai' && myCarrier && h.agent === myCarrier);
+  const hqLoc = [...new Set(hq.map((h) => String(h.fromLocation || '').trim()).filter(Boolean))].join(', ');
+  const pickupLoc = tripLocations(t).length ? '' : hqLoc || allocLoc || c.pickupLoc || '';
   // Bảng giá tải xong sau khi mở / đổi điểm nhận: điền cước gợi ý nếu chưa nhập
   useEffect(() => { if (sug && c.freight == null) setF((x) => ({ ...x, freight: sug.amount })); }, [sug?.amount]); // eslint-disable-line react-hooks/exhaustive-deps
   const write = async (upd, action) => {
@@ -599,7 +621,7 @@ function CostModal({ t, onClose }) {
   const er = points.find((x) => x.code === erCode);
   const chihoInv = Object.fromEntries(Object.entries(f.chihoInv).map(([k, v]) => [k, String(v || '').trim()]).filter(([, v]) => v));
   const costs = { ...vals, ...sumc, invoiceNo: f.invoiceNo.trim(), invoiceDate: f.invoiceDate, note: f.note.trim(), rate: sug?.rate || '',
-    otherReason: f.otherReason.trim(), chihoInv, emptyReturn: erCode,
+    otherReason: f.otherReason.trim(), chihoInv, emptyReturn: erCode, ...(pickupLoc ? { pickupLoc } : {}),
     emptyReturnName: er?.name || (erCode === 'EIR' ? eirEmpty?.text || c.emptyReturnName || '' : erCode ? c.emptyReturnName || erCode : '') };
   const pt = pickupFrom(pickup, points, shipto);
   const pickUpd = pickup !== (t.pickup || '') ? { pickup, pickupName: pt?.name || '', pickupAddress: pt?.address || '', pickupMap: pt?.mapLink || '' } : {};
@@ -649,6 +671,15 @@ function CostModal({ t, onClose }) {
         {box(3, 'Phí bốc xếp', <div className="cost-fields">{grp('boc').map(input)}</div>, sumc.boc)}
         {box(4, 'Phí khác', <div className="cost-fields">{grp('fee').map(input)}
           <label className="field wide"><span>Lý do phí khác</span><input value={f.otherReason} disabled={!canEdit} onChange={(e) => set('otherReason', e.target.value)} placeholder="VD: chờ hàng quá giờ, phí qua cân…" /></label></div>, sumc.fees)}
+        {hq.length > 0 && box('🛃', 'Tờ khai Hải Quan (tính riêng, không cộng vào chi phí chuyến)', <div className="table-wrap"><table>
+          <thead><tr><th>Cont</th><th>Số tờ khai</th><th>Luồng khai</th><th>Phí tờ khai (đ)</th><th>Ghi chú phí</th><th>Đơn vị khai</th><th></th></tr></thead>
+          <tbody>{hq.map((h) => <tr key={h.id}>
+            <td className="mono cont-no">{h.contNo || '–'}</td><td className="mono">{(h.customsNos || []).join(', ') || '–'}</td>
+            <td>{h.customsLane ? <LaneBadge lane={h.customsLane} /> : <span className="small">chưa nhập</span>}</td>
+            <td className="num">{seesFee(h) ? (h.customsFee != null && h.customsFee !== '' ? vnd(h.customsFee) : <span className="small">chưa nhập</span>) : <span className="small">–</span>}</td>
+            <td className="small">{seesFee(h) ? h.customsFeeNote || '' : ''}</td><td className="small">{h.agent}</td>
+            <td>{seesFee(h) && <button type="button" className="btn sm" onClick={() => setFeeOf(h)}>💵 {h.customsLane || h.customsFee ? 'Sửa' : 'Nhập'} luồng / phí</button>}</td>
+          </tr>)}</tbody></table></div>)}
         {box('✎', 'Hóa đơn cước & ghi chú', <div className="cost-fields">
           <label className="field"><span>Số hóa đơn cước</span><input value={f.invoiceNo} disabled={!canEdit} onChange={(e) => set('invoiceNo', e.target.value)} /></label>
           <label className="field"><span>Ngày hóa đơn</span><input type="date" value={f.invoiceDate} disabled={!canEdit} onChange={(e) => set('invoiceDate', e.target.value)} /></label>
@@ -662,6 +693,7 @@ function CostModal({ t, onClose }) {
         {canApprove && <button className="btn primary" disabled={busy} onClick={() => write({ costStatus: 'approved', costApprovedBy: email, costApprovedAt: nowISO() }, `Kế toán chốt chi phí ${vnd(costTotal(t.costs))} đ`)}>✓ Chốt chi phí</button>}
       </div>
       {cfg && <CostFieldsModal onClose={() => setCfg(false)} />}
+      {feeOf && <CustomsFeeModal c={feeOf} onClose={(ok) => { setFeeOf(null); if (ok) loadHq(); }} />}
     </Modal>
   );
 }
