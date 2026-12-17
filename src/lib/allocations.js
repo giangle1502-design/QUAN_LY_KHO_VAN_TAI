@@ -1,7 +1,8 @@
 import { notifyOrder } from './chat';
 import { collection, doc, runTransaction, updateDoc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
-import { createOrder, summarizeLines } from './orders';
+import { createOrder, leftKg, lineShip, lineWh, summarizeLines } from './orders';
+import { createPlan, planLeft, plannedByLine } from './shipPlans';
 import { norm, today } from './utils';
 
 // ============================================================================
@@ -171,12 +172,79 @@ export async function createOrderFromGroup(g, { sales, whName }, user) {
 
 // Gắn dòng kế hoạch vào dòng SO có sẵn (sale đã lên đơn trước)
 // Nhà vận chuyển đã chọn trong kế hoạch ghi luôn vào dòng SO (nếu dòng đơn chưa có), để phiếu xuất kho tự lấy
-export async function attachToOrder(a, o, l, user) {
+export async function attachToOrder(a, o, l, user, ctx = null) {
   await updateAllocation(a._id, {
     orderId: o.id, orderType: o.type, orderLine: l.no, status: 'ordered', destType: 'customer', attached: true,
     partyCode: o.partyCode || '', partyName: o.partyName || '', shipCode: l.shipCode || o.shipCode || a.shipCode || '',
   }, user);
   if (a.carrier && !l.carrier) await setCarrier([{ ...a, orderId: o.id, orderLine: l.no }], a.carrier, user);
+  // 17/12/2026 (LE): gắn cont vào SO → mỗi cont 1 DO riêng
+  return ctx && o.type === 'SO' ? makeContDO({ ...a, orderId: o.id, orderLine: l.no }, o, l, ctx, user) : '';
+}
+
+// ----------------------------------------------------------------------------
+// 17/12/2026 (LE): "2 cont khác nhau gắn vào SO thì mỗi cont phải là 1 DO".
+// Mỗi dòng phân bổ (= 1 cont) đã gắn SO sinh 1 DO riêng ghi số cont (DO.contNo, dòng DO allocId),
+// dòng phân bổ nhớ doId. Cont nhiều mã hàng (nhiều dòng phân bổ cùng số cont, cùng SO): chung 1 DO, mỗi mã 1 dòng.
+// DO chỉ lấy phần dòng SO còn chưa nằm trong DO khác (không lập trùng).
+// ctx = { allocs, plans }: danh sách phân bổ + DO đang có (để tìm DO cùng cont, tính phần còn lập được)
+// ----------------------------------------------------------------------------
+export const contKey = (c) => String(c || '').replace(/\s+/g, '').toUpperCase();
+export async function makeContDO(a, o, l, { allocs = [], plans = [] } = {}, user) {
+  const cont = contKey(a.contNo);
+  const tol = 1 + n(o.tolerancePct) / 100;
+  const inDo = n(plannedByLine(plans)[o.id]?.[l.no]);
+  const free = Math.max(0, leftKg(l) * tol - inDo);
+  const qtyKg = Math.round(Math.min(n(a.qtyKg), free));
+  if (qtyKg <= 0.5) return `Dòng ${l.no} của ${o.id} đã nằm hết trong DO khác: không lập thêm DO cho cont ${cont || a.poId}.`;
+  const line = {
+    orderLine: l.no, item: l.item, itemName: l.itemName || '', qtyKg, shipCode: lineShip(o, l) || a.shipCode || '', shipAddress: '',
+    packing: l.packing || '', warehouse: a.fromWarehouse || lineWh(o, l, 'out') || '', contNo: cont, allocId: a._id,
+    ...(a.fromLocation ? { location: a.fromLocation } : {}),
+  };
+  // Cont nhiều mã hàng: đã có DO cùng cont + cùng SO, chưa xuất → thêm dòng vào DO đó
+  const sib = cont && allocs.find((x) => x._id !== a._id && x.doId && x.orderId === o.id && contKey(x.contNo) === cont && x.status !== 'cancelled');
+  const same = sib && plans.find((p) => p.id === sib.doId && p.status === 'open' && !(p.lines || []).some((x) => n(x.doneKg) > 0));
+  let doId;
+  if (same) {
+    doId = same.id;
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'shipPlans', doId);
+      const s = await tx.get(ref);
+      const p = s.data();
+      if (!s.exists() || p.status !== 'open') throw new Error(`DO ${doId} không còn mở.`);
+      tx.update(ref, { lines: [...(p.lines || []), { ...line, doneKg: 0 }], allocIds: [...new Set([...(p.allocIds || []), a._id])], updatedAt: nowISO(), updatedBy: user.email,
+        history: [...(p.history || []), { at: nowISO(), by: user.email, byName: user.name || '', action: `Thêm ${l.item} ${qtyKg} kg (cont ${cont}, phân bổ ${a.poId})` }] });
+    });
+  } else {
+    doId = await createPlan({
+      orderId: o.id, orderRef: o.refNo || '', company: o.company || '', partyCode: o.partyCode || '', partyName: o.partyName || '',
+      sales: o.sales || '', salesName: o.salesName || '', date: a.date && a.date > today() ? a.date : today(),
+      note: `${cont ? `Cont ${cont}` : 'Hàng'} · phân bổ ${a.poId}`, carrier: a.carrier || l.carrier || '', kind: 'do',
+      contNo: cont, allocIds: [a._id], fromAlloc: true, lines: [line],
+    }, user);
+  }
+  await updateAllocation(a._id, { doId }, user);
+  return `Đã lập DO ${doId}${cont ? ` cho cont ${cont}` : ''} (${o.id}, ${qtyKg.toLocaleString('vi-VN')} kg).`;
+}
+
+// Bỏ gắn: bỏ luôn phần của cont này trong DO tự lập (DO chưa xuất). DO đã lập phiếu xuất thì không bỏ gắn được.
+async function releaseContDO(a, user) {
+  if (!a.doId) return;
+  const ref = doc(db, 'shipPlans', a.doId);
+  await runTransaction(db, async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists()) return;
+    const p = s.data();
+    if (p.status === 'cancelled') return;
+    const mine = (p.lines || []).filter((x) => x.allocId === a._id);
+    if (mine.some((x) => n(x.doneKg) > 0)) throw new Error(`DO ${a.doId} của cont này đã lập phiếu xuất: hủy phiếu xuất trước khi bỏ gắn.`);
+    const lines = (p.lines || []).filter((x) => x.allocId !== a._id);
+    const at = nowISO();
+    const left = lines.some((x) => planLeft(x) > 0.001 || n(x.doneKg) > 0);
+    tx.update(ref, { lines, allocIds: (p.allocIds || []).filter((x) => x !== a._id), ...(left ? {} : { status: 'cancelled' }), updatedAt: at, updatedBy: user.email,
+      history: [...(p.history || []), { at, by: user.email, byName: user.name || '', action: `Bỏ gắn cont ${a.contNo || ''} (phân bổ ${a.poId})${left ? '' : ': hủy DO'}` }] });
+  });
 }
 
 // Đổi nhà vận chuyển cho dòng kế hoạch đã có đơn: ghi cả vào dòng đơn (SO / STO) trong cùng giao dịch
@@ -186,7 +254,11 @@ export async function setCarrier(rows, carrier, user) {
   return runTransaction(db, async (tx) => {
     const snaps = [];
     for (const id of byOrder.keys()) snaps.push(await tx.get(doc(db, 'orders', id)));
+    // DO lập theo cont (doId): đổi vận tải cho cả DO
+    const doSnaps = [];
+    for (const id of new Set(rows.map((a) => a.doId).filter(Boolean))) doSnaps.push(await tx.get(doc(db, 'shipPlans', id)));
     const at = nowISO();
+    for (const s of doSnaps) if (s.exists() && ['open', 'partial'].includes(s.data().status)) tx.update(s.ref, { carrier, updatedAt: at, updatedBy: user.email });
     for (const s of snaps) {
       if (!s.exists()) continue;
       const o = s.data();
@@ -201,7 +273,10 @@ export async function setCarrier(rows, carrier, user) {
   });
 }
 // Bỏ gắn (chỉ với đơn có sẵn được gắn vào, không phải đơn lập từ kế hoạch)
-export const detachFromOrder = (a, user) => updateAllocation(a._id, { orderId: '', orderType: '', orderLine: null, status: 'draft', attached: false }, user);
+export async function detachFromOrder(a, user) {
+  await releaseContDO(a, user);
+  return updateAllocation(a._id, { orderId: '', orderType: '', orderLine: null, status: 'draft', attached: false, doId: '' }, user);
+}
 
 // Kiểm tra lại dòng kế hoạch trong giao dịch trước khi hủy
 export async function cancelAllocation(a, user) {

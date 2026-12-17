@@ -169,7 +169,7 @@ export default function ShipPlans() {
                   <tr key={`${p.id}#${i}`} >
                     {!i && <>
                       {canOut && <td rowSpan={ls.length}>{open && <input type="checkbox" checked={pick.includes(p.id)} onChange={() => togglePick(p)} title="Tích để gộp 1 xe với dự kiến khác cùng khách" />}</td>}
-                      <td rowSpan={ls.length} className="mono">{p.id}{p.note && <div className="small">{p.note}</div>}
+                      <td rowSpan={ls.length} className="mono">{p.id}{p.contNo && <div title="DO lập theo cont (kế hoạch phân bổ gắn SO)">📦 <b>{p.contNo}</b></div>}{p.note && <div className="small">{p.note}</div>}
                         {p.groupId && <div className="small" title="Sale lập chung 1 xe nhiều đơn">🚚 gộp xe: {(p.groupOrders || []).filter((x) => x !== p.orderId).join(', ')}</div>}</td>
                       <td rowSpan={ls.length}>{fmtDate(p.date)}</td>
                       <td rowSpan={ls.length} className="mono">{p.orderId}{p.orderRef && <div className="small">{p.orderRef}</div>}</td>

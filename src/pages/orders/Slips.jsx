@@ -26,6 +26,7 @@ import Select from '../../components/Select';
 import { carrierCodeOf } from '../../lib/carrierCode';
 import { stoPlaces, whPlace } from '../../lib/pending';
 import { lineCont } from '../../lib/dispatch';
+import { contKey, makeContDO } from '../../lib/allocations';
 import { isPortWh, locByParty } from '../../lib/whGroups';
 
 const n = (v) => Number(v) || 0;
@@ -41,7 +42,10 @@ const bucketOf = (r) => (r.virtual ? 'doing' : r.m.status === 'cancelled' ? 'can
 // kind 'IN': Danh sách hàng nhập (trước là IB · Danh sách đơn chờ nhập) — phiếu nhập đã lập theo PO / STO và STO đã xuất, đang đi đường chưa lập phiếu nhập
 export default function SlipList({ kind, loai = '' }) {
   const isDO = kind === 'DO';
-  const { inMyWarehouses, salesOnly, isAdmin, hasRole } = useApp();
+  const { inMyWarehouses, salesOnly, isAdmin, hasRole, email, name } = useApp();
+  const [doMsg, setDoMsg] = useState('');
+  const [doErr, setDoErr] = useState('');
+  const [doBusy, setDoBusy] = useState('');
   const [range, setRange] = useState(thisMonth); // mặc định Tháng này, chọn nhanh Tuần này / Tuần trước / Tháng trước
   const scope = useOpScope();
   const [oTypePref, setOType] = usePref(`slips:${kind}:type`, '');
@@ -114,16 +118,17 @@ export default function SlipList({ kind, loai = '' }) {
           continue;
         }
         out.push({ key: 'p:' + p.id, virtual: 'plan', o, type: 'SO', left: ls.reduce((a, l) => a + l.kg, 0), plan: p, ships: [...new Set(ls.map((l) => l.shipCode || ''))],
-          src: { key: 'plan', label: '📅 Dự kiến xuất', ref: p.id },
-          m: { id: '', orderId: o.id, date: p.date || '', warehouse: uniq(ls.map((l) => l.warehouse || lineWh(o, (o.lines || []).find((x) => x.no === l.orderLine) || {}))).join(', '), shipCode: uniq(ls.map((l) => l.shipCode)).join(', '), lines: ls } });
+          src: { key: 'plan', label: '📅 Dự kiến xuất', ref: p.contNo ? `${p.id} · cont ${p.contNo}` : p.id },
+          m: { id: '', orderId: o.id, date: p.date || '', contNo: p.contNo || '', warehouse: uniq(ls.map((l) => l.warehouse || lineWh(o, (o.lines || []).find((x) => x.no === l.orderLine) || {}))).join(', '), shipCode: uniq(ls.map((l) => l.shipCode)).join(', '), lines: ls } });
       }
       // 2) Kế hoạch phân bổ đã gắn / tạo SO: phần chưa có DO, chưa nằm trong dự kiến xuất
+      //    17/12/2026 (LE): mỗi cont 1 dòng (1 DO riêng), không gộp các cont cùng dòng SO; cont đã có DO (doId) hiện ở mục 1
       const planned = plannedByLine(plans);
       const allocUsed = {}; // phần đã hiện ở dòng kế hoạch phân bổ (đơn#dòng → kg)
       const byLine = new Map();
       for (const a of allocs) {
-        if (a.status === 'cancelled' || a.orderType !== 'SO' || !a.orderId) continue;
-        const k = `${a.orderId}#${a.orderLine}`;
+        if (a.status === 'cancelled' || a.orderType !== 'SO' || !a.orderId || a.doId) continue;
+        const k = `${a.orderId}#${a.orderLine}#${contKey(a.contNo) || a._id}`;
         const g = byLine.get(k) || { orderId: a.orderId, no: a.orderLine, kg: 0, rows: [] };
         g.kg += n(a.qtyKg); g.rows.push(a);
         byLine.set(k, g);
@@ -132,17 +137,17 @@ export default function SlipList({ kind, loai = '' }) {
         const o = orderMap.get(g.orderId);
         const ol = (o?.lines || []).find((x) => x.no === g.no);
         if (!o || !ol || !OPEN_STATUSES.includes(o.status)) continue;
-        const kgLeft = Math.min(g.kg, free(o, ol) - (planned[o.id]?.[g.no] || 0));
+        const kgLeft = Math.min(g.kg, free(o, ol) - (planned[o.id]?.[g.no] || 0) - (allocUsed[`${o.id}#${g.no}`] || 0));
         if (kgLeft <= 0.001) continue;
-        allocUsed[`${o.id}#${g.no}`] = kgLeft;
+        allocUsed[`${o.id}#${g.no}`] = (allocUsed[`${o.id}#${g.no}`] || 0) + kgLeft;
         const a0 = g.rows[0];
         // Hàng mua chưa về: PO của dòng phân bổ chưa nhập kg nào
         const po = orderMap.get(a0.poId);
         const pol = (po?.lines || []).find((x) => x.no === a0.poLine);
         const notIn = !!pol && !(n(pol.doneKg) > 0);
-        out.push({ key: 'a:' + o.id + '#' + g.no, virtual: 'alloc', o, type: 'SO', left: kgLeft, notIn, alloc: a0,
+        out.push({ key: 'a:' + o.id + '#' + g.no + '#' + (contKey(a0.contNo) || a0._id), virtual: 'alloc', o, ol, type: 'SO', left: kgLeft, notIn, alloc: a0, allocRows: g.rows,
           src: { key: 'alloc', label: '📋 Kế hoạch phân bổ', ref: [a0.poId, a0.contNo].filter(Boolean).join(' · ') },
-          m: { id: '', orderId: o.id, date: lineDueOf(o, ol) || a0.date || '', warehouse: lineWh(o, ol) || a0.fromWarehouse || '', shipCode: lineShip(o, ol) || a0.shipCode || '', lines: [{ item: ol.item, itemName: ol.itemName, kg: kgLeft }] } });
+          m: { id: '', orderId: o.id, date: lineDueOf(o, ol) || a0.date || '', warehouse: lineWh(o, ol) || a0.fromWarehouse || '', shipCode: lineShip(o, ol) || a0.shipCode || '', contNo: contKey(a0.contNo), lines: [{ item: ol.item, itemName: ol.itemName, kg: kgLeft }] } });
       }
       // 3) SO / STO còn phải xuất nhưng chưa có dự kiến xuất, kế hoạch phân bổ hay phiếu xuất chờ giải chấp:
       //    đơn vừa tạo cũng hiện ngay ở đây (chờ lập DO / phiếu xuất), không cần tạo dự kiến trước
@@ -188,7 +193,7 @@ export default function SlipList({ kind, loai = '' }) {
       .filter((r) => !oType || r.type === oType)
       .filter((r) => !fStep || bucketOf(r) === fStep)
       .filter((r) => !fSrc || r.src?.key === fSrc)
-      .filter((r) => !f || norm([r.m.id, r.m.orderId, r.o?.refNo, r.o?.partyCode, r.o?.partyName, r.m.partyName, r.m.plate, r.m.driverName, r.m.carrierName, r.m.shipCode, r.m.planId, r.m.warehouse, r.m.contNo, ...(isDO ? [] : [contOf(r), routeOf(r)]), ...(r.m.lines || []).flatMap((l) => [l.item, l.itemName, l.lot, l.goodsStatus, l.contNo])].join(' ')).includes(f))
+      .filter((r) => !f || norm([r.m.id, r.m.orderId, r.o?.refNo, r.o?.partyCode, r.o?.partyName, r.m.partyName, r.m.plate, r.m.driverName, r.m.carrierName, r.m.shipCode, r.m.planId, r.m.warehouse, r.m.contNo, r.plan?.id, ...(isDO ? [] : [contOf(r), routeOf(r)]), ...(r.m.lines || []).flatMap((l) => [l.item, l.itemName, l.lot, l.goodsStatus, l.contNo])].join(' ')).includes(f))
       // Đang chờ lên đầu, rồi mới nhất trước
       .sort((a, b) => (bucketOf(b) === 'doing') - (bucketOf(a) === 'doing') || String(b.m.date).localeCompare(String(a.m.date)) || String(b.m.createdAt || '').localeCompare(String(a.m.createdAt || '')));
   }, [rows, q, scope, oType, fStep, fSrc, inMyWarehouses, salesOnly, orderMap]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -217,6 +222,15 @@ export default function SlipList({ kind, loai = '' }) {
     const st = stepOf(r.m);
     return <span className={'badge ' + st.tone} title={st.title}>{st.label}</span>;
   };
+  const makeDOForCont = async (r) => {
+    setDoErr(''); setDoMsg(''); setDoBusy(r.key);
+    try {
+      const ms = [];
+      for (const a of r.allocRows || [r.alloc]) ms.push(await makeContDO(a, r.o, r.ol, { allocs, plans }, { email, name }));
+      setDoMsg(ms.join(' '));
+    } catch (e) { setDoErr(e.code === 'permission-denied' ? 'Bạn không có quyền lập DO cho đơn này.' : e.message); }
+    setDoBusy('');
+  };
   const actions = (r) => {
     const m = r.m;
     // DO chuyển pháp nhân (SO CPN): kế toán cũng lập phiếu xuất (đổi chủ hàng tại chỗ)
@@ -231,7 +245,8 @@ export default function SlipList({ kind, loai = '' }) {
       ? (hasRole('ke_toan') ? <Link className="btn sm primary" to={`/du-kien-xuat?so=${r.o.id}`} title="Lập DO: chọn dòng, số lượng, mã giao, kho xuất, vận tải">📝 Lập DO</Link>
         : hasRole('kinh_doanh') ? <Link className="btn sm" to={`/du-kien-xuat?so=${r.o.id}`}>📅 Lập dự kiến xuất</Link> : null)
       : hasRole('thu_kho') ? <Link className="btn sm primary" to={`/kho/out?order=${r.o.id}`}>📤 Lập phiếu xuất</Link> : null;
-    if (r.virtual === 'alloc') return hasRole('ke_toan') ? <Link className={'btn sm' + (r.notIn ? '' : ' primary')} to={`/du-kien-xuat?so=${r.o.id}`}>📝 Lập DO</Link> : null;
+    // Mỗi cont 1 DO: lập DO riêng cho cont này (17/12/2026, LE)
+    if (r.virtual === 'alloc') return hasRole('ke_toan') || isAdmin ? <button className={'btn sm' + (r.notIn ? '' : ' primary')} disabled={doBusy === r.key} title="Lập DO riêng cho cont này (mỗi cont 1 DO)" onClick={() => makeDOForCont(r)}>📝 Lập DO{r.m.contNo ? ` cont ${r.m.contNo}` : ''}</button> : null;
     if (r.virtual) return isAdmin ? <Link className="btn sm primary" to={`/kho/in?order=${r.o.id}${r.type === 'DRT' ? '&src=drt' : ''}`}>📥 Lập phiếu nhập</Link> : null;
     if (m.status === 'cancelled') return null;
     return (
@@ -260,6 +275,7 @@ export default function SlipList({ kind, loai = '' }) {
     { key: 'party', label: isDO ? 'Khách / tuyến' : 'NCC / tuyến', render: party },
     ...(isDO ? [
       { key: 'ship', label: 'Mã giao', cls: 'small', render: (r) => r.m.shipCode || '' },
+      { key: 'doCont', label: 'Số cont', cls: 'nowrap', sortVal: (r) => r.m.contNo || '', excel: (r) => r.m.contNo || '', title: 'DO lập theo cont (kế hoạch phân bổ gắn SO): mỗi cont 1 DO', render: (r) => (r.m.contNo ? <b className="cont-no mono">{r.m.contNo}</b> : '') },
       { key: 'shipAddr', label: 'Địa chỉ giao', hideDefault: true, cls: 'small', render: (r) => String(r.m.shipCode || '').split(', ').map(shipName).filter(Boolean).join('; ') },
       { key: 'sales', label: 'Sale phụ trách', hideDefault: true, cls: 'small', render: (r) => r.o?.sales || r.plan?.salesName || '' },
     ] : []),
@@ -362,7 +378,8 @@ export default function SlipList({ kind, loai = '' }) {
       </div>
       {tools.advPanel}
       {tools.popup}
-      <ErrorBox error={error} />
+      <ErrorBox error={error || doErr} />
+      {doMsg && <div className="hint" style={{ color: 'var(--green)' }}>{doMsg}</div>}
       <div className="table-wrap">
         {!list.length ? <Empty text={isDO ? 'Chưa có DO trong khoảng ngày này' : 'Không có hàng nhập'} /> : (
           <table>
