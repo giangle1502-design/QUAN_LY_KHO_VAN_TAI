@@ -76,12 +76,13 @@ export function tripInvoice(t, cats = {}) {
 // Tuyến đường để vận tải nhập cước nhanh: Điểm nhận → Điểm giao → Điểm hạ rỗng (LE 15/12/2026).
 // Kho Cảng, kho Mua nội địa: lấy vị trí (Cát Lái, Nhựa Việt Nam…); kho khác: tên kho; khách: tên khách.
 // VD "Cát Lái → Nhựa Việt Nam → Chân Thật"
+// LE 17/12/2026: chuyến cont kho Cảng chưa ghi vị trí → lấy vị trí lấy cont (Cát Lái, SP-ITC, VICT…) theo tờ khai / phân bổ của cont (costs.pickupLoc)
 const whName = (code, warehouses) => { const w = warehouses.find((x) => x.code === code); return s(w?.name) || s(code); };
 const byLocWh = (code) => !!code && (isPortWh(code) || locByParty(code));
 export function tripRoute(t, { warehouses = [] } = {}) {
   let from;
   if (t.pickup) from = s(t.pickupName) || s(t.pickup);
-  else { const locs = tripLocations(t); from = byLocWh(t.warehouse) && locs.length ? locs.join(', ') : whName(t.warehouse, warehouses) || s(t.warehouseName); }
+  else { const own = tripLocations(t); const locs = own.length ? own : uniq(String(t.costs?.pickupLoc || '').split(',')); from = byLocWh(t.warehouse) && locs.length ? locs.join(', ') : whName(t.warehouse, warehouses) || s(t.warehouseName); }
   const to = uniq((t.lines || []).map((l) => {
     const wc = String(l.partyCode || '').split(',')[0].trim();
     if (!l.shipCode && warehouses.some((w) => w.code === wc)) return byLocWh(wc) && l.toLocation ? l.toLocation : whName(wc, warehouses);
