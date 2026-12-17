@@ -45,6 +45,13 @@ const vnd = (v) => (v == null || v === '' ? '' : fmtNum(n(v)));
 const COST = { '': ['Chưa nhập chi phí', ''], entered: ['Đã nhập · chờ kế toán chốt', 'amber'], approved: ['Kế toán đã chốt', 'green'] };
 const COST3 = { '': ['Chưa nhập cước', ''], entered: ['3PL đã nhập · chờ GHA chốt', 'amber'], approved: ['GHA đã chốt', 'green'] };
 const monthStart = () => today().slice(0, 8) + '01';
+// Điều phối hoàn thành thay tài xế được (không cần ảnh): xe đã có số, ở cảng / kho không bảo vệ, hoặc đã ra cổng Đức Hòa đang đi giao.
+// Không gồm chuyến giao VÀO kho có bảo vệ (thủ kho nhập xong là hoàn thành) và xe đang trong bãi kho có bảo vệ.
+export const finishable = (t) => {
+  const st = nextStep(t);
+  return !!t.plate && t.source === 'plan' && !!st && st !== 'reg' && !t.destGuard && !inYard(t)
+    && (t.status === 'waiting_delivery' || (noYard(t) && ['planned', 'waiting_gate'].includes(t.status)));
+};
 
 export default function Hauling() {
   const { role, isAdmin, hasRole, myCarrier, myThreepl, can3PL, isSuper } = useApp();
@@ -52,7 +59,8 @@ export default function Hauling() {
   const isTpl = role === 'tpl';
   // Giao vận tải (DO / STO chờ vận tải): quản trị và kế toán (LE 09/12/2026)
   const canDispatch = hasRole('ke_toan');
-  const tabs = [...(canDispatch ? [['cho-giao', '📦 DO / STO chờ vận tải']] : []), ['chuyen', isTpl ? 'Shipment 3PL của tôi' : '🚛 Shipment (chuyến xe)'], ...(isTpl ? [] : [['chi-phi', 'Chi phí & cước']]),
+  const tabs = [...(canDispatch ? [['cho-giao', '📦 DO / STO chờ vận tải']] : []), ['chuyen', isTpl ? 'Shipment 3PL của tôi' : '🚛 Shipment (chuyến xe)'],
+    ['cho-hoan-thanh', '✔ Chờ điều phối hoàn thành'], ...(isTpl ? [] : [['chi-phi', 'Chi phí & cước']]),
     ['tinh-trang', 'Tình trạng xe'], ['bang-ke', 'Bảng kê'], ...(isAdmin || isCarrier ? [['tai-xe', isAdmin || can3PL ? 'Link tài xế & tài khoản' : 'Link tài xế']] : [])];
   const [sp, setSp] = useSearchParams();
   const tab = tabs.some(([k]) => k === sp.get('tab')) ? sp.get('tab') : tabs[0][0];
@@ -101,6 +109,7 @@ export default function Hauling() {
       <ErrorBox error={error} />
       {tab === 'cho-giao' && <Dispatch orders={orders} trips={allTrips} onSplit={setSplit} />}
       {tab === 'chuyen' && <TripList trips={trips} priv={priv} orders={tripOrders} />}
+      {tab === 'cho-hoan-thanh' && <FinishQueue trips={trips} />}
       {tab === 'chi-phi' && <Costs trips={trips} priv={priv} />}
       {tab === 'tinh-trang' && <TripReport trips={trips} priv={priv} />}
       {tab === 'bang-ke' && <Statements trips={trips} priv={priv} />}
@@ -355,8 +364,7 @@ function TripList({ trips, priv, orders = [] }) {
     const open = !['completed', 'cancelled'].includes(t.status);
     // Điều phối hoàn thành thay luôn (không cần ảnh, không phải bấm từng bước): chuyến ở cảng / kho không bảo vệ,
     // hoặc xe đã ra cổng Đức Hòa đang đi giao. Chuyến giao VÀO Đức Hòa do thủ kho nhập xong là hoàn thành.
-    const canFinish = canStep && open && !!t.plate && t.source === 'plan' && st && st !== 'delivered' && st !== 'reg' && !t.destGuard && !inYard(t)
-      && (t.status === 'waiting_delivery' || (noYard(t) && ['planned', 'waiting_gate'].includes(t.status)));
+    const canFinish = canStep && open && st !== 'delivered' && finishable(t);
     return { st, blocked, c, p3, canStep, open, canFinish };
   };
   const actions = (t, big) => {
@@ -956,6 +964,77 @@ function DriverAccounts() {
               <td><button className="btn sm" onClick={() => toggle(u)}>{u.active === false ? 'Mở khóa' : 'Khóa'}</button></td></tr>)}</tbody></table>
         )}
       </div>
+    </div>
+  );
+}
+
+// ✔ Chờ điều phối hoàn thành (LE 17/12/2026): tài xế không dùng app (GHA dùng app riêng, đơn vị khác không dùng app).
+// Điều phối tick nhiều chuyến rồi hoàn thành một lần, không cần ảnh. Xe nội bộ vẫn phải để tài xế làm từng bước.
+// Đức Hòa: xe xuất ra cổng xong mới vào danh sách; xe nhập về Đức Hòa do thủ kho Nhập xong là hoàn thành (không có ở đây).
+function FinishQueue({ trips }) {
+  const { role, isAdmin, hasRole, email, name } = useApp();
+  const isCarrier = role === 'van_tai';
+  const isTpl = role === 'tpl';
+  const carriers = useCollection('carriers').rows;
+  const carOf = (t) => carriers.find((c) => c.code === t.carrier) || { code: t.carrier, kind: t.carrierKind };
+  const canDo = (t) => (isAdmin || (isCarrier && t.carrier) || isTpl || hasRole('ke_toan')) && canProxySteps(carOf(t));
+  const [q, setQ] = useState('');
+  const [carrier, setCarrier] = useState('');
+  const [pick, setPick] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [ok, setOk] = useState('');
+  const all = trips.filter((t) => !['completed', 'cancelled'].includes(t.status) && finishable(t) && canDo(t));
+  const list = all.filter((t) => (!carrier || t.carrier === carrier)
+    && (!q || [t.id, t.plate, t.driverName, t.warehouse, t.contNo, ...(t.orderIds || []), ...(t.lines || []).flatMap((l) => [l.orderId, l.partyName, l.item, l.shipCode])]
+      .join(' ').toLowerCase().includes(q.toLowerCase())));
+  const picked = list.filter((t) => pick[t.id]);
+  const allOn = list.length > 0 && picked.length === list.length;
+  const doneNote = (t) => (t.status === 'waiting_delivery' ? (t.gateExitTime ? `ra cổng ${fmtTime(t.gateExitTime)}` : 'đang giao hàng') : t.pickup ? `lấy ở ${t.pickupName || t.pickup}` : 'kho không bảo vệ');
+  const run = async () => {
+    if (!picked.length) return;
+    if (!window.confirm(`Hoàn thành ${picked.length} chuyến?\n${picked.map((t) => `${t.id} (xe ${t.plate})`).join('\n')}\n\nKhông cần ảnh: ảnh biên bản tài xế gửi qua Zalo.`)) return;
+    setBusy(true); setErr(''); setOk('');
+    const done = []; const fail = [];
+    for (const t of picked) {
+      try { await finishTrip(t, { email, name }); done.push(t.id); } catch (e) { fail.push(`${t.id}: ${e.code === 'permission-denied' ? 'không có quyền' : e.message}`); }
+    }
+    setPick({}); setBusy(false);
+    if (done.length) setOk(`Đã hoàn thành ${done.length} chuyến: ${done.join(', ')}.`);
+    if (fail.length) setErr(`Chưa hoàn thành được: ${fail.join('; ')}`);
+  };
+  const shown = carriers.filter((c) => all.some((t) => t.carrier === c.code));
+  return (
+    <div>
+      <p className="hint">Chuyến tài xế không bấm trên app: xe đã ra cổng Đức Hòa đang đi giao, hoặc lấy ở cảng / kho không bảo vệ. Tick các chuyến đã giao xong rồi bấm <b>✔ Hoàn thành</b> (không cần ảnh). Xe nội bộ vẫn do tài xế bấm từng bước; xe nhập về Đức Hòa do thủ kho bấm Nhập xong.</p>
+      <div className="filters">
+        <input type="search" placeholder="Tìm chuyến, xe, tài xế, đơn, khách, cont…" value={q} onChange={(e) => setQ(e.target.value)} />
+        {!isCarrier && !isTpl && <Select value={carrier} onChange={(e) => setCarrier(e.target.value)}><option value="">Mọi đơn vị vận tải</option>{shown.map((c) => <option key={c.code} value={c.code}>{c.code} – {c.name}</option>)}</Select>}
+        <button className="btn primary" disabled={!picked.length || busy} onClick={run}>{busy ? 'Đang hoàn thành…' : `✔ Hoàn thành${picked.length ? ` (${picked.length})` : ''}`}</button>
+      </div>
+      {ok && <div className="ok-box" style={{ marginBottom: 10 }}>{ok}</div>}
+      <ErrorBox error={err} />
+      {!list.length ? <Empty text="Không có chuyến nào chờ hoàn thành." /> : (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th><input type="checkbox" checked={allOn} onChange={() => setPick(allOn ? {} : Object.fromEntries(list.map((t) => [t.id, true])))} title="Chọn tất cả" /></th>
+              <th>Shipment</th><th>Ngày đi</th><th>Xe · tài xế</th>{!isCarrier && !isTpl && <th>Vận tải</th>}<th>Kho / điểm nhận</th><th>Giao đến · hàng</th><th className="num">Tấn</th><th>Tình trạng</th></tr></thead>
+            <tbody>{list.map((t) => (
+              <tr key={t.id}>
+                <td><input type="checkbox" checked={!!pick[t.id]} onChange={() => setPick((m) => ({ ...m, [t.id]: !m[t.id] }))} /></td>
+                <td className="mono">{t.id}{t.contNo ? <div className="small mono cont-no">{t.contNo}</div> : null}</td>
+                <td className="nowrap">{fmtDate(t.plannedDate)}</td>
+                <td><b>{t.plate}</b>{t.driverName ? <div className="small">{t.driverName}{t.driverPhone ? ` · ${t.driverPhone}` : ''}</div> : null}</td>
+                {!isCarrier && !isTpl && <td title={t.carrierName || ''}>{carrierCodeOf(t)}</td>}
+                <td>{t.warehouse}{t.pickup ? <div className="small">⚓ {t.pickupName || t.pickup}</div> : null}</td>
+                <td className="small">{[...new Set((t.lines || []).map((l) => l.partyName || l.shipCode || ''))].filter(Boolean).join(', ')}<div>{(t.lines || []).map((l) => `${l.orderId ? `${l.orderId} ` : ''}${l.item}`).join('; ')}</div></td>
+                <td className="num">{t3(tripKg(t))}</td>
+                <td><span className={'badge ' + (STATUS_META[t.status]?.tone || '')}>{STATUS_META[t.status]?.label}</span><div className="small">{doneNote(t)}</div></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
