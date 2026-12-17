@@ -13,7 +13,7 @@ import FieldInput from '../../components/FieldInput';
 import { AddFieldButton, ColumnPicker, QuickAdd, WithAdd } from '../../components/FormTools';
 import { dragHeadProps, orderCols } from '../../lib/colOrder';
 import { ErrorBox, Field, Modal, useDirty } from '../../components/ui';
-import { ItemCode, ItemStockModal } from '../../components/ItemStock';
+import { ItemCode, ItemStockModal, ItemStockPanel } from '../../components/ItemStock';
 import { createOrder, isFinished, ORDER_STATUS, saveOrder, summarizeLines } from '../../lib/orders';
 import { cleanValue, defaultsOf, fillEmptyLinks, isPrivate, linkPatch, visibleFields } from '../../lib/fields';
 import { computeFormulas } from '../../lib/formula';
@@ -238,7 +238,10 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
     if (type === 'PO' && ['lcNo', 'customsNo'].includes(k)) Object.assign(p, autoPoStatus({ ...x, ...p }));
     return { ...x, ...p };
   });
-  const setLine = (i, k, v, rec) => setLines((ls) => ls.map((l, j) => {
+  // Mã hàng vừa chọn → đứng đầu bảng tồn dưới dòng hàng
+  const [lastItem, setLastItem] = useState('');
+  const setLine = (i, k, v, rec) => { if (k === 'item' && v) setLastItem(v); setLineRaw(i, k, v, rec); };
+  const setLineRaw = (i, k, v, rec) => setLines((ls) => ls.map((l, j) => {
     if (j !== i) return l;
     const p = { [k]: v };
     const r = rec || recAt(lineFields, k, v);
@@ -630,6 +633,13 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
           {usd && <p className="small" style={{ marginTop: 6 }}>Đơn <b>USD</b>: đơn giá nhập theo USD; Thành tiền (VNĐ) = số lượng × đơn giá × tỷ giá {n(h.fxRate) > 0 ? <b>{fmtNum(n(h.fxRate), 2)}</b> : <b className="req">(chưa nhập tỷ giá)</b>}.</p>}
           {fxMissing && <p className="small req">Công thức Thành tiền chưa nhân tỷ giá nên đang ra USD. Vào ✎ Sửa trường, sửa công thức thành vd. <b>[Số lượng (tấn)] * [Đơn giá] * [{fxLabel}]</b> (đơn VNĐ tỷ giá tự = 1). Báo cáo vẫn tự quy đổi ra VNĐ.</p>}
         </div>
+        {canStock && (() => {
+          // Mỗi mã hàng 1 lần, mã vừa chọn đứng đầu
+          const seen = new Map();
+          lines.forEach((l, i) => { if (l.item && itemMap.has(l.item) && !seen.has(l.item)) seen.set(l.item, { item: l.item, itemName: itemMap.get(l.item)?.name || l.itemName || '', line: i }); });
+          const list = [...seen.values()].sort((a, b) => (b.item === lastItem) - (a.item === lastItem));
+          return <ItemStockPanel items={list} company={h.company} active={lastItem} onDetail={(i) => setStockAt(i)} />;
+        })()}
         <ErrorBox error={err} />
         <div className="form-actions"><button className="btn primary" disabled={busy}>{busy ? 'Đang lưu…' : order ? 'Lưu' : legal ? '🏛️ Lập SO + DO, mở phiếu xuất' : 'Lập đơn'}</button></div>
         <datalist id="dl-so-party">{partyOpts.filter((p) => p.active !== false).map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}</datalist>

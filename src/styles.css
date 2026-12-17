@@ -1417,3 +1417,9 @@ small.ok { color: var(--green); } small.warn { color: var(--amber); } small.erro
 .help-ai-head { margin-bottom: 8px; }
 .help-ai-step { display: flex; gap: 8px; margin-bottom: 6px; line-height: 1.5; }
 .help-ai-no { flex: none; width: 22px; height: 22px; border-radius: 50%; background: #7e57c2; color: #fff; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
+/* Bảng tồn mã hàng trên form SO / STO */
+table.isp-table td.isp-item { vertical-align: top; min-width: 150px; background: #fafbfd; }
+table.isp-table td.isp-item .item-sub { display: block; }
+table.isp-table td.isp-item .btn { margin-top: 4px; }
+table.isp-table tr.cur td { background: #fff8e1; }
+table.isp-table tr.isp-sum td { border-top: 1px dashed var(--line); }
