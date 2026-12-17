@@ -145,6 +145,7 @@ export default function Layout() {
       { to: '/sale/khach-hang?tab=da-chot', cls: saleTab('da-chot'), ico: '✅', label: 'Khách hàng đã chốt đơn', show: isSale },
       { to: '/sale/hoat-dong', ico: '📞', label: 'Hoạt động khách hàng', show: isSale },
       { to: '/sale/cong-no', ico: '💰', label: 'Công nợ & Thu tiền', show: isSaleMe || hasRole('ke_toan') },
+      { to: '/sale/bao-cao-tuan', ico: '📊', label: 'Báo cáo tuần / tháng', show: isSaleMe },
       { to: '/bao-cao/phan-tich-ban-hang', ico: '📈', label: 'Phân tích bán hàng', show: isSale },
     ] },
     // Điều phối kho: bàn điều phối đầu ngày + 2 danh sách đơn còn phải xuất / nhập (mỗi dòng 1 đơn)
@@ -235,7 +236,7 @@ export default function Layout() {
     { key: 'c:nhap', title: '📥 Nhập kho', items: ['/don-hang?tab=cho-nhap', '/kho/nhan-hang', '/don-hang?tab=cho-nhap&loai=STO'] },
     { key: 'c:kho', title: '🏭 Kho', items: ['/kho/ton', '/kho/phieu', '/kho/move', '/kho/kiem-ke'] },
   ] : [
-    ...(isSaleMe ? [{ key: 'c:sale', title: '💼 Sale control', items: ['/sale/khach-hang?tab=tiep-can', '/sale/khach-hang?tab=da-chot', '/sale/hoat-dong', '/sale/cong-no', '/bao-cao/phan-tich-ban-hang'] }] : []),
+    ...(isSaleMe ? [{ key: 'c:sale', title: '💼 Sale control', items: ['/sale/khach-hang?tab=tiep-can', '/sale/khach-hang?tab=da-chot', '/sale/hoat-dong', '/sale/cong-no', '/sale/bao-cao-tuan', '/bao-cao/phan-tich-ban-hang'] }] : []),
     { key: 'c:ban', title: '🧾 Bán hàng', items: ['/don-hang?tab=SO&new=1', '/du-kien-xuat?new=1', '/don-hang?tab=DO', '/du-kien-xuat', '/don-hang?tab=SO'] },
     { key: 'c:mua', title: '🛒 Mua hàng', items: ['/don-hang?tab=PO&new=1', '/don-hang?tab=PO', '/phan-bo', '/don-hang?tab=cho-nhap'] },
     { key: 'c:sto', title: '🔁 Chuyển kho', items: ['/don-hang?tab=STO&new=1', '/don-hang?tab=STO', '/don-hang?tab=cho-nhap&loai=STO'] },

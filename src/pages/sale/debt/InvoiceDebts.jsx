@@ -19,6 +19,7 @@ export function agingFromInvoices(rows, asOf) {
     const k = r.customerKey;
     if (!m.has(k)) m.set(k, { customerCode: '', customerName: r.customerName, address: '', amount: 0, overdue: 0, notDue: 0, aging: DEFAULT_BUCKETS.map(() => 0), saleGroup: '', saleGroupName: '', ownerEmail: r.ownerEmail || '', ownerName: r.ownerName || '', invoices: 0 });
     const x = m.get(k); x.amount += rem; x.invoices++;
+    if (rem > 0) (x.inv = x.inv || []).push({ n: String(r.invoiceNo || r.voucher || ''), r: rem });
     const late = daysLate(r.dueDate || r.date, asOf);
     if (late > 0 && rem > 0) { x.overdue += rem; x.aging[BUCKET_MAX.findIndex((b) => late <= b)] += rem; } else x.notDue += rem;
   });
@@ -393,10 +394,10 @@ export function ImportInvoiceDebts({ metas: metas0, onClose, initialFile, defaul
         const ag = agingFromInvoices(list, agingDate).map((x) => ({ ...x, customerCode: codeBy.get(squash(x.customerName)) || '' }));
         const rmetas = entityMetas(recMeta || {});
         const rb = 'i' + batchId;
-        for (let i = 0; i < ag.length; i += 400) { const b = writeBatch(db); ag.slice(i, i + 400).forEach((x) => b.set(doc(collection(db, 'receivables')), { ...x, entity, batchId: rb, asOf: agingDate, source: 'invoice' })); await b.commit(); }
+        for (let i = 0; i < ag.length; i += 400) { const b = writeBatch(db); ag.slice(i, i + 400).forEach(({ inv: _inv, ...x }) => b.set(doc(collection(db, 'receivables')), { ...x, entity, batchId: rb, asOf: agingDate, source: 'invoice' })); await b.commit(); }
         const agTotal = ag.reduce((t, x) => t + x.amount, 0);
         await setDoc(doc(db, 'debtSettings', 'receivables'), { entities: { ...rmetas, [entity]: { batchId: rb, asOf: agingDate, fileName, company: COMPANY[entity] || '', format: 'invoice-detail', buckets: DEFAULT_BUCKETS, rowCount: ag.length, total: agTotal, importedAt: serverTimestamp(), importedBy: email } } });
-        await saveSnapshot(entity, agingDate, DEFAULT_BUCKETS, ag);
+        await saveSnapshot(entity, agingDate, DEFAULT_BUCKETS, ag, sales);
         const oldR = rmetas[entity]?.batchId;
         if (oldR) { const o = await getDocs(query(collection(db, 'receivables'), where('batchId', '==', oldR))); for (let i = 0; i < o.docs.length; i += 400) { const b = writeBatch(db); o.docs.slice(i, i + 400).forEach((d) => b.delete(d.ref)); await b.commit(); } }
         agingNote = ` Đã cập nhật tab Công nợ (tuổi nợ đến ${fmtDate(agingDate)}): ${ag.length} khách, quá hạn ${money(ag.reduce((t, x) => t + x.overdue, 0))} đ.`;

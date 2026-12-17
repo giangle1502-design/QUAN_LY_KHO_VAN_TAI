@@ -49,6 +49,7 @@ import PhotoRetention from './pages/admin/PhotoRetention';
 import SaleCustomers from './pages/sale/Customers';
 import SaleActivities from './pages/sale/Activities';
 import SaleDebts from './pages/sale/debt/Debts';
+import SaleWeekReport from './pages/sale/debt/DailyNotes';
 import HrApp from './pages/hr/HrApp';
 import { useApp as useHrApp } from './pages/hr/context/AppContext';
 
@@ -145,6 +146,7 @@ export default function App() {
         {hasRole('kinh_doanh') && <Route path="sale/khach-hang" element={<SaleCustomers />} />}
         {hasRole('kinh_doanh') && <Route path="sale/hoat-dong" element={<SaleActivities />} />}
         {(hasRole('kinh_doanh', 'ke_toan') || isSale) && <Route path="sale/cong-no" element={<SaleDebts />} />}
+        {(hasRole('kinh_doanh') || isSale) && <Route path="sale/bao-cao-tuan" element={<SaleWeekReport />} />}
         <Route path="nhan-su/*" element={<HrApp />} />
         <Route path="tro-chuyen" element={<Chat />} />
         <Route path="tro-giup" element={<Help />} />

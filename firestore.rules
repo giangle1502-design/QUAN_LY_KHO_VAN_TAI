@@ -678,8 +678,23 @@ service cloud.firestore {
     match /debtNotes/{id} {
       allow read: if isStaff() && (saleAll() || resource.data.by == me() || resource.data.custOwner == me());
       allow create: if isStaff() && request.resource.data.by == me() && request.resource.data.at == request.time;
-      allow update: if saleAll() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['custOwner']);
+      // Kế toán / quản trị đổi sale; người ghi (hoặc quản trị, sale quản lý) sửa nội dung — giữ nguyên thời gian ghi nhận, lưu lịch sử sửa
+      allow update: if (saleAll() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['custOwner']))
+        || ((saleEdit() || (isStaff() && resource.data.by == me()))
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['action', 'content', 'response', 'promiseDate', 'promiseAmount', 'invoices', 'custom', 'editedAt', 'editedBy', 'editedByName', 'editCount', 'edits'])
+            && request.resource.data.editedAt == request.time && request.resource.data.editedBy == me());
       allow delete: if isAdmin();
+    }
+    // Bản chụp công nợ tách theo sale: sale đọc phần của mình (tính tiền thu nợ trong báo cáo tuần/tháng)
+    match /ownerSnaps/{id} {
+      allow read: if saleAll() || (isStaff() && resource.data.owner == me());
+      allow write: if saleAll();
+    }
+    // Báo cáo tuần / tháng của sale (id = <kỳ>_<email>, 'ALL' = toàn công ty): sale ghi báo cáo của mình, quản trị / sale quản lý sửa được của mọi sale
+    match /dailyNotes/{id} {
+      allow read: if isStaff() && (saleAll() || resource.data.ownerEmail == me());
+      allow create, update: if isSale() && (saleEdit() || (request.resource.data.ownerEmail == me() && (resource == null || resource.data.ownerEmail == me())));
+      allow delete: if saleEdit();
     }
     // Phiếu thu sale ghi trên app
     match /payments/{id} {
