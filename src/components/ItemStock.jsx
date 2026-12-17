@@ -3,6 +3,9 @@ import { useItemStock } from '../lib/hooks';
 import { ageDays } from '../lib/stock';
 import { fmtDate, fmtNum } from '../lib/utils';
 import { Modal, noSel } from './ui';
+import WhBadge from './WhBadge';
+import { groupOf } from '../lib/whGroups';
+import { usePref } from '../lib/prefs';
 
 const num = (v) => (v === '' || v == null ? 0 : Number(v));
 const STATUS_COLS = ['HTC', 'KTC', 'DGC'];
@@ -119,3 +122,81 @@ export function ItemStockModal({ item, itemName, whCode, warehouses, company, bl
   );
 }
 
+
+// Bảng tồn hiện tại của các mã hàng trên đơn (lập SO / STO): chọn mã hàng là bảng hiện ngay dưới dòng hàng,
+// mỗi dòng = 1 mã hàng × 1 kho chung (kho không thuộc kho chung thì hiện chính kho đó), số lượng tồn theo kg (LE 17/12/2026)
+const PANEL_ST = ['KTC', 'DGC', 'HTC'];
+function stockByGroup(rows) {
+  const m = new Map();
+  for (const r of rows) {
+    const g = groupOf(r.warehouse);
+    const key = g?.code || r.warehouse;
+    const x = m.get(key) || m.set(key, { key, isGroup: !!g, by: {}, other: 0, total: 0, whs: new Map() }).get(key);
+    const kg = num(r.kg);
+    if (PANEL_ST.includes(r.goodsStatus)) x.by[r.goodsStatus] = (x.by[r.goodsStatus] || 0) + kg; else x.other += kg;
+    x.total += kg;
+    const wk = `${r.warehouse}|${r.company || ''}`;
+    const w = x.whs.get(wk) || x.whs.set(wk, { wh: r.warehouse, co: r.company || '', kg: 0 }).get(wk);
+    w.kg += kg;
+  }
+  return [...m.values()].filter((x) => x.total > 0).sort((a, b) => b.total - a.total || a.key.localeCompare(b.key));
+}
+
+function ItemStockRows({ item, itemName, company, onlyCo, active, onDetail }) {
+  const { rows, loading } = useItemStock(item);
+  const list = onlyCo && company ? rows.filter((r) => (r.company || '') === company) : rows;
+  const groups = stockByGroup(list);
+  const sum = groups.reduce((a, g) => a + g.total, 0);
+  const head = (span) => (
+    <td rowSpan={span} className={'isp-item' + (active ? ' cur' : '')}>
+      <b>{item}</b>{itemName ? <small className="item-sub">{itemName}</small> : null}
+      {onDetail && <button type="button" className="btn ghost sm" title="Xem chi tiết lot, vị trí, tình trạng và chọn kho xuất" onClick={onDetail}>📦 Chi tiết</button>}
+    </td>
+  );
+  if (!groups.length) {
+    return <tr className={active ? 'cur' : ''}>{head(1)}<td colSpan={8} className="small">{loading ? 'Đang tải tồn kho…' : onlyCo && company && rows.length ? `Không có tồn của ${company} (bỏ tick "Chỉ pháp nhân" để xem công ty khác)` : 'Hết tồn ở mọi kho bạn được xem'}</td></tr>;
+  }
+  return <>
+    {groups.map((g, k) => (
+      <tr key={g.key} className={active ? 'cur' : ''}>
+        {k === 0 && head(groups.length + (groups.length > 1 ? 1 : 0))}
+        <td><WhBadge code={g.key} />{!g.isGroup && <small className="small"> (kho riêng)</small>}</td>
+        <td className="small">{[...g.whs.values()].sort((a, b) => b.kg - a.kg).map((w) => (
+          <span key={`${w.wh}|${w.co}`} className="nowrap" style={{ marginRight: 8, fontWeight: company && w.co === company ? 700 : 400 }}>{w.wh}{w.co ? ` (${w.co})` : ''}: {fmtNum(w.kg, 2)}</span>
+        ))}</td>
+        {PANEL_ST.map((c) => <td key={c} className="num">{g.by[c] ? fmtNum(g.by[c], 2) : ''}</td>)}
+        <td className="num">{g.other ? fmtNum(g.other, 2) : ''}</td>
+        <td className="num"><b>{fmtNum(g.total, 2)}</b></td>
+        <td className="num">{fmtNum(g.total / 1000, 3)}</td>
+      </tr>
+    ))}
+    {groups.length > 1 && <tr className={'isp-sum' + (active ? ' cur' : '')}><td colSpan={6} className="small">Cộng {item} ({groups.length} kho)</td><td className="num"><b>{fmtNum(sum, 2)}</b></td><td className="num"><b>{fmtNum(sum / 1000, 3)}</b></td></tr>}
+  </>;
+}
+
+// items: [{ item, itemName, line }] (mã không trùng, mã vừa chọn đứng đầu); onDetail(line) mở bảng chi tiết của dòng
+export function ItemStockPanel({ items, company, active, onDetail }) {
+  const [show, setShow] = usePref('soStockPanel', true);
+  const [onlyCo, setOnlyCo] = usePref('soStockPanelOnlyCo', false);
+  if (!items.length) return null;
+  return (
+    <div className="so-section isp">
+      <div className="section-head">
+        <span className="grow">📦 Tồn kho hiện tại của mã hàng trên đơn <span className="small" style={{ fontWeight: 400 }}>· theo kho chung, đơn vị kg (tồn thực tế đang có, chưa trừ đơn khác đang chờ xuất)</span></span>
+        {show && company && <label className="small" style={{ display: 'flex', gap: 4, alignItems: 'center', fontWeight: 400 }}><input type="checkbox" checked={onlyCo} onChange={(e) => setOnlyCo(e.target.checked)} /> Chỉ pháp nhân {company}</label>}
+        <button type="button" className="btn ghost sm" onClick={() => setShow(!show)}>{show ? '▾ Ẩn bảng tồn' : '▸ Hiện bảng tồn'}</button>
+      </div>
+      {show && (
+        <div className="table-wrap" style={{ maxHeight: 320, overflow: 'auto' }}>
+          <table className="picker isp-table">
+            <thead><tr><th>Mã hàng</th><th>Kho chung</th><th>Kho / pháp nhân (kg)</th>{PANEL_ST.map((c) => <th key={c} className="num">{c} (kg)</th>)}<th className="num">Khác (kg)</th><th className="num">Tồn hiện tại (kg)</th><th className="num">Tấn</th></tr></thead>
+            <tbody>
+              {items.map((x) => <ItemStockRows key={x.item} item={x.item} itemName={x.itemName} company={company} onlyCo={onlyCo} active={x.item === active}
+                onDetail={onDetail ? () => onDetail(x.line) : null} />)}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
