@@ -284,6 +284,8 @@ export const CATALOGS = [
       { key: 'guardArrival', label: 'Bảo vệ xác nhận xe đến (tài xế không bấm Đến điểm nhận)', type: 'checkbox',
         help: 'Chỉ tích khi bảo vệ kho này BẮT ĐẦU dùng app: xe đến lấy hàng thì bảo vệ xác nhận, link tài xế không bấm Đến điểm nhận hàng nữa. '
           + 'Chưa tích (mặc định): tài xế tự bấm Đến điểm nhận hàng như kho khác (xe vào thẳng danh sách chờ vào cửa của thủ kho). Bấm Lưu là áp cho cả chuyến đang chạy chưa tới bước đó' },
+      { key: 'requestSlip', label: 'Kho ngoài: gửi Phiếu đề nghị xuất / nhập', type: 'checkbox',
+        help: 'Kho thuê ngoài không dùng app (VD Sotrans, Linh Phát): phiếu xuất / nhập có nút "📨 Phiếu đề nghị" in theo từng pháp nhân, copy ảnh gửi Zalo cho kho. Chưa đặt: kho tên có Sotrans / Linh Phát = có' },
       { key: 'printLabels', label: 'In nhãn pallet', type: 'checkbox',
         help: 'Tích với kho mình tự quản lý (VD Kho Đức Hòa): có in nhãn pallet / lot khi nhập hàng. Không tích (kho khách: Cảng, Mua nội địa, Ngoại quan, 3PL…): không in nhãn. Chưa đặt: Kho chung có chữ "Đức Hòa" = có. Áp cho mọi kho pháp nhân trong nhóm' },
       { key: 'address', label: 'Địa chỉ', type: 'textarea' },
@@ -325,6 +327,8 @@ export const CATALOGS = [
         help: 'Kho không có bảo vệ = không có thủ kho: chuyến xe bỏ qua bảo vệ, thủ kho chỉ định cửa, ra cổng. Kho thuộc Kho chung: theo ô của Kho chung' },
       { key: 'guardArrival', label: 'Bảo vệ xác nhận xe đến (tài xế không bấm Đến điểm nhận)', type: 'checkbox',
         help: 'Chỉ tích khi bảo vệ kho này bắt đầu dùng app. Chưa tích: tài xế tự bấm Đến điểm nhận hàng. Kho thuộc Kho chung: theo ô của Kho chung' },
+      { key: 'requestSlip', label: 'Kho ngoài: gửi Phiếu đề nghị xuất / nhập', type: 'checkbox',
+        help: 'Kho thuê ngoài không dùng app (VD Sotrans, Linh Phát): phiếu xuất / nhập có nút "📨 Phiếu đề nghị" in theo từng pháp nhân, copy ảnh gửi Zalo cho kho. Chưa đặt: kho tên có Sotrans / Linh Phát = có' },
       { key: 'printLabels', label: 'In nhãn pallet', type: 'checkbox',
         help: 'Kho mình tự quản lý thì tích để in nhãn pallet / lot khi nhập. Kho khách không tích. Kho thuộc Kho chung: theo ô của Kho chung' },
       { key: 'releaseStatus', label: 'TTHH khi giải chấp', type: 'select', options: ['DGC', 'KTC'],

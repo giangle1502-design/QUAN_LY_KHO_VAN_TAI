@@ -133,6 +133,18 @@ export const printsLabels = (wh) => {
   return typeof w?.printLabels === 'boolean' ? w.printLabels : isDucHoa(w || { code: wh });
 };
 
+// Kho thuê ngoài không dùng app (Sotrans, Linh Phát…): phiếu xuất / nhập gửi "Phiếu đề nghị" cho kho (LE 20/12/2026).
+// Ô "Kho ngoài: gửi Phiếu đề nghị" của kho / Kho chung; chưa đặt: tên / mã có Sotrans / Linh Phát
+const isOutsideWh = (w) => /sotrans|linh ?phat/.test(String(`${w?.code || ''} ${w?.name || ''}`).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase());
+export const sendsRequest = (wh) => {
+  if (!wh) return false;
+  const w = whRows.get(wh);
+  if (typeof w?.requestSlip === 'boolean') return w.requestSlip;
+  const g = groups.get(wh) || byWh.get(wh);
+  if (typeof g?.requestSlip === 'boolean') return g.requestSlip;
+  return isOutsideWh(w || { code: wh }) || (!!g && isOutsideWh(g));
+};
+
 // Pháp nhân mặc định của kho (VD VAP-Cảng → VAP)
 // Kho cảng (hàng mua về cảng rồi mới phân bổ cont đi các kho / khách): tích "Kho cảng" ở Danh sách kho;
 // kho chưa khai thì đoán theo mã / tên kho hoặc kho chung có chữ "cảng"
