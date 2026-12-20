@@ -285,7 +285,7 @@ export function contText(c, { plate, carrier, whName = (x) => x } = {}) {
     `↩ Lệnh hạ rỗng: ${(c.files || []).length ? 'file PDF gửi kèm' : '(chưa có)'}${c.emptyReturn ? ` · ${c.emptyReturn}` : ''}${c.emptyDeadline ? ` · hạn hạ rỗng ${fmtDate(c.emptyDeadline)}` : ''}`,
     c.fromWarehouse ? `📍 Lấy cont: ${whName(c.fromWarehouse) || c.fromWarehouse}${c.fromLocation ? ` · ${c.fromLocation}` : ''}` : '',
     c.dest ? `🏁 Giao: ${c.dest}` : '',
-    c.invName ? `🧾 Đơn vị xuất hóa đơn hạ rỗng: ${c.invName}${c.invTax ? ` – MST: ${c.invTax}` : ''}` : '',
+    `🧾 Xuất hóa đơn hạ rỗng: ${c.invName || '(chưa có)'}${c.invName ? ` – MST: ${c.invTax || '(chưa có)'}` : ''}`,
     c.demurrageDate ? `⏰ Hạn lưu bãi: ${fmtDate(c.demurrageDate)}` : '',
     c.detentionDate ? `⏰ Hạn lưu cont: ${fmtDate(c.detentionDate)}` : '',
     items.size ? `Hàng: ${[...items].map(([i, k]) => `${i} ${fmtNum(k, 0)} kg`).join(', ')}` : '',
