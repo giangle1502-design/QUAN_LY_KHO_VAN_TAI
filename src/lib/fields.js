@@ -1,4 +1,5 @@
 import { catalogByKey, PO_HEAD_DROP_LABELS } from '../catalogs';
+import { isVatField } from './vat';
 import { computeFormulas, fieldResolver, parseFormula, refsOf } from './formula';
 import { norm, normPlate } from './utils';
 
@@ -74,6 +75,12 @@ export function mergeFields(catKey, stored = [], extra = {}) {
   for (const f of out) if (f.type === 'formula' && f.formula) f.computed = (r) => computeFormulas(out, r)[f.key];
   for (const f of out) {
     f.form = catKey;
+    // Giá bán đã gồm VAT (LE 20/12/2026): VAT trên SO (và DO lấy từ SO) mặc định 0%.
+    // Mức mặc định > 0 admin đặt trước đây chuyển thành thuế suất thực để tính ngược (inclRate).
+    if ((catKey === 'soLine' || catKey === 'soHead') && isVatField(f) && Number(f.default || 0) !== 0) {
+      if (!(Number(f.inclRate) > 0)) f.inclRate = Number(f.default);
+      f.default = 0;
+    } else if ((catKey === 'soLine' || catKey === 'soHead') && isVatField(f) && (f.default === undefined || f.default === '')) f.default = 0;
     // Trường có sẵn mà danh sách chọn cố định trong code (vd. Kiện / Xá) thì không thêm lựa chọn
     if (f.builtin && sys.get(f.key)?.options && !sys.get(f.key).addable) f.fixedChoices = true;
     else if (canChoose(f) && extra?.[f.key]?.length) f.options = [...new Set([...(f.options || []), ...parseChoices(extra[f.key].join(','), f.type)])];
