@@ -127,6 +127,10 @@ const transportOf = (m, { trip, veh } = {}) => ({
 const kienXa = (m, lines) => [...new Set([m.palletMode, ...lines.map((l) => l.pack?.palletMode)].filter(Boolean)
   .map((v) => (String(v).toLowerCase().startsWith('x') ? 'Xá' : 'Kiện')))].join(' / ');
 
+// Tình trạng hàng hóa dạng "KTC - Không thế chấp", "DGC - Đã giải chấp" (không ghép mã hàng như Ecount nữa, LE 20/12/2026)
+const GS_DEFAULT = { KTC: 'Không thế chấp', HTC: 'Hàng thế chấp', DGC: 'Đã giải chấp' };
+const gsText = (code, gs = {}) => { const nm = gs[code] && gs[code] !== code ? gs[code] : GS_DEFAULT[code]; return nm ? `${code} - ${nm}` : code; };
+
 function posName(m, l, whName, ctx) {
   if (!l.location) return String(whName || '').toUpperCase();
   const nm = l.locationName || ctx.locNames?.[locIdOf(l.warehouse || m.warehouse, l.location)] || l.location;
@@ -156,8 +160,6 @@ function OutBody({ m, co, lines, ctx, whName }) {
         </div>
         <div style={{ textAlign: 'center' }}>
           <SlipQr id={m.id} tripId={m.tripId} size={24} />
-          {/* Kiện / Xá chọn khi lập phiếu xuất (LE 20/12/2026) */}
-          {kienXa(m, lines) && <div style={{ fontWeight: 700, fontSize: 15, marginTop: 2 }}>{kienXa(m, lines)}</div>}
         </div>
       </div>
       <div style={{ fontSize: 14, lineHeight: 1.7, marginTop: 6 }}>
@@ -171,13 +173,17 @@ function OutBody({ m, co, lines, ctx, whName }) {
           <span>Tên tài xế: <b>{driver}{idCard ? ` CCCD: ${idCard}` : ''}</b></span>
         </div>
       </div>
-      <table className="req-table" style={{ width: '100%', marginTop: 10 }}>
+      {/* Hàng Kiện: chữ KIỆN đỏ ngay trên cột Tình trạng hàng hóa; hàng Xá không ghi (LE 20/12/2026) */}
+      <div style={{ textAlign: 'right', minHeight: 6, marginTop: 4 }}>
+        {kienXa(m, lines).includes('Kiện') && <b style={{ color: '#d32f2f', fontSize: 20, paddingRight: 30 }}>KIỆN</b>}
+      </div>
+      <table className="req-table" style={{ width: '100%', marginTop: 2 }}>
         <thead><tr><th>Số thứ tự</th><th>Mã hàng</th><th>Tên mặt hàng</th><th>Vị trí xuất</th><th>Đơn vị</th><th>Số lượng xuất</th><th>Số bao</th><th>Tình trạng hàng hóa</th></tr></thead>
         <tbody>
           {lines.map((l, i) => (
             <tr key={i}><td style={{ textAlign: 'center' }}>{i + 1}</td><td>{l.item}</td><td>{l.itemName}</td><td>{posName(m, l, whName, ctx)}</td><td style={{ textAlign: 'center' }}>KG</td>
               <td className="num">{fmtNum(abs(l.kg))}</td><td className="num">{fmtNum(abs(l.bags))}</td>
-              <td>{l.goodsStatus || 'KTC'}-{l.item}{l.lot ? ` · lot ${l.lot}` : ''}</td></tr>
+              <td>{gsText(l.goodsStatus || 'KTC', ctx.gs)}{l.lot ? ` · lot ${l.lot}` : ''}</td></tr>
           ))}
           <tr className="sub-total"><td colSpan={5} style={{ textAlign: 'center' }}><b>Tổng cộng</b></td><td className="num"><b>{fmtNum(tKg)}</b></td><td className="num"><b>{fmtNum(tBags)}</b></td><td /></tr>
         </tbody>
