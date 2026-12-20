@@ -48,31 +48,47 @@ const destText = (a, whName = (x) => x) => (a.destType === 'customer' ? `${a.par
   : a.destType === 'warehouse' ? `Kho ${whName(a.toWarehouse) || a.toWarehouse}` : a.destType === 'keep' ? 'Để tồn tại kho nhận' : '');
 
 // Gửi các cont cho đơn vị khai HQ: mỗi cont 1 yêu cầu; dòng kế hoạch nhớ customsId / trạng thái
-export async function sendToCustoms(groups, agent, note, posMap, whName, user) {
+// Luồng lấy EIR (LE 20/12/2026): 'agent' = gửi đơn vị khai HQ (Quang Lộc); 'self' = hàng mua lại, bên bán khai HQ và gửi EIR,
+// Admin tự nhập EIR + lệnh hạ rỗng (không gửi ai, không phí tờ khai)
+export const CUSTOMS_FLOWS = { agent: 'Luồng 1 · Đơn vị khai HQ', self: 'Luồng 2 · Admin tự nhập (bên bán gửi EIR)' };
+export const flowOf = (c) => (c?.flow === 'self' ? 'self' : 'agent');
+// Công ty xuất hóa đơn hạ rỗng (tên + MST) – mặc định pháp nhân của cont theo danh mục Công ty
+export const invOfCompany = (code, companies = []) => {
+  const c = companies.find((x) => x.code === code);
+  return c ? { invCode: c.code, invName: c.name || c.code, invTax: c.taxCode || '' } : { invCode: '', invName: '', invTax: '' };
+};
+const invFields = (f) => (f && (f.invName !== undefined || f.invTax !== undefined)
+  ? { invCode: String(f.invCode || ''), invName: String(f.invName || '').trim(), invTax: String(f.invTax || '').trim() } : {});
+
+export async function sendToCustoms(groups, agent, note, posMap, whName, user, { flow = 'agent', inv = null, companies = [] } = {}) {
+  const self = flow === 'self';
+  const out = [];
   const at = nowISO();
   const b = writeBatch(db);
-  const ids = [];
   for (const g of groups) {
     const ref = doc(collection(db, 'customsConts'));
     const a0 = g.rows[0];
     const pos = [...new Set(g.rows.map((a) => a.poId))];
     const lines = g.rows.map((a) => ({ allocId: a._id, poId: a.poId, poLine: a.poLine, bct: a.bct || '', item: a.item, itemName: a.itemName || '', qtyKg: n(a.qtyKg), orderId: a.orderId || '' }));
-    b.set(ref, {
-      id: ref.id, company: a0.company || '', contNo: g.contNo || '', contNoSent: g.contNo || '', contType: a0.contType || '',
+    const ivc = inv && inv.invName ? invFields(inv) : invOfCompany(a0.company, companies);
+    const data = {
+      id: ref.id, flow: self ? 'self' : 'agent', ...ivc, company: a0.company || '', contNo: g.contNo || '', contNoSent: g.contNo || '', contType: a0.contType || '',
       allocIds: g.rows.map((a) => a._id), lines, poIds: pos, bcts: [...new Set(g.rows.map((a) => a.bct).filter(Boolean))],
       customsNos: [...new Set(pos.map((p) => posMap.get(p)?.customsNo).filter(Boolean))],
       supplier: a0.supplierName || a0.supplier || '', fromWarehouse: a0.fromWarehouse || '', fromLocation: a0.fromLocation || '',
       dest: [...new Set(g.rows.map((a) => destText(a, whName)).filter(Boolean))].join(', '),
       demurrageDate: a0.demurrageDate || '', detentionDate: a0.detentionDate || '', carrier: a0.carrier || '',
-      agent: agent.code, agentName: agent.name || '', status: 'waiting', eir: '', emptyReturn: '', emptyDeadline: '', files: [],
+      agent: self ? '' : agent.code, agentName: self ? 'Admin tự nhập' : agent.name || '', status: 'waiting', eir: '', emptyReturn: '', emptyDeadline: '', files: [],
       note: note || '', agentNote: '', failReason: '', synced: true,
       sentAt: at, sentBy: user.email, sentByName: user.name || '',
-      history: [{ at, by: user.email, byName: user.name || '', action: `Gửi khai HQ cho ${agent.code}${g.contNo ? ` · cont ${g.contNo}` : ''}` }],
-    });
-    g.rows.forEach((a) => b.update(doc(db, 'allocations', a._id), { customsId: ref.id, customsAgent: agent.code, customsStatus: 'waiting', eir: '', updatedAt: at, updatedBy: user.email }));
-    ids.push(ref.id);
+      history: [{ at, by: user.email, byName: user.name || '', action: `${self ? 'Luồng 2: Admin tự nhập EIR (bên bán gửi)' : `Gửi khai HQ cho ${agent.code}`}${g.contNo ? ` · cont ${g.contNo}` : ''}` }],
+    };
+    b.set(ref, data);
+    out.push(data);
+    g.rows.forEach((a) => b.update(doc(db, 'allocations', a._id), { customsId: ref.id, customsAgent: self ? '' : agent.code, customsStatus: 'waiting', eir: '', updatedAt: at, updatedBy: user.email }));
   }
   await b.commit();
+  if (self) return out;
   // Nhắn điều phối của đơn vị khai HQ
   try {
     const us = await getDocs(query(collection(db, 'users'), where('carrier', '==', agent.code)));
@@ -80,7 +96,7 @@ export async function sendToCustoms(groups, agent, note, posMap, whName, user) {
     const conts = groups.map((g) => g.contNo || '(chưa có số cont)').join(', ');
     if (emails.length) await notifyUsers(emails, `🛃 ${user.name || user.email} gửi ${groups.length} cont chờ khai Hải Quan lấy EIR: ${conts}`, { event: 'customs_sent', link: '/khai-hai-quan' }, user);
   } catch (e) { console.warn('Không nhắn được đơn vị khai HQ', e); }
-  return ids;
+  return out;
 }
 
 // File đính kèm Lệnh hạ rỗng (LE: file PDF của hãng tàu; ảnh chụp cũng được, nén JPEG), lưu thẳng Firestore (customsFiles/{customsId}_{n})
@@ -128,7 +144,7 @@ export async function saveEir(c, f, newFiles, user, { preAdded, notify = true } 
   const b = writeBatch(db);
   b.update(doc(db, 'customsConts', c.id), {
     status: 'done', contNo, eir: String(f.eir || '').trim(), emptyReturn: String(f.emptyReturn || '').trim(), emptyDeadline: f.emptyDeadline || '',
-    agentNote: String(f.agentNote || '').trim(), files, synced: false, failReason: '',
+    agentNote: String(f.agentNote || '').trim(), files, synced: false, failReason: '', ...invFields(f),
     doneAt: at, doneBy: user.email, doneByName: user.name || '', updatedAt: at, updatedBy: user.email,
     history: [...(c.history || []), { at, by: user.email, byName: user.name || '', action: `${c.status === 'done' ? 'Sửa' : 'Nhập'} EIR ${String(f.eir || '').trim()}${changed ? ` · đổi cont ${c.contNo || '(trống)'} → ${contNo}` : ''}` }],
   });
@@ -139,6 +155,7 @@ export async function saveEir(c, f, newFiles, user, { preAdded, notify = true } 
     if (x && !x.shared) await deleteFile(fid, x.parts || 1);
   }
   if (!notify) return changed ? `${c.contNo || '(trống)'} → ${contNo}` : '';
+  if (flowOf(c) === 'self' || c.sentBy === user.email) { await notifyCarriersEir([{ ...c, contNo, eir: String(f.eir || '').trim() }], user); return ''; }
   const msg = changed
     ? `🛃 ${c.agent} lấy cont KHÁC: ${c.contNo || '(trống)'} → ${contNo} · EIR ${f.eir}. Đã cập nhật số cont vào kế hoạch phân bổ, đơn và Shipment.`
     : `🛃 ${c.agent} đã có EIR cont ${contNo}: ${f.eir}`;
@@ -159,6 +176,7 @@ export async function saveEirBulk(items, common, newFiles, user) {
   const bySender = new Map();
   for (const it of items) bySender.set(it.c.sentBy, [...(bySender.get(it.c.sentBy) || []), it]);
   for (const [to, list] of bySender) {
+    if (to === user.email || flowOf(list[0].c) === 'self') continue;
     await notifyUsers([to], `🛃 ${list[0].c.agent} đã có EIR ${list.length} cont: ${list.map((x) => `${String(x.contNo).toUpperCase()} (${x.eir})`).join(', ')}`
       + (changes.length ? `. Đổi cont: ${changes.join(', ')} – đã cập nhật kế hoạch, đơn và Shipment.` : ''), { event: 'customs_done', link: '/khai-hai-quan?tab=done' }, user);
   }
@@ -267,6 +285,7 @@ export function contText(c, { plate, carrier, whName = (x) => x } = {}) {
     `↩ Lệnh hạ rỗng: ${(c.files || []).length ? 'file PDF gửi kèm' : '(chưa có)'}${c.emptyReturn ? ` · ${c.emptyReturn}` : ''}${c.emptyDeadline ? ` · hạn hạ rỗng ${fmtDate(c.emptyDeadline)}` : ''}`,
     c.fromWarehouse ? `📍 Lấy cont: ${whName(c.fromWarehouse) || c.fromWarehouse}${c.fromLocation ? ` · ${c.fromLocation}` : ''}` : '',
     c.dest ? `🏁 Giao: ${c.dest}` : '',
+    c.invName ? `🧾 Đơn vị xuất hóa đơn hạ rỗng: ${c.invName}${c.invTax ? ` – MST: ${c.invTax}` : ''}` : '',
     c.demurrageDate ? `⏰ Hạn lưu bãi: ${fmtDate(c.demurrageDate)}` : '',
     c.detentionDate ? `⏰ Hạn lưu cont: ${fmtDate(c.detentionDate)}` : '',
     items.size ? `Hàng: ${[...items].map(([i, k]) => `${i} ${fmtNum(k, 0)} kg`).join(', ')}` : '',
@@ -364,12 +383,18 @@ export async function notifyCarriersEir(cs, user) {
       codes.delete(c.agent);
       for (const k of codes) byCarrier.set(k, [...(byCarrier.get(k) || []), c]);
     }
-    for (const [code, list] of byCarrier) {
-      const us = await getDocs(query(collection(db, 'users'), where('carrier', '==', code)));
-      const emails = us.docs.filter((d) => d.data().active !== false && d.data().role === 'van_tai').map((d) => d.id);
-      if (!emails.length) continue;
-      await notifyUsers(emails, `🛃 Đã có EIR ${list.length} cont bạn được giao chở: ${list.map((c) => `${c.contNo} (${c.eir})`).join(', ')}. Vào 🛃 EIR cont được giao để tải PDF lệnh hạ rỗng và gửi tài xế.`,
-        { event: 'customs_carrier', link: '/khai-hai-quan?tab=done' }, user);
-    }
-  } catch (e) { console.warn('Không nhắn được đơn vị vận tải', e); }
+    let sent = 0;
+    for (const [code, list] of byCarrier) sent += await notifyCarrierEir(code, list, user);
+    return sent;
+  } catch (e) { console.warn('Không nhắn được đơn vị vận tải', e); return 0; }
+}
+// Nhắn điều phối 1 đơn vị vận tải các cont đã có EIR (giao vận tải sau khi đã có EIR, 🔔 Báo lại vận tải ở phân bổ)
+export async function notifyCarrierEir(code, list, user) {
+  if (!code || !list.length) return 0;
+  const us = await getDocs(query(collection(db, 'users'), where('carrier', '==', code)));
+  const emails = us.docs.filter((d) => d.data().active !== false && d.data().role === 'van_tai').map((d) => d.id);
+  if (!emails.length) return 0;
+  await notifyUsers(emails, `🛃 Đã có EIR ${list.length} cont bạn được giao chở: ${list.map((c) => `${c.contNo} (${c.eir})`).join(', ')}. Vào 🛃 EIR cont được giao để tải PDF lệnh hạ rỗng và gửi tài xế.`,
+    { event: 'customs_carrier', link: '/khai-hai-quan?tab=done' }, user);
+  return emails.length;
 }
