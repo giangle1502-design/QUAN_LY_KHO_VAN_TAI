@@ -240,7 +240,7 @@ export default function PrintMovement({ pick = false, preset = null, presetTrip 
     pickMerged.push(...g.values());
   }
   const pickLines = pick ? [...pickMerged].sort((a, b) => String(a.location).localeCompare(String(b.location)) || String(a.item).localeCompare(String(b.item))) : [];
-  const signs = pick ? ['Người soạn hàng', 'Thủ kho', 'Người kiểm tra']
+  const signs = pick ? ['Người lập phiếu', 'Người soạn hàng', 'Thủ kho']
     : m.type === 'out'
     ? ['Người lập phiếu', 'Thủ kho xuất', 'Đại diện vận tải', 'Đại diện khách hàng']
     : m.type === 'in' ? ['Người lập phiếu', 'Thủ kho nhận', 'Đại diện vận tải', 'Đại diện NCC'] : ['Người lập phiếu', 'Thủ kho', 'Kế toán', 'Người duyệt'];
@@ -317,8 +317,9 @@ export default function PrintMovement({ pick = false, preset = null, presetTrip 
       </table>
       )}
       {(summary || m.type === 'in') && <PalletTable m={m} rows={summary ? palRows(copy) : m.palletMode === 'pallet' && managed ? m.pallets || [] : []} />}
-      <div className="print-signs">
-        {signs.map((s) => <div key={s}><b>{s}</b><br /><span className="small">(Ký, ghi rõ họ tên)</span><div className="sign-space" />{s === 'Người lập phiếu' ? m.createdByName : ''}</div>)}
+      <div className="print-signs" style={{ gridTemplateColumns: `repeat(${signs.length}, 1fr)` }}>
+        {signs.map((s) => <div key={s}><b>{s}</b><span className="small">(Ký, ghi rõ họ tên)</span><div className="sign-space" />
+          <div className="sign-name">{String((s === 'Người lập phiếu' ? wh?.slipMaker || m.createdByName : s.startsWith('Thủ kho') ? wh?.keeperName : '') || '').toUpperCase()}</div></div>)}
       </div>
     </>
   ));

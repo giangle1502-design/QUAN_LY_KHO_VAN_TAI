@@ -69,7 +69,7 @@ function Signs({ m, labels, wh }) {
     <>
       <div className="gha-signs" style={{ gridTemplateColumns: `repeat(${labels.length}, 1fr)` }}>
         {labels.map((t, i) => (
-          <div key={t}><b>{t}</b><div><i>(Ký, ghi rõ họ tên)</i></div>{names[i] ? <div className="gha-maker">{String(names[i]).toUpperCase()}</div> : null}</div>
+          <div key={t} className="gha-sign"><b>{t}</b><i>(Ký, ghi rõ họ tên)</i><div className="gha-sp" /><div className="gha-maker">{names[i] ? String(names[i]).toUpperCase() : ' '}</div></div>
         ))}
       </div>
       <div className="gha-qr-row"><SlipQr id={m.id} tripId={m.tripId} size={16} /></div>
