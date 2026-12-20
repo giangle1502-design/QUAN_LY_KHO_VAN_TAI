@@ -67,7 +67,7 @@ export default function PrintMovement({ pick = false, preset = null, presetTrip 
   // In phiếu soạn hàng / phiếu xuất kho: ghi lại ai in, lúc nào (lần đầu giữ nguyên), đếm số lần in để tô màu nút in
   // (chưa in đỏ, in lần đầu xanh, in lại vàng). Ecount sửa phiếu sau khi in soạn thì cảnh báo thay vì tự sửa.
   useEffect(() => {
-    if (!m || m.type !== 'out' || cpn) return undefined;
+    if (!m || m.type !== 'out' || cpn || m.reissue) return undefined;
     const pre = pick ? 'pick' : 'slip';
     let done = false;
     // Đơn vị vận tải in: ghi lần in trên Shipment (deliveryPrint…), nút in phiếu xuất của kho giữ nguyên màu
@@ -142,12 +142,12 @@ export default function PrintMovement({ pick = false, preset = null, presetTrip 
     </>
   ) : (
     <>
-      <Link className="btn" to="/kho/phieu">← Phiếu kho</Link>
+      <Link className="btn" to={m.reissue ? '/hang-can-xu-ly' : '/kho/phieu'}>{m.reissue ? '← Hàng cần xử lý' : '← Phiếu kho'}</Link>
       {xLines.length > 0 && <button className="btn" style={{ background: '#fde68a' }} onClick={() => setCpn(true)} title="Hàng lấy tồn của pháp nhân khác: in phiếu chuyển pháp nhân chỉ có 2 công ty (bên bán, bên mua), không có khách hàng, Kiện/Xá, pallet">🔁 Phiếu chuyển pháp nhân</button>}
       {m.type === 'out' ? <PrintNowBtn n={printCountOf(m, pick ? 'soan' : 'px')} title={printTitle(m, pick ? 'soan' : 'px')} onClick={() => window.print()}>🖨 In / Lưu PDF</PrintNowBtn>
         : <button className="btn primary" onClick={() => window.print()}>🖨 In / Lưu PDF</button>}
       {m.type === 'in' && m.status === 'posted' && printsLabels(m.warehouse) && <Link className="btn" to={`/kho/phieu/${m.id}/nhan`}>🏷️ In nhãn pallet</Link>}
-      {m.type === 'out' && (pick ? <PrintBtn m={m} kind="px" sm={false} target={undefined}>📄 Phiếu xuất kho</PrintBtn> : <PrintBtn m={m} kind="soan" sm={false} target={undefined}>📋 Phiếu soạn hàng</PrintBtn>)}
+      {m.type === 'out' && !m.reissue && (pick ? <PrintBtn m={m} kind="px" sm={false} target={undefined}>📄 Phiếu xuất kho</PrintBtn> : <PrintBtn m={m} kind="soan" sm={false} target={undefined}>📋 Phiếu soạn hàng</PrintBtn>)}
       {m.type === 'out' && !pick && (
         <label className="small">Số liên <Select value={nCopies} onChange={(e) => { const p = new URLSearchParams(params); p.set('lien', e.target.value); setParams(p, { replace: true }); }}>
           <option value="3">3 liên (mặc định)</option><option value="2">2 liên</option><option value="1">1 liên</option>
@@ -201,7 +201,7 @@ export default function PrintMovement({ pick = false, preset = null, presetTrip 
     return (
       <div className="tpl-screen">
         <div className="no-print toolbar label-toolbar">{toolbar}</div>
-        {!vt && <div className="no-print" style={{ padding: '0 16px' }}><SlipPallet m={m} managed={managed} onSaved={reload} /></div>}
+        {!vt && !m.reissue && <div className="no-print" style={{ padding: '0 16px' }}><SlipPallet m={m} managed={managed} onSaved={reload} /></div>}
         <TplCopies key={`${choice.tpl.id}-${ver}`} tpl={choice.tpl} m={m} copies={COPIES.slice(0, nCopies)} pals={pals} />
       </div>
     );
