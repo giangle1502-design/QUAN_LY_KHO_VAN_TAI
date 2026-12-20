@@ -100,7 +100,10 @@ export function Empty({ text = 'Chưa có dữ liệu' }) {
 
 export function ErrorBox({ error }) {
   if (!error) return null;
-  return <div className="error-box">{error}</div>;
+  // Nhận cả chuỗi lẫn đối tượng Error (Firestore…): không render object làm con React (lỗi React #31)
+  let msg = typeof error === 'string' ? error : error.message || String(error);
+  if (error?.code === 'permission-denied' || /insufficient permissions/i.test(msg)) msg = `Không có quyền ghi dữ liệu (${msg}). Nếu vừa cập nhật app: quản trị dán lại Firestore rules mới.`;
+  return <div className="error-box">{msg}</div>;
 }
 
 // Nút mở bản ghi trong bảng (thay cho bấm cả dòng): bấm vào chữ trong dòng không tự mở, bôi đen / copy thoải mái
