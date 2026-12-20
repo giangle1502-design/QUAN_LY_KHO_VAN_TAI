@@ -1472,6 +1472,8 @@ table.isp-table tr.isp-sum td { border-top: 1px dashed var(--line); }
 .gha-slip .gha-lines tr.gha-total td { vertical-align: middle; }
 .gha-slip .gha-signs { position: relative; display: grid; grid-template-columns: 1fr 1fr; text-align: center; margin-top: 18px; min-height: 130px; }
 .gha-slip .gha-qr { position: absolute; right: 0; bottom: 0; }
+.gha-slip .gha-qr-row { display: flex; justify-content: flex-end; margin-top: -24px; }
+.gha-slip .gha-maker { margin-top: 70px; font-weight: 700; }
 .gha-slip .gha-signs i { font-size: 13px; color: #555; }
 /* Báo giá (Sale control › Báo giá) – bản in A4 và form */
 .quote-print { font-family: 'Times New Roman', Times, serif; font-size: 14px; color: #000; max-width: 794px; margin: 16px auto; padding: 32px 40px; min-height: 0; }
