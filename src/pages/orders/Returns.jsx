@@ -14,6 +14,7 @@ import { Empty, ErrorBox, Field, Modal, RowOpen } from '../../components/ui';
 import { WithAdd } from '../../components/FormTools';
 import Select from '../../components/Select';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
+import NumInput from '../../components/NumInput';
 
 // ============================================================================
 // SO trả hàng (DRT): khách từ chối nhận / trả lại hàng của 1 SO đã giao (số trả ≤ số đã giao).
@@ -142,7 +143,7 @@ export function DrtCreate({ so, mv, onClose, onDone }) {
                 <tr key={l.soLine}>
                   <td>{l.soLine}</td><td>{l.item}</td><td>{l.itemName}</td>{mv && <td className="small">{l.lots}</td>}<td className="num">{t(l.deliveredKg)}</td><td className="num">{t(l.returnedKg)}</td>
                   <td className="num"><b>{t(maxOf(l))}</b></td>
-                  <td><input type="number" min="0" step="any" style={{ width: 110 }} value={l.qtyKg} onChange={(e) => setL(i, 'qtyKg', e.target.value)} disabled={!(maxOf(l) > 0)} /></td>
+                  <td><NumInput min="0" step="any" style={{ width: 110 }} value={l.qtyKg} onChange={(e) => setL(i, 'qtyKg', e.target.value)} disabled={!(maxOf(l) > 0)} /></td>
                   <td>
                     <WithAdd cat="reasons" preset={{ appliesTo: 'Nhập kho' }} onAdded={(id, r) => setL(i, 'reason', r?.name || id)}>
                       <Select value={l.reason} onChange={(e) => setL(i, 'reason', e.target.value)} style={{ minWidth: 160 }}>

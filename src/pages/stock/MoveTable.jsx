@@ -20,6 +20,7 @@ import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import Select from '../../components/Select';
 import { DIFF_ITEM_MSG, hasCapacity, otherItemsAt, withStockOccupancy } from '../../lib/capacity';
 import { LocationSelect } from './MovementForm';
+import NumInput from '../../components/NumInput';
 
 // ============================================================================
 // Chuyển vị trí dạng bảng: hiện toàn bộ tồn của kho (pháp nhân, mã hàng, tên hàng, lot, vị trí, số lượng),
@@ -356,7 +357,7 @@ export default function MoveTable() {
                                     <td><input type="checkbox" checked={!!y} onChange={() => togglePid(r, p.id)} /></td>
                                     <td className="mono"><b>{p.id}</b></td>
                                     <td className="num">{fmtNum(num(p.kg), 2)}</td>
-                                    <td className="num">{y ? <input type="number" step="any" min="0" value={y.kg} placeholder="cả pallet" style={{ width: 100 }} onChange={(e) => setPid(r._id, p.id, { kg: e.target.value })} /> : ''}</td>
+                                    <td className="num">{y ? <NumInput step="any" min="0" value={y.kg} placeholder="cả pallet" style={{ width: 100 }} onChange={(e) => setPid(r._id, p.id, { kg: e.target.value })} /> : ''}</td>
                                     <td style={{ minWidth: 220 }}>{y ? toCell(y.to, (v) => setPid(r._id, p.id, { to: v })) : <span className="small">tick để chọn</span>}</td>
                                   </tr>
                                 );
@@ -366,7 +367,7 @@ export default function MoveTable() {
                                   <td><input type="checkbox" checked={!!x.loose} onChange={() => toggleLoose(r)} /></td>
                                   <td className="small">Chưa có mã pallet</td>
                                   <td className="num">{fmtNum(looseKg(r), 2)}</td>
-                                  <td className="num">{x.loose ? <input type="number" step="any" min="0" value={x.loose.kg} style={{ width: 100 }} onChange={(e) => setLoose(r._id, { kg: e.target.value })} /> : ''}</td>
+                                  <td className="num">{x.loose ? <NumInput step="any" min="0" value={x.loose.kg} style={{ width: 100 }} onChange={(e) => setLoose(r._id, { kg: e.target.value })} /> : ''}</td>
                                   <td style={{ minWidth: 220 }}>{x.loose ? toCell(x.loose.to, (v) => setLoose(r._id, { to: v })) : <span className="small">tick để chọn</span>}</td>
                                 </tr>
                               )}
@@ -381,7 +382,7 @@ export default function MoveTable() {
                   <tr key={r._id} className={x ? 'picked' : ''}>
                     <td><input type="checkbox" checked={!!x} onChange={() => toggle(r)} /></td>
                     {shown.map((c) => {
-                      if (c.key === 'qty') return <td key={c.key} className="num">{x ? <input type="number" step="any" min="0" value={x.kg} style={{ width: 100 }} onChange={(e) => setRow(r._id, { kg: e.target.value })} /> : ''}</td>;
+                      if (c.key === 'qty') return <td key={c.key} className="num">{x ? <NumInput step="any" min="0" value={x.kg} style={{ width: 100 }} onChange={(e) => setRow(r._id, { kg: e.target.value })} /> : ''}</td>;
                       if (c.key === 'to') return <td key={c.key} style={{ minWidth: 220 }}>{x ? <>
                         <LocationSelect value={x.to} onChange={(v) => setRow(r._id, { to: v })} locations={locsOf(r.warehouse).list} exclude={r.location} wh={r.warehouse} item={r.item} party={partyOfLoc(r.warehouse, locAt(r.warehouse, r.location))} />
                         {other && <small className="small" style={{ color: 'var(--amber)', display: 'block' }}>⚠ {x.to} đang chứa mã khác: {other.join(', ')}</small>}

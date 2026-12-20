@@ -19,6 +19,7 @@ import Select from '../../components/Select';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { PlanSwapModal } from '../stock/SwapItem';
 import { ItemStockModal } from '../../components/ItemStock';
+import NumInput from '../../components/NumInput';
 
 const kg = (v) => fmtNum(Number(v) || 0, 2);
 const r3 = (x) => Math.round(x * 1000) / 1000;
@@ -422,7 +423,7 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
                       <td className="num"><b>{kg(r.free)}</b></td>
                       <td className="num" style={{ whiteSpace: 'nowrap' }}>
                         {on ? <>
-                          <input type="number" min="0" step="any" style={{ width: 110 }} value={v.qty} onChange={(e) => setOne(r.key, { qty: e.target.value })} />
+                          <NumInput min="0" step="any" style={{ width: 110 }} value={v.qty} onChange={(e) => setOne(r.key, { qty: e.target.value })} />
                           {r.free > 0.001 && Number(v.qty) !== r3(r.free) && <button type="button" className="btn ghost sm" title="Lấy hết phần còn lại" onClick={() => setOne(r.key, { qty: String(r3(r.free)) })}>hết</button>}
                         </> : <span className="small">không xuất</span>}
                       </td>

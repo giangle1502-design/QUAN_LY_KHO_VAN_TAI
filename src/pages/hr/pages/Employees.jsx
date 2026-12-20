@@ -14,6 +14,7 @@ import { addRecord } from '../lib/data';
 import DataTable, { fieldColumns } from '../components/DataTable';
 import { shiftsOf, WEEKDAYS, weekSummary, defaultShift, ATT_METHODS, attMethod, attMethodLabel } from '../lib/shifts';
 import { changeEmployeeEmail } from '../lib/changeEmail';
+import NumInput from '../../../components/NumInput';
 
 const COLS = [
   ['code', 'Mã NV'], ['faceId', 'Mã máy chấm công'], ['attMethod', 'Hình thức chấm công'], ['name', 'Họ tên'], ['email', 'Email'], ['phone', 'SĐT'], ['company', 'Công ty'], ['department', 'Phòng ban'],
@@ -263,8 +264,8 @@ function EmployeeForm({ initial, onClose }) {
           <Field label="Ngày vào làm" hint="Dùng tính phép năm và thâm niên"><input type="date" value={f.startDate} onChange={set('startDate')} /></Field>
           <Field label="Loại hợp đồng"><SelectAdd listKey="contractTypes" defaults={CONTRACT_TYPES} value={f.contractType} onChange={(v) => setF({ ...f, contractType: v })} /></Field>
           <Field label="Trạng thái"><Select value={f.status} onChange={set('status')}>{EMP_STATUSES.map((s) => <option key={s}>{s}</option>)}</Select></Field>
-          <Field label="Phép năm tiêu chuẩn (ngày/năm)"><input type="number" step="0.5" value={f.annualLeaveDays} onChange={set('annualLeaveDays')} /></Field>
-          <Field label="Phép chuyển từ năm trước"><input type="number" step="0.5" value={f.carryOver} onChange={set('carryOver')} /></Field>
+          <Field label="Phép năm tiêu chuẩn (ngày/năm)"><NumInput step="0.5" value={f.annualLeaveDays} onChange={set('annualLeaveDays')} /></Field>
+          <Field label="Phép chuyển từ năm trước"><NumInput step="0.5" value={f.carryOver} onChange={set('carryOver')} /></Field>
           <Field label="Vai trò" full>
             <div className="role-picks">
               {allRoles().map(([k, l]) => <label key={k} className={'chip' + (f.roles.includes(k) ? ' on' : '')}><input type="checkbox" hidden checked={f.roles.includes(k)} onChange={() => toggleRole(k)} />{l}</label>)}

@@ -13,6 +13,7 @@ import { MOVE_KINDS, palletManaged, postPalletMove } from '../../lib/pallets';
 import { WithAdd } from '../../components/FormTools';
 import Select from '../../components/Select';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
+import NumInput from '../../components/NumInput';
 
 // Quản lý pallet gỗ / nhựa: tồn theo kho, vận tải đang mượn (nhận trả), sổ pallet
 export default function Pallets() {
@@ -148,7 +149,7 @@ function MoveForm({ init, warehouses, catalog, onClose }) {
         {f.kind === 'adjust' && (
           <Field label="Tăng / giảm"><Select value={f.sign} onChange={(e) => set({ sign: e.target.value })}><option value="+">Tăng (+)</option><option value="-">Giảm (−)</option></Select></Field>
         )}
-        <Field label="Số lượng (cái)" required><input type="number" min="0" step="1" value={f.qty} onChange={(e) => set({ qty: e.target.value })} /></Field>
+        <Field label="Số lượng (cái)" required><NumInput min="0" step="1" value={f.qty} onChange={(e) => set({ qty: e.target.value })} /></Field>
         <Field label="Ghi chú" full><input value={f.note} onChange={(e) => set({ note: e.target.value })} /></Field>
       </div>
       <ExtraFields ex={ex} />

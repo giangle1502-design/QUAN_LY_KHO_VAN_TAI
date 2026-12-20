@@ -37,6 +37,7 @@ import { carrierCodeOf } from '../../lib/carrierCode';
 import { byAllocMap, customsOfConts, customsOfTrip } from '../../lib/customs';
 import { CustomsFeeModal, CustomsInfo, LaneBadge } from '../../components/CustomsBits';
 import { printTone } from '../../components/PrintBtn';
+import NumInput from '../../components/NumInput';
 
 // Vận chuyển theo chuyến: đơn cần chia xe → chuyến xe (tài xế xác nhận từng bước) → chi phí & cước
 const n = (v) => (v === '' || v == null ? 0 : Number(v) || 0);
@@ -186,7 +187,7 @@ function SplitModal({ rows, carrier, onClose, action = 'Chia xe' }) {
     <Modal title={`Chia xe · ${carrier.name || carrier.code} · kho ${rows[0].warehouse}`} onClose={() => onClose(false)} wide>
       <div className="filters">
         <label>Ngày đi <input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
-        <label>Tải trọng xe (tấn) <input type="number" step="0.5" style={{ width: 80 }} value={cap} onChange={(e) => setCap(e.target.value)} /></label>
+        <label>Tải trọng xe (tấn) <NumInput step="0.5" style={{ width: 80 }} value={cap} onChange={(e) => setCap(e.target.value)} /></label>
         <button type="button" className="btn" onClick={() => setLoads(make(cap, 'seq'))} title="Lấp đầy từng xe theo thứ tự các mã, ít ghép mã">⟳ Xếp lần lượt từng mã ({nTrips} chuyến)</button>
         <button type="button" className="btn" onClick={() => setLoads(make(cap, 'prop'))} title="Xe nào cũng chở đủ các mã theo tỷ lệ">⟳ Chia đều các mã cho mọi xe</button>
         <button type="button" className="btn ghost" onClick={() => setLoads((ls) => [...ls, blank(cap)])}>+ Thêm chuyến</button>
@@ -199,7 +200,7 @@ function SplitModal({ rows, carrier, onClose, action = 'Chia xe' }) {
             {rows.map((r) => <th key={r.key} className="num" title={`${r.orderId} dòng ${r.no}`}>{r.item}<div className="small" style={{ fontWeight: 400 }}>{r.orderId}{r.shipCode ? ` · ${r.shipCode}` : ''}</div></th>)}
             <th className="num">Tổng chuyến</th>{drvCols && <><th>CCCD (không bắt buộc)</th><th>Họ tên tài xế</th></>}<th>ĐT tài xế</th>{threepl.length > 0 && <th>3PL</th>}<th></th></tr>
           <tr className="need"><td colSpan={3} className="small"><b>Cần chia (tấn)</b> · còn lại tối đa</td>
-            {rows.map((r) => <td key={r.key}><input type="number" step="0.001" value={n(need[r.key]) / 1000} onChange={(e) => setNeed((m) => ({ ...m, [r.key]: Math.round(n(e.target.value) * 1000) }))} /><div className="small num">/ {t3(r.rest)}</div></td>)}
+            {rows.map((r) => <td key={r.key}><NumInput step="0.001" value={n(need[r.key]) / 1000} onChange={(e) => setNeed((m) => ({ ...m, [r.key]: Math.round(n(e.target.value) * 1000) }))} /><div className="small num">/ {t3(r.rest)}</div></td>)}
             <td className="num"><b>{t3(total)}</b></td><td colSpan={(drvCols ? 2 : 0) + 2 + (threepl.length > 0 ? 1 : 0)} /></tr>
         </thead>
         <tbody>{loads.map((l, i) => {
@@ -207,8 +208,8 @@ function SplitModal({ rows, carrier, onClose, action = 'Chia xe' }) {
           return (
             <tr key={i}><td>{i + 1}</td>
               <td><WithAdd cat="vehicles" preset={{ plate: l.plate }} onAdded={(id, r) => pickPlate(i, r?.plate || id)}><input list="dl-sp-plate" value={l.plate} onChange={(e) => pickPlate(i, e.target.value)} /></WithAdd>{l.vehicleType ? <div className="small">{l.vehicleType}</div> : null}</td>
-              <td><input type="number" step="0.5" value={l.cap} onChange={(e) => setLoad(i, { cap: e.target.value })} style={{ width: 70 }} /></td>
-              {rows.map((r) => <td key={r.key}><input type="number" step="0.001" value={n(l.q[r.key]) ? n(l.q[r.key]) / 1000 : ''} placeholder="0" onChange={(e) => setQ(i, r.key, e.target.value)} /></td>)}
+              <td><NumInput step="0.5" value={l.cap} onChange={(e) => setLoad(i, { cap: e.target.value })} style={{ width: 70 }} /></td>
+              {rows.map((r) => <td key={r.key}><NumInput step="0.001" value={n(l.q[r.key]) ? n(l.q[r.key]) / 1000 : ''} placeholder="0" onChange={(e) => setQ(i, r.key, e.target.value)} /></td>)}
               <td className="num"><b style={{ color: overCap ? 'var(--red)' : undefined }}>{t3(tot)}</b>{overCap ? <div className="small" style={{ color: 'var(--red)' }}>vượt tải</div> : null}</td>
               {drvCols && <><td><WithAdd cat="drivers" preset={{ idCard: l.idCard, name: l.driverName }} onAdded={(id, r) => { pickDriver(i, r?.idCard || id); if (r?.name) setLoad(i, { driverName: r.name }); }}><input list="dl-sp-driver" value={l.idCard} onChange={(e) => pickDriver(i, e.target.value)} /></WithAdd></td>
               <td><input value={l.driverName} onChange={(e) => setLoad(i, { driverName: e.target.value })} /></td></>}
@@ -520,7 +521,7 @@ function CutModal({ t, p3, onClose }) {
       <p className="small">Nhập số tấn chuyển sang 1 chuyến mới (cùng kho, cùng ngày). Chuyến {t.id} giữ phần còn lại.</p>
       <table><thead><tr><th>Hàng</th><th className="num">Trên chuyến (tấn)</th><th className="num">Chuyển sang chuyến mới (tấn)</th></tr></thead>
         <tbody>{t.lines.map((l) => <tr key={l.id}><td>{l.orderId} · {l.item}<div className="small">{l.partyName}</div></td><td className="num">{t3(l.plannedKg)}</td>
-          <td className="num"><input type="number" step="0.001" value={q[l.id]} onChange={(e) => setQ((m) => ({ ...m, [l.id]: e.target.value }))} style={{ width: 100 }} /></td></tr>)}</tbody></table>
+          <td className="num"><NumInput step="0.001" value={q[l.id]} onChange={(e) => setQ((m) => ({ ...m, [l.id]: e.target.value }))} style={{ width: 100 }} /></td></tr>)}</tbody></table>
       <label className="field" style={{ marginTop: 8 }}><span>Số xe chuyến mới (nếu biết)</span><input value={plate} onChange={(e) => setPlate(normPlate(e.target.value))} /></label>
       <ErrorBox error={err} />
       <div className="form-actions"><button className="btn" onClick={onClose}>Thôi</button><button className="btn primary" disabled={busy} onClick={save}>{busy ? 'Đang tách…' : 'Tách chuyến'}</button></div>
@@ -549,7 +550,7 @@ function Cost3plModal({ t, p, onClose }) {
       <p className="small">{p.threeplName || p.threepl} · {t.plate} · {t3(tripKg(t))} tấn · {COST3[p.cost3plStatus || '']?.[0]}. Cước này chỉ GHA và 3PL thấy.</p>
       <div className="form-grid">
         {[['freight', 'Cước vận chuyển (đ)'], ['chiHo', 'Phí chi hộ (đ)'], ['bocXep', 'Phí bốc xếp (đ)'], ['other', 'Phí khác (đ)']].map(([k, l]) => (
-          <label key={k} className="field"><span>{l}</span><input type="number" value={f[k]} disabled={!canEdit} onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))} /></label>))}
+          <label key={k} className="field"><span>{l}</span><NumInput value={f[k]} disabled={!canEdit} onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))} /></label>))}
         <label className="field full"><span>Ghi chú</span><input value={f.note} disabled={!canEdit} onChange={(e) => setF((x) => ({ ...x, note: e.target.value }))} /></label>
       </div>
       <p>Tổng: <b>{vnd(costTotal(costs))} đ</b></p>
@@ -654,7 +655,7 @@ function CostModal({ t, onClose }) {
   const input = (x) => (
     <label key={x.key} className="field"><span>{x.label}{x.group === 'pct' ? ' (%)' : ' (đ)'}{x.formula ? ' ƒ' : ''}</span>
       {x.formula ? <input value={vnd(sumc[x.key])} disabled title={`Công thức: ${x.formula}`} />
-        : <input type="number" value={raw(x.key)} disabled={!canEdit} onChange={(e) => set(x.key, e.target.value)} placeholder={x.group === 'pct' ? 'VD 5 = cộng 5% đơn giá' : ''} />}</label>);
+        : <NumInput value={raw(x.key)} disabled={!canEdit} onChange={(e) => set(x.key, e.target.value)} placeholder={x.group === 'pct' ? 'VD 5 = cộng 5% đơn giá' : ''} />}</label>);
   const grp = (g) => shown.filter((x) => x.group === g);
   const box = (no, title, body, total) => (
     <section className="cost-box"><h4><span className="no">{no}</span>{title}{total != null && <span className="sum">{vnd(total)} đ</span>}</h4>{body}</section>);

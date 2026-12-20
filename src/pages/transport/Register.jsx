@@ -14,6 +14,7 @@ import { ErrorBox, Field } from '../../components/ui';
 import { WithAdd } from '../../components/FormTools';
 import Select from '../../components/Select';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
+import NumInput from '../../components/NumInput';
 
 const emptyLine = () => ({ partyCode: '', partyName: '', shipCode: '', address: '', payload: '', orderId: '' });
 const emptyForm = () => ({ purpose: 'export', plate: '', carrier: '', carrierName: '', vehicleType: '', idCard: '', driverName: '', driverPhone: '', note: '' });
@@ -225,7 +226,7 @@ export default function Register() {
               </Select>
             </Field>
             <Field label="Khối lượng (tấn)">
-              <input type="number" step="any" value={l.payload} onChange={(e) => setLine(i, { payload: e.target.value })} />
+              <NumInput step="any" value={l.payload} onChange={(e) => setLine(i, { payload: e.target.value })} />
             </Field>
             <button type="button" className="btn ghost" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>✕</button>
           </div>

@@ -11,6 +11,7 @@ import { fmtDate, fmtNum, matchQ, today } from '../../lib/utils';
 import { WithAdd } from '../../components/FormTools';
 import Select from '../../components/Select';
 import { ErrorBox, Modal } from '../../components/ui';
+import NumInput from '../../components/NumInput';
 
 // ============================================================================
 // 📥 Nhập PO từ sheet "MUA" (LE 14/12/2026: PO giống sheet MUA, chỉ lấy số lượng tổng)
@@ -222,9 +223,9 @@ function MuaImportModal({ existing, headSeen, lineSeen, onClose, onDone }) {
                       <td className={bad(r.item)} style={{ minWidth: 170 }}>{lock ? r.item : <WithAdd cat="items" preset={{ code: r.itemRead, name: r.itemName }} onAdded={(id) => setRow(r.key, 'item', id)}>
                         <Select value={r.item} onChange={(e) => setRow(r.key, 'item', e.target.value)}><option value="">{r.itemRead ? `? ${r.itemRead}` : '-- Chọn --'}</option>{itemOpts}</Select></WithAdd>}</td>
                       <td className="small">{itemName.get(r.item) || r.itemName}</td>
-                      <td className="num">{lock ? fmtNum(r.qtyKg) : <input type="number" min="0" step="any" style={{ width: 110 }} value={r.qtyKg} onChange={(e) => setRow(r.key, 'qtyKg', e.target.value)} />}</td>
+                      <td className="num">{lock ? fmtNum(r.qtyKg) : <NumInput min="0" step="any" style={{ width: 110 }} value={r.qtyKg} onChange={(e) => setRow(r.key, 'qtyKg', e.target.value)} />}</td>
                       <td className="num">{r.price === '' ? '' : fmtNum(r.price, 3)}</td>
-                      <td className="num">{lock ? fmtNum(r.fxRate, 0) : <input type="number" min="0" step="any" style={{ width: 90 }} value={r.fxRate} onChange={(e) => setRow(r.key, 'fxRate', e.target.value)} />}</td>
+                      <td className="num">{lock ? fmtNum(r.fxRate, 0) : <NumInput min="0" step="any" style={{ width: 90 }} value={r.fxRate} onChange={(e) => setRow(r.key, 'fxRate', e.target.value)} />}</td>
                       <td>{fmtDate(r.contractDate)}</td>
                       <td className="mono">{r.head?.customsNo}</td>
                       <td>{r.head?.port}</td>

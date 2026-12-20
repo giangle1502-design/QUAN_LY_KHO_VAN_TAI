@@ -9,6 +9,7 @@ import { fmtNum, norm } from '../lib/utils';
 import { Empty, ErrorBox, Modal } from './ui';
 import Select from './Select';
 import { QuickAdd } from './FormTools';
+import NumInput from './NumInput';
 
 const n = (v) => Number(v) || 0;
 const r3 = (x) => Math.round(x * 1000) / 1000;
@@ -218,9 +219,9 @@ export default function EditSlip({ m, onClose, onSaved }) {
                     {l.goodsStatus === 'HTC' && <input value={l.pledgee || ''} placeholder="Bên nhận TC" style={{ width: 90, marginTop: 2 }} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, pledgee: e.target.value } : x)))} />}</>}</td>
                   {isOut && <td className="small">{l.company}</td>}
                   <td className="num small">{o ? fmtNum(o.kg, 2) : <span className="badge blue">mới</span>}</td>
-                  <td className="num"><input type="number" min="0" step="any" style={{ width: 110 }} value={l.kg} onChange={(e) => setLine(i, 'kg', e.target.value)} /></td>
-                  <td className="num"><input type="number" min="0" step="any" style={{ width: 80 }} value={l.pallets} onChange={(e) => setLine(i, 'pallets', e.target.value)} /></td>
-                  <td className="num"><input type="number" min="0" step="any" style={{ width: 90 }} value={l.bags} onChange={(e) => setLine(i, 'bags', e.target.value)} /></td>
+                  <td className="num"><NumInput min="0" step="any" style={{ width: 110 }} value={l.kg} onChange={(e) => setLine(i, 'kg', e.target.value)} /></td>
+                  <td className="num"><NumInput min="0" step="any" style={{ width: 80 }} value={l.pallets} onChange={(e) => setLine(i, 'pallets', e.target.value)} /></td>
+                  <td className="num"><NumInput min="0" step="any" style={{ width: 90 }} value={l.bags} onChange={(e) => setLine(i, 'bags', e.target.value)} /></td>
                   <td className="nowrap">
                     {isOut && <button type="button" className="btn sm" title="Chọn dòng tồn khác: đổi mã hàng, lot, vị trí, tình trạng" onClick={() => setPicking(i)}>🔁 Đổi hàng / lot / vị trí</button>}
                     <button type="button" className="btn ghost sm" title="Bỏ dòng này (số lượng 0)" onClick={() => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, kg: 0, bags: 0, pallets: 0 } : x)))}>✕</button>

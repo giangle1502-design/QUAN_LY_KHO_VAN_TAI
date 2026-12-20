@@ -5,6 +5,7 @@ import { fmtMoney, num, today } from './shim';
 import { CustomerPicker } from './shim';
 import { ENTITIES, entityLabel } from './Receivables';
 import { CustomFieldInputs, Field, Modal } from './shim';
+import NumInput from '../../../components/NumInput';
 
 export const METHODS = ['Chuyển khoản', 'Tiền mặt', 'Bù trừ', 'Khác'];
 export const blankPayment = () => ({ date: today(), customerId: '', customerName: '', amount: '', method: 'Chuyển khoản', orderNo: '', note: '', custom: {} });
@@ -38,7 +39,7 @@ export default function PaymentForm({ initial, onClose, outstanding }) {
         )}
         <div className="form-grid">
           <Field label="Ngày thu" required><input type="date" value={f.date} onChange={set('date')} required /></Field>
-          <Field label="Số tiền (đ)" required><input type="number" step="any" value={f.amount} onChange={set('amount')} required autoFocus /></Field>
+          <Field label="Số tiền (đ)" required><NumInput step="any" value={f.amount} onChange={set('amount')} required autoFocus /></Field>
           <Field label="Khách hàng" required full><CustomerPicker value={f} onChange={(c) => setF({ ...f, ...c })} required /></Field>
           <Field label="Công nợ của pháp nhân" required>
             <select value={f.entity || ''} onChange={set('entity')} required>

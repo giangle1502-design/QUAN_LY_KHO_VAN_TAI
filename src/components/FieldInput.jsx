@@ -10,6 +10,7 @@ import { inclRateOf, isVatField, withVatChoices } from '../lib/vat';
 import { locWh, whFullName } from '../lib/whGroups';
 
 import { isSaleUser } from '../lib/plasticSales';
+import NumInput from './NumInput';
 // Ô nhập cho 1 trường theo kiểu dữ liệu
 // unit: đơn vị tiền của trường kiểu Tiền ('đ' mặc định, 'USD' trên đơn USD)
 export default function FieldInput({ field: f0, value, onChange, disabled, onPickRef, unit, autoOpen }) {
@@ -44,12 +45,13 @@ export default function FieldInput({ field: f0, value, onChange, disabled, onPic
   if (f.type === 'percent')
     return (
       <span className="suffix-input">
-        <input type="number" step="any" value={value ?? ''} onChange={(e) => onChange(e.target.value)} disabled={disabled} /><b>%</b>
+        <NumInput step="any" value={value ?? ''} onChange={(e) => onChange(e.target.value)} disabled={disabled} /><b>%</b>
       </span>
     );
+  if (f.type === 'number') return <NumInput value={value ?? ''} onChange={(e) => onChange(e.target.value)} disabled={disabled} />;
   return (
     <input
-      type={{ number: 'number', date: 'date', datetime: 'datetime-local', email: 'email', phone: 'tel', url: 'url', color: 'color' }[f.type] || 'text'}
+      type={{ date: 'date', datetime: 'datetime-local', email: 'email', phone: 'tel', url: 'url', color: 'color' }[f.type] || 'text'}
       placeholder={f.type === 'url' ? 'https://…' : undefined}
       step="any"
       value={value ?? ''}

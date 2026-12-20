@@ -9,6 +9,7 @@ import { estPallets } from '../../lib/stock';
 import { fmtNum } from '../../lib/utils';
 import { ErrorBox, Field } from '../../components/ui';
 import Select from '../../components/Select';
+import NumInput from '../../components/NumInput';
 
 // ============================================================================
 // Kho chung (kho vật lý dùng chung vị trí cho nhiều pháp nhân):
@@ -326,11 +327,11 @@ export default function WarehouseGroups() {
             </Select>
           </Field>
           <Field label="Dãy" help="VD A-E (A, B, C, D, E) hoặc A,E"><input value={gen.prefixes} onChange={(e) => setGen({ ...gen, prefixes: e.target.value })} /></Field>
-          <Field label="Từ số"><input type="number" value={gen.from} onChange={(e) => setGen({ ...gen, from: e.target.value })} /></Field>
-          <Field label="Đến số"><input type="number" value={gen.to} onChange={(e) => setGen({ ...gen, to: e.target.value })} /></Field>
-          <Field label="Số chữ số" help="2 → A01"><input type="number" value={gen.digits} onChange={(e) => setGen({ ...gen, digits: e.target.value })} /></Field>
+          <Field label="Từ số"><NumInput value={gen.from} onChange={(e) => setGen({ ...gen, from: e.target.value })} /></Field>
+          <Field label="Đến số"><NumInput value={gen.to} onChange={(e) => setGen({ ...gen, to: e.target.value })} /></Field>
+          <Field label="Số chữ số" help="2 → A01"><NumInput value={gen.digits} onChange={(e) => setGen({ ...gen, digits: e.target.value })} /></Field>
           <Field label="Sức chứa (pallet)" help={noCapacity(gen.wh) ? 'Kho này không cần sức chứa' : 'Bỏ trống: không giới hạn'}>
-            <input type="number" value={gen.capacity} disabled={noCapacity(gen.wh)} onChange={(e) => setGen({ ...gen, capacity: e.target.value })} /></Field>
+            <NumInput value={gen.capacity} disabled={noCapacity(gen.wh)} onChange={(e) => setGen({ ...gen, capacity: e.target.value })} /></Field>
         </div>
         <p className="small">{genCodes.length} vị trí: {genCodes.slice(0, 6).join(', ')}{genCodes.length > 6 ? ` … ${genCodes[genCodes.length - 1]}` : ''} · mới {genNew.length}, đã có {genCodes.length - genNew.length}</p>
         <button className="btn primary" disabled={!!busy || !gen.wh || !genNew.length} onClick={doGen}>{busy === 'gen' ? 'Đang tạo…' : `➕ Tạo ${genNew.length} vị trí`}</button>

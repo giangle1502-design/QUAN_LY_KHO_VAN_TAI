@@ -6,6 +6,7 @@ import { fmtDate, fmtNum, norm } from '../lib/utils';
 import { confirmDelete, Field, Modal } from '../components/ui';
 import CatalogExcel from '../components/CatalogExcel';
 import { packageText, packageValue, renameCampaign, renamePackage, rid } from '../lib/gifts';
+import NumInput from '../../../components/NumInput';
 
 // ===== Danh mục Dịp tặng quà & Gói quà (collection giftCampaigns) =====
 // Phòng Giám đốc (quyền "Quản lý dịp & gói quà") khai báo gói quà gồm những gì + giá trị; sale chọn dịp / gói khi lập danh sách.
@@ -186,9 +187,9 @@ function CampaignModal({ initial, onClose, gifts, campaigns }) {
                 {(p.items || []).map((it, k) => (
                   <tr key={k}>
                     <td><input value={it.name} onChange={(e) => setItem(i, k, { name: e.target.value })} placeholder="VD: Rượu vang" /></td>
-                    <td><input type="number" style={{ width: 70 }} value={it.qty} onChange={(e) => setItem(i, k, { qty: e.target.value })} /></td>
+                    <td><NumInput style={{ width: 70 }} value={it.qty} onChange={(e) => setItem(i, k, { qty: e.target.value })} /></td>
                     <td><input style={{ width: 70 }} value={it.unit || ''} onChange={(e) => setItem(i, k, { unit: e.target.value })} placeholder="chai" /></td>
-                    <td><input type="number" style={{ width: 110 }} value={it.price} onChange={(e) => setItem(i, k, { price: e.target.value })} /></td>
+                    <td><NumInput style={{ width: 110 }} value={it.price} onChange={(e) => setItem(i, k, { price: e.target.value })} /></td>
                     <td className="num">{fmtNum((Number(it.qty) || 0) * (Number(it.price) || 0), 0)}</td>
                     <td><button type="button" className="btn sm" onClick={() => setP(i, { items: p.items.filter((_, j) => j !== k) })}>✕</button></td>
                   </tr>

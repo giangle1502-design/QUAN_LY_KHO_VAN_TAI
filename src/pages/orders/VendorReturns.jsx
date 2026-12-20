@@ -14,6 +14,7 @@ import { Empty, ErrorBox, Field, Modal, RowOpen } from '../../components/ui';
 import Select from '../../components/Select';
 import { WithAdd } from '../../components/FormTools';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
+import NumInput from '../../components/NumInput';
 
 // ============================================================================
 // PO trả hàng nhà cung cấp (RTV, Return to vendor): trả lại NCC 1 phần / toàn bộ hàng đã nhận của 1 PO (số trả ≤ đã nhận).
@@ -136,7 +137,7 @@ function RtvCreate({ po, onClose }) {
                 <tr key={l.poLine}>
                   <td>{l.poLine}</td><td>{l.item}</td><td>{l.itemName}</td><td className="num">{t(l.receivedKg)}</td><td className="num">{t(l.returnedKg)}</td>
                   <td className="num"><b>{t(max[l.poLine])}</b></td>
-                  <td><input type="number" min="0" step="any" style={{ width: 110 }} value={l.qtyKg} onChange={(e) => setL(i, 'qtyKg', e.target.value)} disabled={!(max[l.poLine] > 0)} /></td>
+                  <td><NumInput min="0" step="any" style={{ width: 110 }} value={l.qtyKg} onChange={(e) => setL(i, 'qtyKg', e.target.value)} disabled={!(max[l.poLine] > 0)} /></td>
                   <td><WithAdd cat="reasons" preset={{ appliesTo: 'Trả hàng' }} onAdded={(id, r) => setL(i, 'reason', r?.name || id)}><Select value={l.reason} onChange={(e) => setL(i, 'reason', e.target.value)} style={{ minWidth: 180 }}>
                     <option value="">-- Chọn --</option>
                     {RTV_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}

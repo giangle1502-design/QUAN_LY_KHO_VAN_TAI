@@ -17,6 +17,7 @@ import { postMovement } from '../../lib/stock';
 import { vnDate } from '../../lib/trips';
 import CompanyBadge from '../../components/CompanyBadge';
 import MultiPick from '../../components/MultiPick';
+import NumInput from '../../components/NumInput';
 
 // ============================================================================
 // Mã pallet hàng hóa (Kho Đức Hòa): danh sách từng pallet đang có trong kho (mã PL…, vị trí, mã hàng, lot, kg),
@@ -265,7 +266,7 @@ function PalletTransfer({ pallets, init, user, onClose, onDone }) {
         </Field>
         <Field label="Số kg chuyển" required>
           <div className="row" style={{ gap: 6 }}>
-            <input type="number" step="any" min="0" value={kg} onChange={(e) => setKg(e.target.value)} style={{ width: 140 }} />
+            <NumInput step="any" min="0" value={kg} onChange={(e) => setKg(e.target.value)} style={{ width: 140 }} />
             {src && <button type="button" className="btn sm" onClick={() => setKg(String(src.kg))}>Tất cả ({fmtNum(src.kg, 2)})</button>}
           </div>
         </Field>

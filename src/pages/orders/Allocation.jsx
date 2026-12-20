@@ -27,6 +27,7 @@ import { canSendCustoms, notifyCarrierEir } from '../../lib/customs';
 import { isPortWh } from '../../lib/whGroups';
 import { ContShare, CustomsBadge, SendCustomsModal } from '../../components/CustomsBits';
 import { useCustomsSync } from './Customs';
+import NumInput from '../../components/NumInput';
 
 // PO nhập khẩu đã có tờ khai (PO Nội địa không phân bổ)
 export const hasCustoms = (o) => !!String(o?.customsNo || '').trim() && norm(o?.importKind || '') !== 'noi dia';
@@ -272,7 +273,7 @@ function QtySplit({ o, l, left, user, orders, allocs, rcv, onClose }) {
             <tr key={k} className={on ? 'picked' : ''}><td><input type="checkbox" checked={on} onChange={() => toggle(r)} /></td>
               <td className="mono">{r.o.id}</td><td>{r.o.partyName || r.o.partyCode}</td><td>{fmtDate(r.l.dueDate || r.o.dueDate)}</td><td>{lineShip(r.o, r.l)}</td>
               <td className="num">{kg(r.need)}</td>
-              <td className="num">{on && <input type="number" step="any" min="0" style={{ width: 110 }} value={soKg[k]} onChange={(e) => setSoKg((m) => ({ ...m, [k]: e.target.value }))} />}</td></tr>); })}</tbody>
+              <td className="num">{on && <NumInput step="any" min="0" style={{ width: 110 }} value={soKg[k]} onChange={(e) => setSoKg((m) => ({ ...m, [k]: e.target.value }))} />}</td></tr>); })}</tbody>
         </table></div>
       )}
       <h3 style={{ margin: '12px 0 4px' }}>2. Giao khách chưa có đơn bán (tạo SO sau ở bảng kế hoạch)</h3>
@@ -282,7 +283,7 @@ function QtySplit({ o, l, left, user, orders, allocs, rcv, onClose }) {
             <Select value={r.partyCode} onChange={(e) => setFree((f) => f.map((x, j) => (j === i ? { ...x, partyCode: e.target.value } : x)))}>
               <option value="">-- Khách hàng --</option>{soldto.map((c) => <option key={c.code} value={c.code}>{c.code} – {c.name}</option>)}
             </Select></WithAdd>
-          <input type="number" step="any" min="0" placeholder="kg" style={{ width: 120 }} value={r.kg} onChange={(e) => setFree((f) => f.map((x, j) => (j === i ? { ...x, kg: e.target.value } : x)))} />
+          <NumInput step="any" min="0" placeholder="kg" style={{ width: 120 }} value={r.kg} onChange={(e) => setFree((f) => f.map((x, j) => (j === i ? { ...x, kg: e.target.value } : x)))} />
           <button type="button" className="btn sm ghost" onClick={() => setFree((f) => f.filter((_, j) => j !== i))}>✕</button>
         </div>
       ))}
@@ -327,8 +328,8 @@ function ContSplit({ o, l, left, user, onClose }) {
       <p>{o.company} · {o.partyName || o.partyCode}{o.refNo ? <> · BCT <b>{o.refNo}</b></> : null} · Nơi nhận <b>{lineWh(o, l, 'in') || '–'}</b> · ETA {fmtDate(l.dueDate || o.dueDate)}</p>
       <p>Chưa phân bổ: <b>{kg(left)} kg</b> ({tn(left)})</p>
       <div className="form-grid">
-        <label className="field"><span>Số dòng (số cont)</span><input type="number" min="1" value={count} onChange={(e) => setN(e.target.value)} /></label>
-        <label className="field"><span>Số kg mỗi dòng</span><input type="number" step="any" value={per} onChange={(e) => setPer(e.target.value)} /><small className="small">{tn(per)}</small></label>
+        <label className="field"><span>Số dòng (số cont)</span><NumInput min="1" value={count} onChange={(e) => setN(e.target.value)} /></label>
+        <label className="field"><span>Số kg mỗi dòng</span><NumInput step="any" value={per} onChange={(e) => setPer(e.target.value)} /><small className="small">{tn(per)}</small></label>
         <label className="field full"><span>Số cont (không bắt buộc, mỗi số cách nhau dấu phẩy hoặc xuống dòng)</span><textarea rows={2} value={conts} onChange={(e) => setConts(e.target.value)} /></label>
       </div>
       <p className="small">Tạo {count} dòng × {kg(per)} kg = <b>{kg(total)} kg</b>. Điểm giao để "Chưa chốt", chọn khách hoặc kho đến ở bảng kế hoạch.</p>
@@ -781,7 +782,7 @@ function AllocRow({ a, sub, edit, canManage, cats, whs, checked, onCheck, save, 
       <td><b>{a.company}</b></td>
       <TkCells po={po} sup={a.supplierName || a.supplier} />
       <td>{a.item}<div className="small">{a.itemName}</div></td>
-      <td className="num">{edit ? <input type="number" step="any" style={{ width: 100, textAlign: 'right' }} defaultValue={a.qtyKg} key={'q' + a.qtyKg} onBlur={(e) => { if (n(e.target.value) !== n(a.qtyKg) && !setQty(e.target.value)) e.target.value = a.qtyKg; }} /> : kg(a.qtyKg)}<div className="small">{tn(a.qtyKg)}</div></td>
+      <td className="num">{edit ? <NumInput step="any" style={{ width: 100, textAlign: 'right' }} defaultValue={a.qtyKg} key={'q' + a.qtyKg} onBlur={(e) => { if (n(e.target.value) !== n(a.qtyKg) && !setQty(e.target.value)) e.target.value = a.qtyKg; }} /> : kg(a.qtyKg)}<div className="small">{tn(a.qtyKg)}</div></td>
       {sub ? <td colSpan={7} className="small" style={{ paddingLeft: 24 }}>↳ {a.contNo ? `cont ${a.contNo}` : ''}</td>
         : <SharedCells v={a} edit={edit} editCarrier={canManage && ['draft', 'ordered', 'partial'].includes(a.st)} save={save} cats={cats} whs={whsForCo(whs, a.company, [a.fromWarehouse, a.toWarehouse])} co={a.company} />}
       <td>{edit ? <input style={{ width: 140 }} defaultValue={a.note} key={'n' + a.note} onBlur={blur('note')} /> : <span className="small">{a.note}</span>}</td>
@@ -851,7 +852,7 @@ function ContModal({ base, preset, pos, allocated, user, onClose }) {
             <tbody>{lines.map((r) => (
               <tr key={r.key}><td className="mono">{r.o.id}</td><td className="mono">{r.o.refNo}</td><td>{r.o.company}</td><td>{fmtDate(r.l.dueDate || r.o.dueDate)}</td><td>{lineWh(r.o, r.l, 'in')}</td>
                 <td>{r.l.item}<div className="small">{r.l.itemName}</div></td><td className="num">{kg(r.left)}</td>
-                <td className="num"><input type="number" step="any" style={{ width: 110, textAlign: 'right' }} value={qty[r.key] ?? ''} onChange={(e) => setQtyMap((m) => ({ ...m, [r.key]: e.target.value }))} /></td></tr>
+                <td className="num"><NumInput step="any" style={{ width: 110, textAlign: 'right' }} value={qty[r.key] ?? ''} onChange={(e) => setQtyMap((m) => ({ ...m, [r.key]: e.target.value }))} /></td></tr>
             ))}</tbody></table>
         )}
       </div>

@@ -3,6 +3,7 @@ import { useCollection } from '../lib/hooks';
 import { MATERIALS, MODE_LABEL } from '../lib/pallets';
 import { WithAdd } from './FormTools';
 import Select from './Select';
+import NumInput from './NumInput';
 
 const blank = (material, to, qty) => ({ material, code: '', name: '', qty: qty || '', to, carrier: '', carrierName: '' });
 
@@ -50,7 +51,7 @@ export default function PalletChoice({ value, onChange, carrier, carrierName, su
               </Select>
             </WithAdd>
           ) : <span className="small" style={{ color: 'var(--red)' }}>Pallet gỗ hay nhựa? Chưa rõ thì chọn Kiện</span>}
-          <label className="small">Số pallet <input type="number" min="0" step="1" style={{ width: 80 }} value={p.qty} disabled={disabled} onChange={(e) => setLine(i, { qty: e.target.value })} /> cái</label>
+          <label className="small">Số pallet <NumInput min="0" step="1" style={{ width: 80 }} value={p.qty} disabled={disabled} onChange={(e) => setLine(i, { qty: e.target.value })} /> cái</label>
           {!isIn && <Seg val={p.to} opts={toOpts} on={(t) => setLine(i, { to: t })} />}
           {!isIn && p.to === 'carrier' && (
             <WithAdd cat="carriers" onAdded={(id, r) => setLine(i, { carrier: id, carrierName: r?.name || '' })}>

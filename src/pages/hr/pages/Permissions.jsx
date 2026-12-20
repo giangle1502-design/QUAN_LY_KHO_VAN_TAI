@@ -8,6 +8,7 @@ import { buildSteps, stepWho } from '../lib/flow';
 import { DEFAULT_FLOWS, FLOW_NAMES, PERM_GROUPS, permDefault } from '../lib/perms';
 import { allRoles, BUILTIN_ROLES, roleLabel } from '../lib/roles';
 import { Field, Tabs } from '../components/ui';
+import NumInput from '../../../components/NumInput';
 
 const save = (patch, profile) => setDoc(doc(db, 'hrSettings', 'permissions'), { ...patch, updatedAt: serverTimestamp(), updatedBy: profile.email }, { merge: true });
 const uid = () => 's' + Math.random().toString(36).slice(2, 8);
@@ -75,7 +76,7 @@ function Flows() {
                 <option value="people">Người cụ thể…</option>
               </Select>
             </Field>
-            {key === 'leave' && <Field label="Chỉ áp dụng khi nghỉ trên (ngày)" hint="0 = luôn áp dụng"><input type="number" min="0" step="0.5" value={s.minDays || 0} onChange={(e) => set(i, { minDays: Number(e.target.value) })} /></Field>}
+            {key === 'leave' && <Field label="Chỉ áp dụng khi nghỉ trên (ngày)" hint="0 = luôn áp dụng"><NumInput min="0" step="0.5" value={s.minDays || 0} onChange={(e) => set(i, { minDays: Number(e.target.value) })} /></Field>}
             {key === 'payment' && <Field label="Chỉ áp dụng khi số tiền trên (VND)" hint="0 = luôn áp dụng"><input inputMode="numeric" value={s.minDays ? Number(s.minDays).toLocaleString('en-US') : 0} onChange={(e) => set(i, { minDays: Number(e.target.value.replace(/[^\d]/g, '')) || 0 })} /></Field>}
           </div>
           {s.type === 'roles' && <Field label="Vai trò (một người có vai trò này duyệt là đủ)" full><Chips options={allRoles()} value={s.roles || []} onChange={(v) => set(i, { roles: v })} /></Field>}
@@ -95,8 +96,8 @@ function Flows() {
       <div className="inline-add">
         <span className="small">Xem thử luồng cho</span>
         <Select value={sample} onChange={(e) => setSample(e.target.value)}>{employees.map((e) => <option key={e.email} value={e.email}>{e.name}{e.company ? ` (${e.company})` : ''}</option>)}</Select>
-        {key === 'payment' && <><span className="small">số tiền</span><input type="number" min="0" value={sampleDays} onChange={(e) => setSampleDays(e.target.value)} style={{ width: 120 }} /></>}
-        {key === 'leave' && <><span className="small">nghỉ</span><input type="number" min="0.5" step="0.5" value={sampleDays} onChange={(e) => setSampleDays(e.target.value)} style={{ width: 70 }} /><span className="small">ngày</span></>}
+        {key === 'payment' && <><span className="small">số tiền</span><NumInput min="0" value={sampleDays} onChange={(e) => setSampleDays(e.target.value)} style={{ width: 120 }} /></>}
+        {key === 'leave' && <><span className="small">nghỉ</span><NumInput min="0.5" step="0.5" value={sampleDays} onChange={(e) => setSampleDays(e.target.value)} style={{ width: 70 }} /><span className="small">ngày</span></>}
       </div>
       <div className="flow-preview">{preview.map((p, i) => <span key={i}><b>{p.label}</b>: {stepWho(p, empName) || '—'}{i < preview.length - 1 && ' → '}</span>)}</div>
     </div>

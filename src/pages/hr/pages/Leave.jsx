@@ -16,6 +16,7 @@ import { CustomInputs, customCols, SelectAdd, showValue, useFieldDefs } from '..
 
 import { Empty, ErrorBox, Field, Modal, Stat, StatusBadge, Tabs } from '../components/ui';
 import DataTable, { fieldColumns } from '../components/DataTable';
+import NumInput from '../../../components/NumInput';
 
 export default function Leave() {
   const { email, roles, can, me, config, empName, deptName, employees } = useApp();
@@ -377,7 +378,7 @@ function BalanceEdit({ e, year, leaves, onClose }) {
       <h4 className="section-title">1. Số dư đầu kỳ (khi bắt đầu dùng app)</h4>
       <label><input type="checkbox" checked={open.on} onChange={(x) => setOpen({ ...open, on: x.target.checked })} /> Dùng số dư đầu kỳ thay cho cách tính tiêu chuẩn của năm {open.date.slice(0, 4)}</label>
       {open.on && <div className="form-grid" style={{ marginTop: 8 }}>
-        <Field label="Số phép còn lại theo sổ cũ (ngày)" required><input type="number" step="0.5" value={open.left} onChange={(x) => setOpen({ ...open, left: x.target.value })} /></Field>
+        <Field label="Số phép còn lại theo sổ cũ (ngày)" required><NumInput step="0.5" value={open.left} onChange={(x) => setOpen({ ...open, left: x.target.value })} /></Field>
         <Field label="Tính đến ngày" hint="Đơn nghỉ từ ngày này trở đi mới trừ vào số dư"><input type="date" value={open.date} onChange={(x) => setOpen({ ...open, date: x.target.value })} /></Field>
       </div>}
       {!open.on && <p className="small">Đang tính: {fmtNum(annualEntitlement(e, config, Number(year)))} ngày (tiêu chuẩn {e.annualLeaveDays || config.annualLeaveDays} + thâm niên + chuyển năm trước {fmtNum(e.carryOver || 0)}).</p>}
@@ -386,7 +387,7 @@ function BalanceEdit({ e, year, leaves, onClose }) {
       <h4 className="section-title">2. Điều chỉnh cộng / trừ phép</h4>
       <div className="form-grid">
         <Field label="Ngày"><input type="date" value={adj.date} onChange={(x) => setAdj({ ...adj, date: x.target.value })} /></Field>
-        <Field label="Số ngày (+ cộng / − trừ)"><input type="number" step="0.5" value={adj.days} onChange={(x) => setAdj({ ...adj, days: x.target.value })} placeholder="VD 1 hoặc -0.5" /></Field>
+        <Field label="Số ngày (+ cộng / − trừ)"><NumInput step="0.5" value={adj.days} onChange={(x) => setAdj({ ...adj, days: x.target.value })} placeholder="VD 1 hoặc -0.5" /></Field>
         <Field label="Lý do" full><input value={adj.reason} onChange={(x) => setAdj({ ...adj, reason: x.target.value })} placeholder="VD: Thưởng phép, trừ phép nghỉ không xin phép ngày…" /></Field>
       </div>
       <div className="actions" style={{ marginTop: 8 }}><button className="btn sm" onClick={addAdj}>+ Thêm điều chỉnh</button></div>

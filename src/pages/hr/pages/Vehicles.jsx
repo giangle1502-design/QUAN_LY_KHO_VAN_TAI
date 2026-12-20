@@ -12,6 +12,7 @@ import { confirmDelete, Empty, ErrorBox, Field, Modal } from '../components/ui';
 import DataTable, { fieldColumns } from '../components/DataTable';
 import CatalogExcel from '../components/CatalogExcel';
 import { CustomInputs, customCols, SelectAdd, showValue, useFieldDefs } from '../components/Fields';
+import NumInput from '../../../components/NumInput';
 
 
 export const VEHICLE_STATUSES = ['Hoạt động', 'Đang bảo dưỡng', 'Ngưng sử dụng'];
@@ -155,19 +156,19 @@ function VehicleForm({ initial, employees, onClose }) {
           <Field label="Hãng xe"><SelectAdd listKey="vehicleBrands" defaults={['Toyota', 'Ford', 'Mitsubishi', 'Hyundai', 'Kia', 'Mazda', 'Honda', 'VinFast', 'Isuzu']} value={f.brand} onChange={(v) => setF({ ...f, brand: v })} /></Field>
           <Field label="Dòng xe"><input value={f.model} onChange={set('model')} placeholder="Innova" /></Field>
           <Field label="Loại xe"><SelectAdd listKey="vehicleTypes" defaults={TYPES} value={f.type} onChange={(v) => setF({ ...f, type: v })} /></Field>
-          <Field label="Năm sản xuất"><input type="number" value={f.year} onChange={set('year')} /></Field>
-          <Field label="Số chỗ"><input type="number" value={f.seats} onChange={set('seats')} /></Field>
+          <Field label="Năm sản xuất"><NumInput value={f.year} onChange={set('year')} /></Field>
+          <Field label="Số chỗ"><NumInput value={f.seats} onChange={set('seats')} /></Field>
           <Field label="Nhiên liệu"><Select value={f.fuel} onChange={set('fuel')}>{['Xăng', 'Dầu', 'Điện', 'Hybrid'].map((t) => <option key={t}>{t}</option>)}</Select></Field>
           <Field label="Số khung"><input value={f.vin} onChange={set('vin')} /></Field>
           <Field label="Số máy"><input value={f.engineNo} onChange={set('engineNo')} /></Field>
           <Field label="Ngày đăng kiểm gần nhất"><input type="date" value={f.lastInspection} onChange={(e) => setInspect({ lastInspection: e.target.value })} /></Field>
-          <Field label="Chu kỳ đăng kiểm (tháng)"><input type="number" value={f.inspectionCycle} onChange={(e) => setInspect({ inspectionCycle: e.target.value })} /></Field>
+          <Field label="Chu kỳ đăng kiểm (tháng)"><NumInput value={f.inspectionCycle} onChange={(e) => setInspect({ inspectionCycle: e.target.value })} /></Field>
           <Field label="Ngày đăng kiểm tiếp theo" hint="Tự tính từ ngày gần nhất + chu kỳ; sửa được"><input type="date" value={f.nextInspection} onChange={set('nextInspection')} /></Field>
           <Field label="Ngày mua bảo hiểm gần nhất"><input type="date" value={f.insuranceDate} onChange={(e) => setF({ ...f, insuranceDate: e.target.value, insuranceExpiry: f.insuranceExpiry || addMonths(e.target.value, 12) })} /></Field>
           <Field label="Ngày hết hạn bảo hiểm"><input type="date" value={f.insuranceExpiry} onChange={set('insuranceExpiry')} /></Field>
           <Field label="Bảo dưỡng tiếp theo (ngày)"><input type="date" value={f.nextMaintenance} onChange={set('nextMaintenance')} /></Field>
-          <Field label="Bảo dưỡng tiếp theo (km)"><input type="number" value={f.nextMaintenanceKm} onChange={set('nextMaintenanceKm')} /></Field>
-          <Field label="Số km hiện tại"><input type="number" value={f.km} onChange={set('km')} /></Field>
+          <Field label="Bảo dưỡng tiếp theo (km)"><NumInput value={f.nextMaintenanceKm} onChange={set('nextMaintenanceKm')} /></Field>
+          <Field label="Số km hiện tại"><NumInput value={f.km} onChange={set('km')} /></Field>
           <Field label="Tài xế phụ trách">
             <Select value={f.driverEmail} onChange={set('driverEmail')}><option value="">-- Chọn --</option>{employees.map((x) => <option key={x.email} value={x.email}>{x.name}</option>)}</Select>
           </Field>
@@ -205,9 +206,9 @@ function VehicleLog({ v, bookings, onClose }) {
         <Field label="Ngày"><input type="date" value={f.date} onChange={set('date')} required /></Field>
         <Field label="Loại"><Select value={f.kind} onChange={set('kind')}>{LOG_KINDS.map((k) => <option key={k}>{k}</option>)}</Select></Field>
         <Field label="Nội dung / Hạng mục"><input value={f.content} onChange={set('content')} required /></Field>
-        <Field label="Chi phí (VND)"><input type="number" value={f.cost} onChange={set('cost')} /></Field>
+        <Field label="Chi phí (VND)"><NumInput value={f.cost} onChange={set('cost')} /></Field>
         <Field label="Gara / Nơi thực hiện"><input value={f.garage} onChange={set('garage')} /></Field>
-        <Field label="Km lúc đó"><input type="number" value={f.km} onChange={set('km')} /></Field>
+        <Field label="Km lúc đó"><NumInput value={f.km} onChange={set('km')} /></Field>
         <div className="field" style={{ justifyContent: 'flex-end' }}><button className="btn primary">+ Ghi lịch sử</button></div>
       </form>
       {err && <div className="error-box">{err}</div>}

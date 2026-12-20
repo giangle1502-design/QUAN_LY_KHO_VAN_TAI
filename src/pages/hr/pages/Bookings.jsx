@@ -19,6 +19,7 @@ import DataTable, { fieldColumns } from '../components/DataTable';
 import { CostLines, createPayment, itemsTotal } from './Payments';
 import { moneyToWords } from '../lib/money';
 import { notify } from '../lib/notify';
+import NumInput from '../../../components/NumInput';
 
 // ===== Đề nghị công tác (gồm yêu cầu xe công ty và tài xế) =====
 // Dữ liệu vẫn lưu ở collection vehicleBookings để giữ lịch xe & dữ liệu cũ.
@@ -403,8 +404,8 @@ function FinishModal({ d, onClose }) {
             {lateDay && <div className="error-box">Chuyến về dự kiến <b>{fmtDT(d.end)}</b> nhưng hôm nay mới xác nhận trả xe. Đừng lấy giờ hiện tại — hãy nhập lại đúng ngày giờ đã trả xe.</div>}
           </div>
           <Field label="Giờ trả xe thực tế (24 giờ)" required hint={`Dự kiến: ${fmtDT(d.end)}`}><DT24 value={f.actualEnd} min={d.start} onChange={(x) => setF({ ...f, actualEnd: x })} /></Field>
-          {car && <><Field label="Km đầu"><input type="number" value={f.kmStart} onChange={set('kmStart')} /></Field>
-            <Field label="Km cuối"><input type="number" value={f.kmEnd} onChange={set('kmEnd')} /></Field></>}
+          {car && <><Field label="Km đầu"><NumInput value={f.kmStart} onChange={set('kmStart')} /></Field>
+            <Field label="Km cuối"><NumInput value={f.kmEnd} onChange={set('kmEnd')} /></Field></>}
           <Field label={car ? 'Ghi chú (nhiên liệu, tình trạng xe…)' : 'Kết quả công tác / ghi chú'} full><input value={f.tripNote} onChange={set('tripNote')} /></Field>
         </div>
         {car && <p className="small">Sau khi xác nhận, xe {d.plate}{d.driverName ? ` và tài xế ${d.driverName}` : ''} trống lại từ giờ về thực tế.</p>}
