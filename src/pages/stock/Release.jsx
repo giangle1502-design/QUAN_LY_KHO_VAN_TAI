@@ -19,6 +19,7 @@ import { pageToPdf, savePdf } from '../../lib/pdf';
 import { TemplatePage, useTemplateChoice } from '../../components/PrintTemplate';
 import { WithAdd } from '../../components/FormTools';
 import Select from '../../components/Select';
+import { isPortWh } from '../../lib/whGroups';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import NumInput from '../../components/NumInput';
 
@@ -418,6 +419,7 @@ function ReleaseForm({ onClose, preset }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const whName = myWh.find((w) => w.code === h.warehouse)?.name || h.warehouse;
+  const needBct = isPortWh(h.warehouse);
   const ex = useExtraFields('releaseReq');
 
   // Chỉ còn phần chưa nằm trong đề nghị khác đang chờ ngân hàng duyệt
@@ -442,7 +444,8 @@ function ReleaseForm({ onClose, preset }) {
     for (const r of chosen) {
       const p = cur(r);
       const kg = r3(num(p.ton));
-      if (!String(p.docNo || '').trim()) return setErr(`${r.item} lot ${r.lot || '-'}: nhập số bộ chứng từ (BCT).`);
+      // Bộ chứng từ chỉ bắt buộc với hàng ở kho Cảng; hàng đã về các kho thì không cần (LE 20/12/2026)
+      if (needBct && !String(p.docNo || '').trim()) return setErr(`${r.item} lot ${r.lot || '-'}: hàng ở kho Cảng, nhập số bộ chứng từ (BCT).`);
       if (kg <= 0 || kg > r.free + 0.001) return setErr(`${r.item} lot ${r.lot || '-'}: số lượng phải từ 0 đến ${ton3(r.free)} kg${r.held ? ' (phần còn lại đang nằm trong đề nghị khác chưa đổi DGC)' : ''}.`);
       lines.push({ stockId: r._id, item: r.item, itemName: r.itemName || '', lot: r.lot || '', location: r.location, docNo: String(p.docNo || '').trim(),
         place: String(p.place || '').trim(), unit: 'TẤN', kg });
@@ -488,7 +491,7 @@ function ReleaseForm({ onClose, preset }) {
             </WithAdd>
           </Field>
           <Field label="Ngày đề nghị" required><input type="date" value={h.date} onChange={(e) => set('date', e.target.value)} /></Field>
-          <Field label="Số bộ chứng từ (BCT)" required help="Nhân viên tự đặt. In ở cột SỐ CT; áp cho mọi dòng, sửa riêng từng dòng được">
+          <Field label="Số bộ chứng từ (BCT)" required={needBct} help={`${needBct ? 'Bắt buộc với hàng ở kho Cảng.' : 'Không bắt buộc (hàng đã về kho, chỉ bắt buộc với kho Cảng).'} Nhân viên tự đặt. In ở cột SỐ CT; áp cho mọi dòng, sửa riêng từng dòng được`}>
             <input value={h.bct} onChange={(e) => setBct(e.target.value)} />
           </Field>
         </div>
