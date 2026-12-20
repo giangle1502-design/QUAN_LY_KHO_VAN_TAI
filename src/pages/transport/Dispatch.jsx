@@ -17,6 +17,7 @@ import { fmtDate, fmtNum, norm, today } from '../../lib/utils';
 import { Empty, ErrorBox, Modal } from '../../components/ui';
 import Select from '../../components/Select';
 import { WithAdd } from '../../components/FormTools';
+import NumInput from '../../components/NumInput';
 
 const n = (v) => (v === '' || v == null ? 0 : Number(v) || 0);
 const t3 = (kg) => fmtNum(n(kg) / 1000, 3);
@@ -263,7 +264,7 @@ function ShipmentModal({ rows, carrier, warehouses, points, shipto, asDO, onClos
       <div className="form-grid" style={{ marginTop: 10 }}>
         <label className="field"><span>Ngày đi</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
         <label className="field"><span>Điểm nhận hàng</span><PickupSelect value={pickup} onChange={setPickup} whLabel={warehouses.find((w) => w.code === first.warehouse)?.name || first.warehouse || 'Kho xuất'} points={points} shipto={shipto} /></label>
-        <label className="field"><span>Tải trọng xe (tấn)</span><input type="number" step="0.5" value={cap} onChange={(e) => setCap(e.target.value)} placeholder="theo xe" />
+        <label className="field"><span>Tải trọng xe (tấn)</span><NumInput step="0.5" value={cap} onChange={(e) => setCap(e.target.value)} placeholder="theo xe" />
           {capKg > 0 && <span className={'small'} style={{ color: isOver ? 'var(--red)' : 'var(--green)' }}>{isOver ? `⚠ vượt ${t3(total - capKg)} tấn` : `✓ còn trống ${t3(capKg - total)} tấn`}</span>}</label>
         <label className="field"><span>Ghi chú cho vận tải</span><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
       </div>
@@ -336,7 +337,7 @@ function SplitDO({ row, carrier, materialize, onClose }) {
     <Modal title={`✂ Tách DO · ${row.srcLabel}`} onClose={() => onClose()} wide>
       <p className="small">{pointText(row)} · {row.items.map((i) => `${i.item} ${t3(i.kg)} t`).join(' · ')} · <b>Tổng {t3(total)} tấn</b>{carrier ? ` · ${carrier.name || carrier.code}` : ''}</p>
       <div className="filters">
-        <label>Mỗi xe chở (tấn) <input type="number" step="0.5" value={each} onChange={(e) => setEach(e.target.value)} style={{ width: 90 }} /></label>
+        <label>Mỗi xe chở (tấn) <NumInput step="0.5" value={each} onChange={(e) => setEach(e.target.value)} style={{ width: 90 }} /></label>
         <button type="button" className="btn" onClick={fill}>⟳ Chia đều theo tải trọng</button>
         <button type="button" className="btn ghost" onClick={() => setLoads((l) => [...l, ''])}>+ Thêm xe</button>
         <span className={Math.abs(sum - total) > 1 ? 'badge amber' : 'badge green'}>Đã chia {t3(sum)} / {t3(total)} tấn</span>
@@ -347,7 +348,7 @@ function SplitDO({ row, carrier, materialize, onClose }) {
           const part = plan[kgs.slice(0, i).filter((k) => k > 0).length] || [];
           return (
             <tr key={i}><td>{i + 1}</td>
-              <td><input type="number" step="0.001" value={x} onChange={(e) => setLoads((l) => l.map((y, j) => (j === i ? e.target.value : y)))} style={{ width: 100 }} /></td>
+              <td><NumInput step="0.001" value={x} onChange={(e) => setLoads((l) => l.map((y, j) => (j === i ? e.target.value : y)))} style={{ width: 100 }} /></td>
               <td className="small">{kgs[i] > 0 ? part.map((it) => `${it.item} ${t3(it.kg)} t`).join(' · ') : ''}</td>
               <td className="small">{kgs[i] > 0 ? (isPlan && i === kgs.findIndex((k) => k > 0) ? `giữ trong ${row.srcId}` : 'DO mới') : ''}</td>
               <td><button type="button" className="btn ghost sm" disabled={loads.length === 1} onClick={() => setLoads((l) => l.filter((_, j) => j !== i))}>✕</button></td></tr>

@@ -12,6 +12,7 @@ import { DEFAULT_GROUPS } from '../lib/tasks';
 import FieldManager from './FieldManager';
 import { ATT_METHODS, shiftsOf } from '../lib/shifts';
 import ResetData from './ResetData';
+import NumInput from '../../../components/NumInput';
 
 export default function Settings() {
   const { config, profile, employees, can, empName } = useApp();
@@ -78,12 +79,12 @@ export default function Settings() {
       <div className="card settings-card">
         <h3>🏖️ Nghỉ phép</h3>
         <div className="form-grid">
-          <Field label="Phép năm tiêu chuẩn (ngày)"><input type="number" step="0.5" value={f.annualLeaveDays} onChange={(e) => setF({ ...f, annualLeaveDays: Number(e.target.value) })} /></Field>
+          <Field label="Phép năm tiêu chuẩn (ngày)"><NumInput step="0.5" value={f.annualLeaveDays} onChange={(e) => setF({ ...f, annualLeaveDays: Number(e.target.value) })} /></Field>
           <Field label="Thứ Bảy">
             <Select value={f.saturday} onChange={(e) => setF({ ...f, saturday: e.target.value })}><option value="off">Nghỉ (không tính)</option><option value="half">Làm buổi sáng (tính 0.5 ngày)</option><option value="full">Làm cả ngày</option></Select>
           </Field>
-          <Field label="Đơn trên bao nhiêu ngày cần Giám đốc duyệt"><input type="number" value={f.directorStepDays} onChange={(e) => setF({ ...f, directorStepDays: Number(e.target.value) })} /></Field>
-          <Field label="Cảnh báo khi phòng ban nghỉ cùng lúc vượt (%)"><input type="number" value={f.deptOverlapPct} onChange={(e) => setF({ ...f, deptOverlapPct: Number(e.target.value) })} /></Field>
+          <Field label="Đơn trên bao nhiêu ngày cần Giám đốc duyệt"><NumInput value={f.directorStepDays} onChange={(e) => setF({ ...f, directorStepDays: Number(e.target.value) })} /></Field>
+          <Field label="Cảnh báo khi phòng ban nghỉ cùng lúc vượt (%)"><NumInput value={f.deptOverlapPct} onChange={(e) => setF({ ...f, deptOverlapPct: Number(e.target.value) })} /></Field>
         </div>
         <p className="small">Thâm niên: cứ đủ 5 năm làm việc được cộng thêm 1 ngày phép. Năm đầu vào làm tính theo số tháng.</p>
         <div className="table-wrap" style={{ marginTop: 8 }}>
@@ -94,7 +95,7 @@ export default function Settings() {
                 <td><input value={t.name} onChange={(e) => setType(i, 'name', e.target.value)} /></td>
                 <td><input type="checkbox" checked={!!t.paid} onChange={(e) => setType(i, 'paid', e.target.checked)} /></td>
                 <td><input type="checkbox" checked={!!t.deduct} onChange={(e) => setType(i, 'deduct', e.target.checked)} /></td>
-                <td><input type="number" value={t.max || 0} onChange={(e) => setType(i, 'max', Number(e.target.value))} style={{ width: 90 }} /></td>
+                <td><NumInput value={t.max || 0} onChange={(e) => setType(i, 'max', Number(e.target.value))} style={{ width: 90 }} /></td>
                 <td><input type="checkbox" checked={!!t.doc} onChange={(e) => setType(i, 'doc', e.target.checked)} /></td>
                 <td><button className="btn sm danger" onClick={() => setF({ ...f, leaveTypes: f.leaveTypes.filter((_, j) => j !== i) })}>Xóa</button></td>
               </tr>
@@ -138,8 +139,8 @@ export default function Settings() {
         <div className="inline-add"><button className="btn" onClick={() => setF({ ...f, shifts: [...shifts, { id: 'ca' + Math.random().toString(36).slice(2, 6), name: 'Ca mới', start: '08:00', end: '17:00', value: 1, fullBefore: '10:00' }] })}>+ Thêm ca</button></div>
         <h4 className="section-title">Khác</h4>
         <div className="form-grid">
-          <Field label="Đi trễ: cho phép vào muộn (phút)" hint="Vào sau giờ bắt đầu ca quá số phút này mới tính trễ"><input type="number" min="0" value={f.lateGraceMin ?? 5} onChange={(e) => setF({ ...f, lateGraceMin: Number(e.target.value) })} /></Field>
-          <Field label="Về sớm: cho phép ra sớm (phút)"><input type="number" min="0" value={f.earlyGraceMin ?? 0} onChange={(e) => setF({ ...f, earlyGraceMin: Number(e.target.value) })} /></Field>
+          <Field label="Đi trễ: cho phép vào muộn (phút)" hint="Vào sau giờ bắt đầu ca quá số phút này mới tính trễ"><NumInput min="0" value={f.lateGraceMin ?? 5} onChange={(e) => setF({ ...f, lateGraceMin: Number(e.target.value) })} /></Field>
+          <Field label="Về sớm: cho phép ra sớm (phút)"><NumInput min="0" value={f.earlyGraceMin ?? 0} onChange={(e) => setF({ ...f, earlyGraceMin: Number(e.target.value) })} /></Field>
           <Field label="Hình thức chấm công mặc định" hint="Từng người đổi được ở hồ sơ nhân viên"><Select value={f.attMethodDefault || 'machine'} onChange={(e) => setF({ ...f, attMethodDefault: e.target.value })}>{ATT_METHODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
           <Field label="Giờ bắt đầu (tính tỷ lệ dùng xe)"><T24 value={f.workStart} onChange={(x) => setF({ ...f, workStart: x })} /></Field>
           <Field label="Giờ kết thúc"><T24 value={f.workEnd} onChange={(x) => setF({ ...f, workEnd: x })} /></Field>

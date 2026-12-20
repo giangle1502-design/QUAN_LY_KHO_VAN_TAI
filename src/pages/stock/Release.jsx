@@ -20,6 +20,7 @@ import { TemplatePage, useTemplateChoice } from '../../components/PrintTemplate'
 import { WithAdd } from '../../components/FormTools';
 import Select from '../../components/Select';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
+import NumInput from '../../components/NumInput';
 
 // ============================================================================
 // Đề nghị giải chấp: kế toán chọn hàng HTC (1 công ty, 1 ngân hàng, 1 kho), in đề nghị
@@ -507,7 +508,7 @@ function ReleaseForm({ onClose, preset }) {
                       <tr key={r._id}>
                         <td><input type="checkbox" checked={p.on} onChange={(e) => setP(r, { on: e.target.checked })} /></td>
                         <td className="nowrap">{r.item}</td><td>{r.itemName}</td><td>{r.lot}</td><td>{r.location}</td><td className="num">{ton3(r.kg)}</td><td className="num small">{r.held ? ton3(r.held) : ''}</td>
-                        <td><input type="number" step="0.001" min="0" style={{ width: 100 }} value={p.ton} disabled={!p.on} onChange={(e) => setP(r, { ton: e.target.value })} /></td>
+                        <td><NumInput step="0.001" min="0" style={{ width: 100 }} value={p.ton} disabled={!p.on} onChange={(e) => setP(r, { ton: e.target.value })} /></td>
                         <td><input style={{ width: 90 }} value={p.docNo} disabled={!p.on} onChange={(e) => setP(r, { docNo: e.target.value })} /></td>
                         <td><input style={{ width: 140 }} value={p.place} disabled={!p.on} onChange={(e) => setP(r, { place: e.target.value })} /></td>
                       </tr>
@@ -569,7 +570,7 @@ function EditRelease({ r, onClose }) {
                   <td><input style={{ width: 100 }} value={v[g.key].docNo} onChange={(e) => set(g.key, { docNo: e.target.value })} /></td>
                   <td><input style={{ width: 150 }} value={v[g.key].place} onChange={(e) => set(g.key, { place: e.target.value })} /></td>
                   <td className="num">{ton3(g.kg)}</td>
-                  <td><input type="number" step="0.001" min="0" style={{ width: 120 }} value={v[g.key].kg} onChange={(e) => set(g.key, { kg: e.target.value })} />
+                  <td><NumInput step="0.001" min="0" style={{ width: 120 }} value={v[g.key].kg} onChange={(e) => set(g.key, { kg: e.target.value })} />
                     {num(v[g.key].kg) !== r3(g.kg) && <div className="small">{num(v[g.key].kg) > g.kg ? '+' : ''}{ton3(num(v[g.key].kg) - g.kg)} kg</div>}</td>
                 </tr>
               ))}

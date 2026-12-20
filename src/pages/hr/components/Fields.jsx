@@ -6,6 +6,7 @@ import { db } from '../firebase';
 import { useApp } from '../context/AppContext';
 import { fmtDate, fmtDT, fmtInt, num } from '../lib/utils';
 import { Field } from './ui';
+import NumInput from '../../../components/NumInput';
 
 // ===== Công cụ quản lý trường dữ liệu =====
 export const ENTITIES = [
@@ -113,8 +114,8 @@ export function CustomInputs({ fields, value = {}, onChange, entity }) {
     let input;
     switch (f.type) {
       case 'textarea': input = <textarea rows={2} value={v ?? ''} placeholder={f.placeholder} onChange={(e) => set(f.key, e.target.value)} required={f.required} />; break;
-      case 'int': input = <input type="number" step="1" value={v ?? ''} onChange={(e) => set(f.key, e.target.value === '' ? '' : Math.round(Number(e.target.value)))} required={f.required} />; break;
-      case 'number': input = <input type="number" step="any" value={v ?? ''} onChange={(e) => set(f.key, e.target.value === '' ? '' : Number(e.target.value))} required={f.required} />; break;
+      case 'int': input = <NumInput step="1" value={v ?? ''} onChange={(e) => set(f.key, e.target.value === '' ? '' : Math.round(Number(e.target.value)))} required={f.required} />; break;
+      case 'number': input = <NumInput step="any" value={v ?? ''} onChange={(e) => set(f.key, e.target.value === '' ? '' : Number(e.target.value))} required={f.required} />; break;
       case 'money': input = <MoneyInput value={v} onChange={(x) => set(f.key, x)} required={f.required} />; break;
       case 'date': input = <input type="date" value={v ?? ''} onChange={(e) => set(f.key, e.target.value)} required={f.required} />; break;
       case 'datetime': input = <DT24 value={v ?? ''} onChange={(x) => set(f.key, x)} required={f.required} />; break;

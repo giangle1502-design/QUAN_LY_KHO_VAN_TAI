@@ -6,6 +6,7 @@ import { CloseButton, ErrorBox } from '../../components/ui';
 import { checkPhotoRetention } from '../../components/PhotoRetentionBanner';
 import { DEFAULT_KEEP_DAYS, DEFAULT_WARN_DAYS, countBefore, cutoffs, downloadZip, purgeBefore, retentionOf } from '../../lib/photoRetention';
 import { fmtDate, fmtDateTime, fmtInt } from '../../lib/utils';
+import NumInput from '../../components/NumInput';
 
 // Quản trị: thời hạn lưu ảnh phiếu giao hàng, tải ảnh về máy (zip) theo khoảng ngày, xóa ảnh quá hạn ngay
 export default function PhotoRetention() {
@@ -63,9 +64,9 @@ export default function PhotoRetention() {
       <h3>Thiết lập</h3>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'end' }}>
         <label className="field"><span>Thời hạn lưu ảnh (ngày) — mặc định {DEFAULT_KEEP_DAYS} (2 tháng)</span>
-          <input type="number" min="7" value={f.keep} onChange={(e) => setF({ ...f, keep: e.target.value })} /></label>
+          <NumInput min="7" value={f.keep} onChange={(e) => setF({ ...f, keep: e.target.value })} /></label>
         <label className="field"><span>Nhắc tải về trước (ngày) — mặc định {DEFAULT_WARN_DAYS}</span>
-          <input type="number" min="1" value={f.warn} onChange={(e) => setF({ ...f, warn: e.target.value })} /></label>
+          <NumInput min="1" value={f.warn} onChange={(e) => setF({ ...f, warn: e.target.value })} /></label>
         <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <input type="checkbox" checked={f.auto} onChange={(e) => setF({ ...f, auto: e.target.checked })} /> <span>Tự động xóa ảnh quá hạn</span></label>
         <button type="button" className="btn primary" disabled={!!busy} onClick={save}>💾 Lưu</button>

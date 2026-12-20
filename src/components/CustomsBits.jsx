@@ -9,6 +9,7 @@ import { ErrorBox, Modal } from './ui';
 import { WithAdd } from './FormTools';
 import Select from './Select';
 import { emptyReturnOptions } from './emptyReturnOptions';
+import NumInput from './NumInput';
 
 const n = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? 0 : Number(v));
 const whName = (c) => whLabel(c) || c;
@@ -426,7 +427,7 @@ export function CustomsFeeModal({ c, onClose }) {
           <div className="seg wrap">{Object.entries(CUSTOMS_LANES).map(([k, m]) => (
             <button key={k} type="button" className={f.lane === k ? 'on' : ''} style={f.lane === k ? { background: m.color, borderColor: m.color, color: '#fff' } : { color: m.color }}
               onClick={() => setF((x) => ({ ...x, lane: k }))}>● Luồng {m.label}</button>))}</div></div>
-        <label className="field"><span>Phí khai (đ) <span className="req">*</span></span><input type="number" min="0" autoFocus value={f.fee} onChange={(e) => setF((x) => ({ ...x, fee: e.target.value }))} /></label>
+        <label className="field"><span>Phí khai (đ) <span className="req">*</span></span><NumInput min="0" autoFocus value={f.fee} onChange={(e) => setF((x) => ({ ...x, fee: e.target.value }))} /></label>
         <label className="field"><span>Ghi chú</span><input value={f.feeNote} onChange={(e) => setF((x) => ({ ...x, feeNote: e.target.value }))} placeholder="VD: phí kiểm hóa luồng đỏ" /></label>
       </div>
       <ErrorBox error={err} />

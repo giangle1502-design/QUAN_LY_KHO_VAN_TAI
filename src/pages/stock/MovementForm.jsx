@@ -42,6 +42,7 @@ import { CO_SHORT_MSG, groupCodes, notifyLegalTransfer } from '../../lib/legalTr
 import { MoveViews } from './MoveTable';
 import SwapItemModal from './SwapItem';
 import { swapDoItem } from '../../lib/itemSwap';
+import NumInput from '../../components/NumInput';
 
 // Thông tin vận tải gắn trên phiếu xuất (SO và STO). Phiếu nhập không cần.
 const EMPTY_TRANSPORT = { plate: '', carrier: '', carrierName: '', idCard: '', driverName: '', driverPhone: '' };
@@ -1600,9 +1601,9 @@ function Form({ type }) {
                       <td>{r.goodsStatus}{r.pledgee ? ` (${r.pledgee})` : ''}{releasable(r) ? <span className="pill htc"> ⏳ chờ giải chấp</span> : ''}{blocked(r) ? ' 🔒' : ''}</td>
                       <td>{fmtDate(r.inDate)}</td>
                       <td className="num">{fmtNum(num(r.kg), 2)}</td>
-                      <td className="num"><input className={`qty${over ? ' bad' : ''}`} type="number" step="any" title={over ? 'Vượt tồn của vị trí' : ''} value={l.kgTxt ?? (l.kg === '' || l.kg == null ? '' : parseFloat(num(l.kg).toFixed(3)))} onChange={(e) => q.kg(e.target.value)} /></td>
-                      <td className="num"><input className="qty s" type="number" step="any" value={l.bags} onChange={(e) => q.bags(e.target.value)} /></td>
-                      <td className="num"><input className="qty s" type="number" step="any" value={l.pallets} onChange={(e) => q.pallets(e.target.value)} /></td>
+                      <td className="num"><NumInput className={`qty${over ? ' bad' : ''}`} step="any" title={over ? 'Vượt tồn của vị trí' : ''} value={l.kgTxt ?? (l.kg === '' || l.kg == null ? '' : parseFloat(num(l.kg).toFixed(3)))} onChange={(e) => q.kg(e.target.value)} /></td>
+                      <td className="num"><NumInput className="qty s" step="any" value={l.bags} onChange={(e) => q.bags(e.target.value)} /></td>
+                      <td className="num"><NumInput className="qty s" step="any" value={l.pallets} onChange={(e) => q.pallets(e.target.value)} /></td>
                       {lineCol && <td>{order && <OrderLinePick order={orderOf(l.orderId)} item={r.item} moveType={type} wh={whCode} value={l.orderLine} onChange={(no) => setLine(i, { orderLine: no })} />}</td>}
                       <td><button type="button" className="btn ghost sm" title="Bỏ dòng này" onClick={() => setLines((ls) => (ls.length === 1 ? [stockLine()] : ls.filter((_, j) => j !== i)))}>✕</button></td>
                     </tr>
@@ -2149,11 +2150,11 @@ function QtyFields({ l, onKg, onPallets, onBags, palletExtra }) {
   return (
     <>
       <Field label="Số kg">
-        <input type="number" step="any" value={l.kgTxt ?? (l.kg === '' || l.kg == null ? '' : parseFloat(num(l.kg).toFixed(3)))} onChange={(e) => onKg(e.target.value)} />
+        <NumInput step="any" value={l.kgTxt ?? (l.kg === '' || l.kg == null ? '' : parseFloat(num(l.kg).toFixed(3)))} onChange={(e) => onKg(e.target.value)} />
         {num(l.kg) > 0 && <small className="small">= {fmtNum(num(l.kg) / 1000, 3)} tấn</small>}
       </Field>
-      <Field label="Pallet"><input type="number" step="any" value={l.pallets} onChange={(e) => onPallets(e.target.value)} />{palletExtra}</Field>
-      <Field label="Số bao"><input type="number" step="any" value={l.bags} onChange={(e) => onBags(e.target.value)} /></Field>
+      <Field label="Pallet"><NumInput step="any" value={l.pallets} onChange={(e) => onPallets(e.target.value)} />{palletExtra}</Field>
+      <Field label="Số bao"><NumInput step="any" value={l.bags} onChange={(e) => onBags(e.target.value)} /></Field>
     </>
   );
 }
@@ -2295,7 +2296,7 @@ function LinePack({ it0, l, set, party, open, setOpen }) {
   }
   const inp = (k, label) => (
     <label className="small" style={{ display: 'inline-flex', flexDirection: 'column', gap: 2 }}>{label}
-      <input type="number" step="any" min="0" autoFocus={k === 'bagsPerLayer'} value={f[k]} style={{ width: 100 }} onChange={(e) => setF((o) => ({ ...o, [k]: e.target.value }))}
+      <NumInput step="any" min="0" autoFocus={k === 'bagsPerLayer'} value={f[k]} style={{ width: 100 }} onChange={(e) => setF((o) => ({ ...o, [k]: e.target.value }))}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } }} />
     </label>
   );
@@ -2356,7 +2357,7 @@ export function ItemSpec({ it, onSaved, open, setOpen }) {
   }
   const inp = (k, label, ph) => (
     <label className="small" style={{ display: 'inline-flex', flexDirection: 'column', gap: 2 }}>{label}
-      <input type="number" step="any" min="0" value={f[k]} placeholder={ph} style={{ width: 110 }} onChange={(e) => setF((o) => ({ ...o, [k]: e.target.value }))}
+      <NumInput step="any" min="0" value={f[k]} placeholder={ph} style={{ width: 110 }} onChange={(e) => setF((o) => ({ ...o, [k]: e.target.value }))}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } }} />
     </label>
   );
@@ -2751,7 +2752,7 @@ function OrderPicker({ orders, type, openK, myWh, whCode, onClose, onPick }) {
                             <td><input type="checkbox" checked={v != null} readOnly /></td><td>{x.l.item}</td><td>{x.l.itemName}</td>
                             <td>{x.l.goodsStatus || (r.o.type === 'SO' ? 'KTC/DGC' : 'Tất cả')}</td>{!isIn && <td>{x.ship}</td>}<td>{x.wh || 'Kho nào cũng được'}</td><td>{fmtDate(x.due)}</td>
                             <td className="num">{fmtNum(x.left, 2)}</td>
-                            <td className="num" onClick={(e) => e.stopPropagation()}>{v != null && <input type="number" step="any" min="0" value={v} style={{ width: 100 }} onChange={(e) => setKg(r, x.l.no, e.target.value)} />}</td>
+                            <td className="num" onClick={(e) => e.stopPropagation()}>{v != null && <NumInput step="any" min="0" value={v} style={{ width: 100 }} onChange={(e) => setKg(r, x.l.no, e.target.value)} />}</td>
                           </tr>
                         );
                       })}</tbody>

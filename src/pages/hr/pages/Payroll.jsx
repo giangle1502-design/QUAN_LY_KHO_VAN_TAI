@@ -13,6 +13,7 @@ import { computeMonth } from './Attendance';
 import { dayPlan } from '../lib/shifts';
 import { Empty, ErrorBox, Field, Modal, Stat, Tabs } from '../components/ui';
 import { CustomInputs, useFieldDefs } from '../components/Fields';
+import NumInput from '../../../components/NumInput';
 
 // Mặc định theo quy định áp dụng từ 01/01/2026 — Giám đốc sửa được ở tab Cài đặt lương
 export const DEFAULT_PAY = {
@@ -321,7 +322,7 @@ function ProfileForm({ e, p, fixed, profile, onClose }) {
           </Field>
           <Field label="Lương cơ bản (tháng)" required><input {...money('baseSalary')} required /></Field>
           <Field label="Mức lương đóng bảo hiểm"><input {...money('insuranceSalary')} /></Field>
-          <Field label="Số người phụ thuộc"><input type="number" min="0" value={f.dependents} onChange={(ev) => setF({ ...f, dependents: Number(ev.target.value) })} /></Field>
+          <Field label="Số người phụ thuộc"><NumInput min="0" value={f.dependents} onChange={(ev) => setF({ ...f, dependents: Number(ev.target.value) })} /></Field>
           <Field label="Hiệu lực từ ngày"><input type="date" value={f.effectiveFrom} onChange={(ev) => setF({ ...f, effectiveFrom: ev.target.value })} /></Field>
           {fixed.map((i) => (
             <Field key={i.code} label={`${i.name}${i.prorate ? ' (theo ngày công)' : ''}`}>
@@ -356,10 +357,10 @@ function PaySettings() {
     <div className="card settings-card">
       <h3>Bảo hiểm & thuế TNCN</h3>
       <div className="form-grid">
-        <Field label="Ngày công chuẩn / tháng" hint="0 = tự tính theo lịch làm việc của tháng"><input type="number" step="0.5" value={f.standardDays} onChange={(e) => setF({ ...f, standardDays: Number(e.target.value) })} /></Field>
-        <Field label="BHXH (%)"><input type="number" step="0.1" value={f.bhxh} onChange={(e) => setF({ ...f, bhxh: Number(e.target.value) })} /></Field>
-        <Field label="BHYT (%)"><input type="number" step="0.1" value={f.bhyt} onChange={(e) => setF({ ...f, bhyt: Number(e.target.value) })} /></Field>
-        <Field label="BHTN (%)"><input type="number" step="0.1" value={f.bhtn} onChange={(e) => setF({ ...f, bhtn: Number(e.target.value) })} /></Field>
+        <Field label="Ngày công chuẩn / tháng" hint="0 = tự tính theo lịch làm việc của tháng"><NumInput step="0.5" value={f.standardDays} onChange={(e) => setF({ ...f, standardDays: Number(e.target.value) })} /></Field>
+        <Field label="BHXH (%)"><NumInput step="0.1" value={f.bhxh} onChange={(e) => setF({ ...f, bhxh: Number(e.target.value) })} /></Field>
+        <Field label="BHYT (%)"><NumInput step="0.1" value={f.bhyt} onChange={(e) => setF({ ...f, bhyt: Number(e.target.value) })} /></Field>
+        <Field label="BHTN (%)"><NumInput step="0.1" value={f.bhtn} onChange={(e) => setF({ ...f, bhtn: Number(e.target.value) })} /></Field>
         <Field label="Sale: ngưỡng sản lượng tối thiểu (kg/tháng)" hint="Dưới ngưỡng không tính lương doanh số"><input value={fmtInt(f.salesMinKg)} onChange={(e) => setF({ ...f, salesMinKg: num(e.target.value) })} /></Field>
         <Field label="Sale: đơn giá lương doanh số (đ/kg)"><input value={fmtInt(f.salesRatePerKg)} onChange={(e) => setF({ ...f, salesRatePerKg: num(e.target.value) })} /></Field>
         <Field label="Giảm trừ bản thân / tháng"><input value={fmtInt(f.personalDeduction)} onChange={(e) => setF({ ...f, personalDeduction: num(e.target.value) })} /></Field>
@@ -370,7 +371,7 @@ function PaySettings() {
         <tbody>{f.brackets.map((b, i) => (
           <tr key={i}><td>{i + 1}</td>
             <td><input value={b[0] ? fmtInt(b[0]) : 0} onChange={(e) => setF({ ...f, brackets: f.brackets.map((x, j) => (j === i ? [num(e.target.value), x[1]] : x)) })} /></td>
-            <td><input type="number" value={b[1]} onChange={(e) => setF({ ...f, brackets: f.brackets.map((x, j) => (j === i ? [x[0], Number(e.target.value)] : x)) })} style={{ width: 80 }} /></td></tr>
+            <td><NumInput value={b[1]} onChange={(e) => setF({ ...f, brackets: f.brackets.map((x, j) => (j === i ? [x[0], Number(e.target.value)] : x)) })} style={{ width: 80 }} /></td></tr>
         ))}</tbody></table>
       <p className="small">Mặc định theo quy định áp dụng từ 01/01/2026: giảm trừ bản thân 15,500,000; người phụ thuộc 6,200,000; biểu thuế 5 bậc 5% – 10% – 20% – 30% – 35%. Kế toán nên đối chiếu lại khi có văn bản mới.</p>
     </div>

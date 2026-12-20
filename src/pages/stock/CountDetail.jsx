@@ -14,6 +14,7 @@ import { whLabel } from '../../lib/whGroups';
 import { RecountModal } from './CountRecount';
 import { WithAdd } from '../../components/FormTools';
 import Select from '../../components/Select';
+import NumInput from '../../components/NumInput';
 
 // Phiếu + dòng đếm realtime (nhiều người cùng đếm thấy tiến độ của nhau)
 function useCount(id) {
@@ -177,7 +178,7 @@ function CountCell({ l, round, disabled, onSave }) {
     onSave(empty ? null : countValue(v, spec));
   };
   const inp = (k, ph) => (
-    <input className="cnt-in" type="number" inputMode="decimal" min="0" step="any" placeholder={ph} value={v[k]} disabled={disabled}
+    <NumInput className="cnt-in" inputMode="decimal" min="0" step="any" placeholder={ph} value={v[k]} disabled={disabled}
       onChange={(e) => setV((x) => ({ ...x, [k]: e.target.value }))} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
   );
   return (
@@ -410,7 +411,7 @@ function MobileCell({ l, count, open, user, onSaved }) {
     try { await saveCount(count.id, l.no, round, empty ? null : countValue(v, spec), user); setSt(''); onSaved?.(); } catch (e) { setSt(e.code === 'permission-denied' ? 'Không có quyền' : e.message); }
   };
   const inp = (k, ph) => (
-    <input className="cnt-in2" type="number" inputMode="decimal" min="0" step="any" placeholder={ph} value={v[k]} disabled={!open}
+    <NumInput className="cnt-in2" inputMode="decimal" min="0" step="any" placeholder={ph} value={v[k]} disabled={!open}
       onChange={(e) => setV((x) => ({ ...x, [k]: e.target.value }))} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
   );
   return (

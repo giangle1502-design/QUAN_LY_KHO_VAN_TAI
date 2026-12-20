@@ -16,6 +16,7 @@ import { cancelTrips, inYardNow, useTripAction } from './Ops';
 import { QuickAdd } from '../../components/FormTools';
 import Select from '../../components/Select';
 import { carrierCodeOf } from '../../lib/carrierCode';
+import NumInput from '../../components/NumInput';
 
 const addDays = (ymd, n) => { const d = new Date(ymd + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const PRESETS = [
@@ -224,7 +225,7 @@ export function TripDetail({ trip: t, onClose }) {
             {t.lines.map((l, i) => (
               <Field key={l.id} label={`${l.id} · ${l.partyCode}`}>
                 <input value={edit.lines[i].partyName} onChange={(e) => setEdit({ ...edit, lines: edit.lines.map((x, j) => (j === i ? { ...x, partyName: e.target.value } : x)) })} />
-                <input type="number" step="any" placeholder="Tấn" value={edit.lines[i].payload} style={{ marginTop: 4 }}
+                <NumInput step="any" placeholder="Tấn" value={edit.lines[i].payload} style={{ marginTop: 4 }}
                   onChange={(e) => setEdit({ ...edit, lines: edit.lines.map((x, j) => (j === i ? { ...x, payload: e.target.value } : x)) })} />
               </Field>
             ))}

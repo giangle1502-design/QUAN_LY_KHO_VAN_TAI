@@ -26,6 +26,7 @@ import Select from '../../components/Select';
 import PlateDriver from '../../components/PlateDriver';
 import { ensurePartyRole, otherRoleCat, shiptoPreset, unifyParties } from '../../lib/partners';
 import { PLASTIC_TYPES, customerSales, isSaleUser, itemAllowed, saleSeesCustomer, saleTypes, salesFor, typesOf } from '../../lib/plasticSales';
+import NumInput from '../../components/NumInput';
 
 // Đơn bán (SO) / đơn mua (PO) gồm 2 phần:
 //  - Phần chung cho cả đơn: ngày tạo đơn, công ty xuất, khách hàng (+ trường tự thêm, có thể liên kết theo khách hàng / công ty)
@@ -506,7 +507,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
         const it = itemMap.get(l.item);
         const perPl = n(it?.bagsPerLayer) * n(it?.layersPerPallet) * n(it?.bagWeight);
         return <>
-          <input type="number" step="any" min="0" value={l.qtyKg} onChange={(e) => set(e.target.value)} />
+          <NumInput step="any" min="0" value={l.qtyKg} onChange={(e) => set(e.target.value)} />
           {n(l.qtyKg) > 0 && perPl > 0 && <small className="small nowrap">≈ {fmtNum(n(l.qtyKg) / perPl, 2)} pallet</small>}
         </>;
       }

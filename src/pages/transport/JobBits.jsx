@@ -10,6 +10,7 @@ import { fmtNum } from '../../lib/utils';
 import { ErrorBox, Modal } from '../../components/ui';
 import PlateDriver from '../../components/PlateDriver';
 import Select from '../../components/Select';
+import NumInput from '../../components/NumInput';
 
 const n = (v) => (v === '' || v == null ? 0 : Number(v) || 0);
 const t3 = (kg) => fmtNum(n(kg) / 1000, 3);
@@ -52,7 +53,7 @@ export function JobModal({ trips: init, carrier, onClose }) {
       <p className="small" style={{ margin: '8px 0 4px' }}>Lộ trình: {stops.map((s) => `${s.kind === 'pick' ? '⬆ lấy' : '⬇ giao'} ${s.name} (${t3(s.kg)} t)`).join(' → ')}</p>
       <PlateDriver carrier={carrier?.code} value={v} onChange={(p) => setV((x) => ({ ...x, ...p }))} />
       <div className="filters" style={{ marginTop: 6 }}>
-        <label>Tải trọng xe (tấn) <input type="number" step="0.5" value={cap || v.payload || ''} onChange={(e) => setCap(e.target.value)} style={{ width: 90 }} /></label>
+        <label>Tải trọng xe (tấn) <NumInput step="0.5" value={cap || v.payload || ''} onChange={(e) => setCap(e.target.value)} style={{ width: 90 }} /></label>
         {capKg > 0 && <span className="small" style={{ color: total > capKg + 1 ? 'var(--red)' : 'var(--green)' }}>{total > capKg + 1 ? `⚠ vượt ${t3(total - capKg)} tấn` : `✓ còn trống ${t3(capKg - total)} tấn`}</span>}
       </div>
       <ErrorBox error={err} />
@@ -95,12 +96,12 @@ export function JobCostModal({ jobId, trips, carrier, onClose }) {
     <Modal title={`💰 Cước Job ${jobId}`} onClose={() => onClose()} wide>
       <div className="filters">
         <label>Cách tính <Select value={method} onChange={(e) => { setMethod(e.target.value); setManual(''); }}>{Object.entries(JOB_PRICING).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></label>
-        {method === 'A' && <label>Phí mỗi điểm thêm (đ) <input type="number" value={fee} onChange={(e) => setFee(e.target.value)} style={{ width: 120 }} /></label>}
+        {method === 'A' && <label>Phí mỗi điểm thêm (đ) <NumInput value={fee} onChange={(e) => setFee(e.target.value)} style={{ width: 120 }} /></label>}
         <span className="small">{extraStops(trips)} điểm thêm (ngoài 1 điểm lấy + 1 điểm giao)</span>
       </div>
       <p className="small">{fr.detail}{fr.amount != null ? ` = ${fmtNum(fr.amount)} đ` : ''}</p>
       <label className="field"><span>Tổng cước Job (đ){method === 'C' ? ' *' : ' (sửa nếu khác gợi ý)'}</span>
-        <input type="number" value={method === 'C' || manual !== '' ? manual : n(fr.amount) || ''} onChange={(e) => setManual(e.target.value)} style={{ maxWidth: 200 }} /></label>
+        <NumInput value={method === 'C' || manual !== '' ? manual : n(fr.amount) || ''} onChange={(e) => setManual(e.target.value)} style={{ maxWidth: 200 }} /></label>
       <div className="table-wrap"><table>
         <thead><tr><th>Shipment</th><th className="num">Tấn</th><th className="num">Cước bảng giá riêng</th><th className="num">Phân bổ (đ)</th></tr></thead>
         <tbody>{parts.map((p) => <tr key={p.id}><td className="mono">{p.id}</td><td className="num">{t3(p.kg)}</td><td className="num">{fmtNum(fr.per.find((x) => x.id === p.id)?.sug?.amount || 0)}</td><td className="num"><b>{fmtNum(p.amount)}</b></td></tr>)}</tbody>

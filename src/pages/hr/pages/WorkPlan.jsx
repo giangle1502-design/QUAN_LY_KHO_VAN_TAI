@@ -12,6 +12,7 @@ import { exportSheets, sampleTemplate } from '../lib/excel';
 import DataTable from '../components/DataTable';
 import { confirmDelete, Empty, ErrorBox, Field, Modal, Stat, Tabs } from '../components/ui';
 import { CustomInputs, customCols, SelectAdd, useFieldDefs, useOptions } from '../components/Fields';
+import NumInput from '../../../components/NumInput';
 
 
 const qStart = (d = today()) => `${d.slice(0, 4)}-${String(Math.floor((Number(d.slice(5, 7)) - 1) / 3) * 3 + 1).padStart(2, '0')}-01`;
@@ -176,7 +177,7 @@ function UpdateModal({ o, onClose }) {
           {f.done && <Field label="Ngày hoàn thành"><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>}
           {once && !f.done && <>
             <Field label="Trạng thái"><Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>{TASK_STATUSES.filter((s) => s !== 'Hoàn thành').map((s) => <option key={s}>{s}</option>)}</Select></Field>
-            <Field label="Tiến độ (%)"><input type="number" min="0" max="100" value={f.progress} onChange={(e) => setF({ ...f, progress: e.target.value })} /></Field>
+            <Field label="Tiến độ (%)"><NumInput min="0" max="100" value={f.progress} onChange={(e) => setF({ ...f, progress: e.target.value })} /></Field>
           </>}
           <Field label="Ghi chú / kết quả" full><textarea rows={2} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="VD: Đã nộp tờ khai, mã giao dịch…; vướng chờ chứng từ NCC…" /></Field>
         </div>
@@ -234,8 +235,8 @@ function TaskForm({ initial, assignable, groups, onClose }) {
             ) : <>
               {f.frequency === 'Hằng tuần' && <Field label="Hạn vào thứ"><Select value={f.dueDay} onChange={set('dueDay')}>{[[1, 'Thứ Hai'], [2, 'Thứ Ba'], [3, 'Thứ Tư'], [4, 'Thứ Năm'], [5, 'Thứ Sáu'], [6, 'Thứ Bảy']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>}
               {f.frequency === 'Hằng quý' && <Field label="Tháng thứ mấy của quý"><Select value={f.dueMonth} onChange={set('dueMonth')}><option value={1}>Tháng 1 của quý</option><option value={2}>Tháng 2 của quý</option><option value={3}>Tháng 3 của quý</option></Select></Field>}
-              {f.frequency === 'Hằng năm' && <Field label="Tháng hạn"><input type="number" min="1" max="12" value={f.dueMonth} onChange={set('dueMonth')} /></Field>}
-              {['Hằng tháng', 'Hằng quý', 'Hằng năm'].includes(f.frequency) && <Field label="Ngày hạn trong tháng" hint="Tháng ít ngày hơn thì lấy ngày cuối tháng"><input type="number" min="1" max="31" value={f.dueDay} onChange={set('dueDay')} /></Field>}
+              {f.frequency === 'Hằng năm' && <Field label="Tháng hạn"><NumInput min="1" max="12" value={f.dueMonth} onChange={set('dueMonth')} /></Field>}
+              {['Hằng tháng', 'Hằng quý', 'Hằng năm'].includes(f.frequency) && <Field label="Ngày hạn trong tháng" hint="Tháng ít ngày hơn thì lấy ngày cuối tháng"><NumInput min="1" max="31" value={f.dueDay} onChange={set('dueDay')} /></Field>}
               <Field label="Bắt đầu áp dụng từ"><input type="date" value={f.startDate} onChange={set('startDate')} /></Field>
               <Field label="Kết thúc (để trống = không hạn)"><input type="date" value={f.endDate} onChange={set('endDate')} /></Field>
             </>}

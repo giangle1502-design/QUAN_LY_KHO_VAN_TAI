@@ -9,6 +9,7 @@ import { WithAdd } from '../../components/FormTools';
 import { ExtraFields, useExtraFields } from '../../components/ExtraFields';
 import { ErrorBox, Modal } from '../../components/ui';
 import { fmtNum, today } from '../../lib/utils';
+import NumInput from '../../components/NumInput';
 
 // ============================================================================
 // Tạo đơn và giao vận tải ngoài hệ thống (LE 17/12/2026): chuyển mẫu, chứng từ, hàng không qua SO / PO / STO / tồn kho.
@@ -157,7 +158,7 @@ export default function ExternalTrip({ onClose }) {
                 {itemOpts.map((x) => <option key={x.code} value={x.code}>{x.code} – {x.name}</option>)}
               </Select></WithAdd></td>
             <td><input value={l.itemName} onChange={(e) => setLine(i, { itemName: e.target.value })} placeholder="VD: 3 bao × 25 kg" /></td>
-            <td><input type="number" min="0" style={{ width: 110 }} value={l.kg} onChange={(e) => setLine(i, { kg: e.target.value })} /></td>
+            <td><NumInput min="0" style={{ width: 110 }} value={l.kg} onChange={(e) => setLine(i, { kg: e.target.value })} /></td>
             <td>{lines.length > 1 && <button type="button" className="btn sm" title="Xóa dòng" onClick={() => setLines((ls) => ls.filter((_, k) => k !== i))}>✕</button>}</td>
           </tr>))}</tbody>
       </table></div>

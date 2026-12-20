@@ -5,6 +5,7 @@ import { useApp } from '../../context/AppContext';
 import { useCollection, useStock } from '../../lib/hooks';
 import { planLeft } from '../../lib/shipPlans';
 import { swapDoItem } from '../../lib/itemSwap';
+import NumInput from '../../components/NumInput';
 
 const num = (v) => Number(v) || 0;
 
@@ -74,7 +75,7 @@ export default function SwapItemModal({ item, itemName, orderId, planId, maxKg, 
           <input list="dl-swap-item" value={typed} placeholder="Mã hàng…" onChange={(e) => setTyped(e.target.value.trim())} style={{ width: 200 }} />
         </label>
         <label className="small" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>Số kg đổi (tối đa {fmtNum(maxKg, 2)})
-          <input type="number" step="any" min="0" value={kg} onChange={(e) => setKg(e.target.value)} style={{ width: 140 }} />
+          <NumInput step="any" min="0" value={kg} onChange={(e) => setKg(e.target.value)} style={{ width: 140 }} />
         </label>
         <label className="small" style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minWidth: 260 }}>Lý do (ghi lịch sử)
           <input value={reason} onChange={(e) => setReason(e.target.value)} />

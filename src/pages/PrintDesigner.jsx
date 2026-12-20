@@ -13,6 +13,7 @@ import RichEditor from '../components/RichEditor';
 import { CloseButton, Empty, ErrorBox } from '../components/ui';
 import { norm, today } from '../lib/utils';
 import Select from '../components/Select';
+import NumInput from '../components/NumInput';
 
 const TOKENS = [
   ['{{BẢNG HÀNG}}', '▦ Bảng hàng', 'Vị trí đặt bảng dòng hàng (cột chỉnh ở mục Bảng hàng)'],
@@ -361,7 +362,7 @@ function TemplateEditor({ id }) {
                     <td><input value={c.header ?? ''} onChange={(e) => setCol(i, { header: e.target.value })} /></td>
                     <td><input style={{ width: 70 }} value={c.width || ''} placeholder="tự động" onChange={(e) => setCol(i, { width: e.target.value })} title="vd. 10% hoặc 25mm" /></td>
                     <td><Select value={c.align || ''} onChange={(e) => setCol(i, { align: e.target.value })}><option value="">Tự động</option><option value="left">Trái</option><option value="center">Giữa</option><option value="right">Phải</option></Select></td>
-                    <td><input type="number" min="0" max="6" style={{ width: 56 }} value={c.dec ?? ''} placeholder="—" onChange={(e) => setCol(i, { dec: e.target.value === '' ? undefined : Number(e.target.value) })} /></td>
+                    <td><NumInput min="0" max="6" style={{ width: 56 }} value={c.dec ?? ''} placeholder="—" onChange={(e) => setCol(i, { dec: e.target.value === '' ? undefined : Number(e.target.value) })} /></td>
                     <td style={{ textAlign: 'center' }}><input type="checkbox" checked={!!c.sum} onChange={(e) => setCol(i, { sum: e.target.checked })} /></td>
                     <td style={{ whiteSpace: 'nowrap' }}>
                       <button className="btn sm" disabled={!i} onClick={() => moveCol(i, -1)}>↑</button>
@@ -385,10 +386,10 @@ function TemplateEditor({ id }) {
                   <span className="suffix-input"><input type="checkbox" style={{ flex: 'none' }} checked={!!t.table?.showTotal} onChange={(e) => setTable({ showTotal: e.target.checked })} />
                     <input value={t.table?.totalLabel ?? 'Cộng'} onChange={(e) => setTable({ totalLabel: e.target.value })} placeholder="Chữ ở ô tổng" /></span>
                   <small className="small">Cộng các cột có tích "Cộng tổng".</small></label>
-                <label className="field"><span>Số dòng tối thiểu (thêm dòng trống)</span><input type="number" min="0" value={t.table?.minRows || ''} onChange={(e) => setTable({ minRows: Number(e.target.value) || 0 })} /></label>
+                <label className="field"><span>Số dòng tối thiểu (thêm dòng trống)</span><NumInput min="0" value={t.table?.minRows || ''} onChange={(e) => setTable({ minRows: Number(e.target.value) || 0 })} /></label>
                 <label className="field"><span>Màu nền dòng tiêu đề</span><input type="color" value={t.table?.headBg || '#f2f2f2'} onChange={(e) => setTable({ headBg: e.target.value })} /></label>
                 <label className="field"><span>Màu chữ dòng tiêu đề</span><input type="color" value={t.table?.headColor || '#000000'} onChange={(e) => setTable({ headColor: e.target.value })} /></label>
-                <label className="field"><span>Cỡ chữ trong bảng (px)</span><input type="number" min="7" max="30" value={t.table?.fontSize || ''} placeholder="theo cỡ chữ chung" onChange={(e) => setTable({ fontSize: Number(e.target.value) || '' })} /></label>
+                <label className="field"><span>Cỡ chữ trong bảng (px)</span><NumInput min="7" max="30" value={t.table?.fontSize || ''} placeholder="theo cỡ chữ chung" onChange={(e) => setTable({ fontSize: Number(e.target.value) || '' })} /></label>
                 <label><input type="checkbox" checked={!!t.table?.noBorder} onChange={(e) => setTable({ noBorder: e.target.checked })} /> Không kẻ ô dọc (chỉ gạch dưới mỗi dòng)</label>
               </div>
             </div>
@@ -412,7 +413,7 @@ function TemplateEditor({ id }) {
                 ))}</tbody></table>
               <div className="toolbar" style={{ marginTop: 8 }}>
                 <button className="btn sm" onClick={() => set({ signs: [...signs, { title: '', note: '(Ký, ghi rõ họ tên)' }] })}>+ Thêm ô ký</button>
-                <label className="small">Khoảng trống để ký <input type="number" min="5" max="80" style={{ width: 70 }} value={t.signSpace || 22} onChange={(e) => set({ signSpace: Number(e.target.value) || 22 })} /> mm</label>
+                <label className="small">Khoảng trống để ký <NumInput min="5" max="80" style={{ width: 70 }} value={t.signSpace || 22} onChange={(e) => set({ signSpace: Number(e.target.value) || 22 })} /> mm</label>
               </div>
             </div>
           )}
@@ -425,14 +426,14 @@ function TemplateEditor({ id }) {
                 <label className="field"><span>Hướng giấy</span>
                   <Select value={t.orientation || 'portrait'} onChange={(e) => set({ orientation: e.target.value })}><option value="portrait">Dọc</option><option value="landscape">Ngang</option></Select></label>
                 {!PAPERS[t.paper] && <>
-                  <label className="field"><span>Rộng (mm)</span><input type="number" value={t.width || ''} onChange={(e) => set({ width: Number(e.target.value) || '' })} /></label>
-                  <label className="field"><span>Cao (mm)</span><input type="number" value={t.height || ''} onChange={(e) => set({ height: Number(e.target.value) || '' })} /></label>
+                  <label className="field"><span>Rộng (mm)</span><NumInput value={t.width || ''} onChange={(e) => set({ width: Number(e.target.value) || '' })} /></label>
+                  <label className="field"><span>Cao (mm)</span><NumInput value={t.height || ''} onChange={(e) => set({ height: Number(e.target.value) || '' })} /></label>
                 </>}
-                <label className="field"><span>Lề giấy (mm)</span><input type="number" min="0" max="40" value={t.margin ?? 12} onChange={(e) => set({ margin: e.target.value === '' ? '' : Number(e.target.value) })} /></label>
+                <label className="field"><span>Lề giấy (mm)</span><NumInput min="0" max="40" value={t.margin ?? 12} onChange={(e) => set({ margin: e.target.value === '' ? '' : Number(e.target.value) })} /></label>
                 <label className="field"><span>Phông chữ</span>
                   <Select value={t.fontFamily} onChange={(e) => set({ fontFamily: e.target.value })}>{FONTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></label>
-                <label className="field"><span>Cỡ chữ chung (px)</span><input type="number" min="7" max="30" value={t.fontSize || 13} onChange={(e) => set({ fontSize: Number(e.target.value) || 13 })} /></label>
-                <label className="field"><span>Giãn dòng</span><input type="number" step="0.05" min="1" max="3" value={t.lineHeight || 1.35} onChange={(e) => set({ lineHeight: Number(e.target.value) || 1.35 })} /></label>
+                <label className="field"><span>Cỡ chữ chung (px)</span><NumInput min="7" max="30" value={t.fontSize || 13} onChange={(e) => set({ fontSize: Number(e.target.value) || 13 })} /></label>
+                <label className="field"><span>Giãn dòng</span><NumInput step="0.05" min="1" max="3" value={t.lineHeight || 1.35} onChange={(e) => set({ lineHeight: Number(e.target.value) || 1.35 })} /></label>
               </div>
               <p className="small">Khi in, chọn đúng khổ giấy và tắt "Đầu trang và chân trang" (Headers and footers) trong hộp thoại in của trình duyệt.</p>
             </div>
