@@ -64,7 +64,13 @@ const isPhone = () => typeof window !== 'undefined' && (/Android|iPhone|iPad|iPo
 // Nút "📋 Copy thông tin cont" (+ "📤 Gửi tài xế" trên điện thoại: chữ + file phiếu hạ rỗng qua Zalo)
 export function ContShare({ c, plate, carrier, small = true }) {
   const [msg, setMsg] = useState('');
-  const text = () => contText(c, { plate, carrier, whName });
+  const companies = useCollection('companies').rows;
+  // Cont gửi trước khi có ô "Đơn vị xuất HĐ hạ rỗng" (hoặc thiếu MST) → lấy theo pháp nhân của cont trong danh mục Công ty
+  const text = () => {
+    const def = invOfCompany(c.invCode || c.company, companies);
+    const inv = c.invName ? { invName: c.invName, invTax: c.invTax || (def.invName === c.invName ? def.invTax : '') } : def;
+    return contText({ ...c, ...inv }, { plate, carrier, whName });
+  };
   const flash = (m) => { setMsg(m); setTimeout(() => setMsg(''), 2500); };
   const copy = async () => {
     const t = text();
