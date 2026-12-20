@@ -40,7 +40,7 @@ export function writeSecrets(tx, order, lines, secrets, by) {
 
 // Nghe các giá trị riêng tư mình được xem → Map số đơn → { head: {key: v}, lines: { no: {key: v} } }
 export function useOrderSecrets(type) {
-  const { isAdmin, email, role, allowed, salesOnly } = useApp();
+  const { isAdmin, email, role, allowed, salesOnly, planner } = useApp();
   const [docs, setDocs] = useState({});
   useEffect(() => {
     if (!allowed || !email || type === '__none__') { setDocs({}); return undefined; }
@@ -51,7 +51,9 @@ export function useOrderSecrets(type) {
         // Sale phụ trách xem giá trị (vd. Giá bán) trong đơn của mình
         ...(role === 'kinh_doanh' ? [query(col, where('salesSees', '==', true), where('sales', '==', email))] : []),
         // Sale quản trị: trường chỉ sale quản trị xem (vd. Giá mua)
-        ...(role === 'kinh_doanh' && !salesOnly ? [query(col, where('viewers', 'array-contains', 'sale_admin'))] : [])];
+        ...(role === 'kinh_doanh' && !salesOnly ? [query(col, where('viewers', 'array-contains', 'sale_admin'))] : []),
+        // Kế hoạch: trường có "Kế hoạch" trong Người được xem (vd. Giá mua)
+        ...(planner ? [query(col, where('viewers', 'array-contains', 'ke_hoach'))] : [])];
     const parts = {};
     const offs = sources.map((q, i) => onSnapshot(q, (snap) => {
       parts[i] = snap.docs.map((d) => ({ _id: d.id, ...d.data() }));
@@ -60,7 +62,7 @@ export function useOrderSecrets(type) {
       setDocs(all);
     }, () => { parts[i] = []; }));
     return () => offs.forEach((off) => off());
-  }, [isAdmin, email, role, allowed, type, salesOnly]);
+  }, [isAdmin, email, role, allowed, type, salesOnly, planner]);
   return useMemo(() => {
     const m = new Map();
     for (const s of Object.values(docs)) {

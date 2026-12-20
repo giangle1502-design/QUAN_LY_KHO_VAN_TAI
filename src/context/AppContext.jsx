@@ -115,21 +115,23 @@ export function AppProvider({ children }) {
   const canDesign = isAdmin || userDoc?.formDesigner === true;
   const hasRole = useCallback((...roles) => isAdmin || roles.includes(role), [isAdmin, role]);
   // Kinh doanh chỉ thấy đơn SO/PO có Sale phụ trách là mình (trừ người được cho xem đơn của mọi sale)
-  const salesOnly = role === 'kinh_doanh' && userDoc?.seeAllOrders !== true;
+  // Kế hoạch (LE 20/12/2026): vai trò Kinh doanh + tích "Kế hoạch" → xem mọi đơn như Sale quản trị, thấy giá mua (trường có 'ke_hoach')
+  const planner = role === 'kinh_doanh' && userDoc?.planner === true;
+  const salesOnly = role === 'kinh_doanh' && userDoc?.seeAllOrders !== true && !planner;
   // Trường chỉ người được chỉ định xem
   const saleAdmin = role === 'kinh_doanh' && !salesOnly;
   // Có bán hàng: vai trò Kinh doanh hoặc vai trò khác có tích "Cũng là Sale"
   const isSale = role === 'kinh_doanh' || userDoc?.isSale === true;
-  const seeField = useCallback((f) => canSeeField(f, { isAdmin, email, role, saleAdmin }), [isAdmin, email, role, saleAdmin]);
-  const seenFieldsOf = useCallback((key, ...others) => visibleFields(fieldsOf(key), { isAdmin, email, role, saleAdmin }, ...others), [fieldsOf, isAdmin, email, role, saleAdmin]);
+  const seeField = useCallback((f) => canSeeField(f, { isAdmin, email, role, saleAdmin, planner }), [isAdmin, email, role, saleAdmin, planner]);
+  const seenFieldsOf = useCallback((key, ...others) => visibleFields(fieldsOf(key), { isAdmin, email, role, saleAdmin, planner }, ...others), [fieldsOf, isAdmin, email, role, saleAdmin, planner]);
 
   const value = useMemo(() => ({
     user, email, role, isAdmin, isSuper, canDesign, allowed, myWarehouses, inMyWarehouses, canEdit, hasRole, myCarrier, myThreepl, myIdCard, carrierDoc, can3PL, userDoc,
     name: userDoc?.name || user?.displayName || email,
-    fieldConfig, fieldsOf, settings, salesOnly, isSale, seeField, seenFieldsOf, remotePrefs, fmtKey, whTick, bumpFormat: () => setFmtTick((t) => t + 1),
+    fieldConfig, fieldsOf, settings, salesOnly, planner, isSale, seeField, seenFieldsOf, remotePrefs, fmtKey, whTick, bumpFormat: () => setFmtTick((t) => t + 1),
     loading: user === undefined || (!!user && userDoc === undefined && !isSuper),
     logout: () => signOut(auth),
-  }), [user, email, role, isAdmin, canDesign, allowed, myWarehouses, inMyWarehouses, canEdit, hasRole, myCarrier, myThreepl, myIdCard, carrierDoc, can3PL, userDoc, fieldConfig, fieldsOf, settings, isSuper, salesOnly, isSale, seeField, seenFieldsOf, remotePrefs, fmtKey, fmtTick, whTick]);
+  }), [user, email, role, isAdmin, canDesign, allowed, myWarehouses, inMyWarehouses, canEdit, hasRole, myCarrier, myThreepl, myIdCard, carrierDoc, can3PL, userDoc, fieldConfig, fieldsOf, settings, isSuper, salesOnly, planner, isSale, seeField, seenFieldsOf, remotePrefs, fmtKey, fmtTick, whTick]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -98,10 +98,10 @@ const sortMua = (fs) => {
 export default function SOForm({ type = 'SO', order, onClose, draft }) {
   const cfg = CFG[type];
   const sto = type === 'STO';
-  const { email, name, fieldsOf, isAdmin, hasRole, role, salesOnly, isSale } = useApp();
+  const { email, name, fieldsOf, isAdmin, hasRole, role, salesOnly, planner, isSale } = useApp();
   // Chỉ các trường người dùng được xem (trường riêng tư, công thức dùng trường riêng tư bị ẩn).
   // Trường "sale phụ trách xem được" (vd. Giá bán): sale chỉ nhập / xem trong đơn của mình
-  const me = { isAdmin, email, role, saleAdmin: role === 'kinh_doanh' && !salesOnly, ownSale: order ? order.sales === email : role === 'kinh_doanh' };
+  const me = { isAdmin, email, role, saleAdmin: role === 'kinh_doanh' && !salesOnly, planner, ownSale: order ? order.sales === email : role === 'kinh_doanh' };
   // PO (LE 14/12/2026): form giống sheet MUA → các trường thông tin nhập khẩu (cột sheet MUA) luôn hiện trên form
   const headFields = visibleFields(fieldsOf(cfg.head), me, fieldsOf(cfg.line)).filter((f) => !f.hidden || (type === 'PO' && f.grid));
   // SO: kho xuất không bắt buộc, không mặc định, không tự lấy theo liên kết (đến ngày giao mới biết hàng ở kho nào → chọn ở phiếu xuất)

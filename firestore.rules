@@ -529,7 +529,9 @@ service cloud.firestore {
     // Thủ kho chỉ cập nhật "đã giao/nhận" khi ghi phiếu kho mới gắn đơn đó
     function orderMgr() { return hasRole('kinh_doanh') || hasRole('ke_toan'); }
     // Kinh doanh chỉ thấy / sửa đơn có Sale phụ trách là mình (trừ người được tích "xem đơn của mọi sale")
-    function salesOnly() { return hasRole('kinh_doanh') && profile().get('seeAllOrders', false) != true; }
+    // Sale quản trị hoặc Kế hoạch (tích "Kế hoạch", LE 20/12/2026): xem dữ liệu của mọi sale
+    function seeAllSale() { return profile().get('seeAllOrders', false) == true || profile().get('planner', false) == true; }
+    function salesOnly() { return hasRole('kinh_doanh') && !seeAllSale(); }
     function mySale(d) { return !salesOnly() || d.get('sales', '') == me(); }
     function movementForOrder(mid, oid) {
       return ((!exists(mvPath(mid)) && existsAfter(mvPath(mid)) && getAfter(mvPath(mid)).data.createdBy == me())
@@ -626,7 +628,9 @@ service cloud.firestore {
       return isAdmin() || me() in d.viewers || (isActive() && profile().get('role', '') in d.viewers)
         || (d.get('salesSees', false) == true && d.get('sales', '') == me() && hasRole('kinh_doanh'))
         // Sale quản trị (kinh doanh được xem đơn của mọi sale)
-        || ('sale_admin' in d.viewers && hasRole('kinh_doanh') && profile().get('seeAllOrders', false) == true);
+        || ('sale_admin' in d.viewers && hasRole('kinh_doanh') && seeAllSale())
+        // Kế hoạch: trường có "Kế hoạch" trong Người được xem (vd. Giá mua)
+        || ('ke_hoach' in d.viewers && hasRole('kinh_doanh') && profile().get('planner', false) == true);
     }
     match /orderSecrets/{id} {
       allow read: if isOffice() && seesSecret(resource.data);
@@ -641,8 +645,8 @@ service cloud.firestore {
 
     // ==== Sale control: khách đang tiếp cận (prospects), hoạt động chăm sóc khách (activities) ====
     // Sale chỉ đọc / sửa bản ghi của mình (owner); sale quản lý (Kinh doanh xem đơn của mọi sale), quản trị, kế toán đọc tất cả
-    function saleAll() { return isAdmin() || hasRole('ke_toan') || (hasRole('kinh_doanh') && profile().get('seeAllOrders', false) == true); }
-    function saleEdit() { return isAdmin() || (hasRole('kinh_doanh') && profile().get('seeAllOrders', false) == true); }
+    function saleAll() { return isAdmin() || hasRole('ke_toan') || (hasRole('kinh_doanh') && seeAllSale()); }
+    function saleEdit() { return isAdmin() || (hasRole('kinh_doanh') && seeAllSale()); }
     function isSale() { return isAdmin() || hasRole('kinh_doanh'); }
     match /prospects/{id} {
       allow read: if isStaff() && (saleAll() || resource.data.owner == me());

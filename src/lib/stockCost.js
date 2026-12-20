@@ -20,11 +20,11 @@ const lotKey = (item, lot) => `${item}|${String(lot || '').trim().toUpperCase()}
 export const COST_SRC = { po: 'Theo dòng PO', lot: 'Theo lot nhập từ PO', avg: 'Bình quân mã hàng theo pháp nhân', item: 'Bình quân mã hàng' };
 
 export function useStockCost() {
-  const { isAdmin, email, role, salesOnly } = useApp();
+  const { isAdmin, email, role, salesOnly, planner } = useApp();
   const money = useOrderMoney('PO');
   // Chỉ người xem được trường giá / thành tiền của PO (sale chỉ được xem giá đơn mình phụ trách thì không tính)
   const canSee = useMemo(() => {
-    const me = { isAdmin, email, role, saleAdmin: role === 'kinh_doanh' && !salesOnly };
+    const me = { isAdmin, email, role, saleAdmin: role === 'kinh_doanh' && !salesOnly, planner };
     const fs = [money.priceKey, money.amountKey].filter(Boolean).map((k) => money.lineSeen.find((f) => f.key === k)).filter(Boolean);
     return fs.length > 0 && fs.every((f) => !isPrivate(f) || isViewer(f, me));
   }, [isAdmin, email, role, salesOnly, money.priceKey, money.amountKey, money.lineSeen]);

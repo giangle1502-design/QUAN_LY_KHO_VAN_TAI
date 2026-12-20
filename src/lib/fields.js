@@ -191,7 +191,10 @@ export function fillEmptyLinks(fields, row, recFor) {
 export const isPrivate = (f) => !!(f.custom && (f.viewers?.length || f.salesSees) && f.type !== 'formula');
 // 'sale_admin' = Sale quản trị (kinh doanh được tích "xem đơn của mọi sale"), vd. chỉ sale quản trị xem Giá mua
 export const SALE_ADMIN = 'sale_admin';
-export const isViewer = (f, me) => !!(me.isAdmin || f.viewers?.includes(me.email) || f.viewers?.includes(me.role) || (me.saleAdmin && f.viewers?.includes(SALE_ADMIN)));
+// 'ke_hoach' = người dùng tích "Kế hoạch" (vai trò Kinh doanh): mua – bán – phân bổ, xem giá mua (LE 20/12/2026)
+export const PLANNER = 'ke_hoach';
+export const isViewer = (f, me) => !!(me.isAdmin || f.viewers?.includes(me.email) || f.viewers?.includes(me.role) || (me.saleAdmin && f.viewers?.includes(SALE_ADMIN))
+  || (me.planner && f.viewers?.includes(PLANNER)));
 export function canSeeField(f, me) {
   if (!isPrivate(f) || isViewer(f, me)) return true;
   return !!(f.salesSees && me.role === 'kinh_doanh' && me.ownSale !== false);
