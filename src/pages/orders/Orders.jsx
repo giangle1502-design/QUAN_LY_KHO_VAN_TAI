@@ -1,3 +1,4 @@
+import CompleteShortButton from './CompleteShort';
 import PrintBtn from '../../components/PrintBtn';
 import WhBadge from '../../components/WhBadge';
 import { printsLabels, whFullNames } from '../../lib/whGroups';
@@ -682,6 +683,7 @@ function OrderDetail({ o, onClose, onEdit }) {
           {isOpen && o.type === 'SO' && <Link className="btn primary" to={`/du-kien-xuat?so=${o.id}`}>📝 Lập DO (lệnh giao hàng)</Link>}
           {isOpen && <input placeholder="Lý do đóng / hủy" value={reason} onChange={(e) => setReason(e.target.value)} />}
           {isOpen && <button className="btn" disabled={!reason.trim() || busy} onClick={() => act('close')} title="Không giao/nhận tiếp phần còn lại">Đóng đơn</button>}
+          {isOpen && sto && <CompleteShortButton kind="STO" o={o} sm={false} />}
           {isOpen && x.done === 0 && <button className="btn danger" disabled={!reason.trim() || busy} onClick={() => act('cancel')}>Hủy đơn</button>}
           {['closed', 'cancelled'].includes(o.status) && <button className="btn" disabled={busy} onClick={() => act('reopen')}>Mở lại đơn</button>}
         </div>
