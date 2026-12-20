@@ -2053,6 +2053,7 @@ export function LocationSelect({ value, onChange, locations, exclude, wh, item, 
   const [autoErr, setAutoErr] = useState('');
   // Vị trí đang chọn thuộc khách này (mặc định, "Mã KH - …", hoặc vị trí có trường partner = khách) → giữ; khác (đổi khách, trống) → về mặc định
   const valueOfParty = !!value && (value === autoCode || String(value).toUpperCase().startsWith(`${pCode.toUpperCase()}${PARTY_SEP}`)
+    || (!!autoCode && String(value).toUpperCase().startsWith(`${autoCode.toUpperCase()}${PARTY_SEP}`))
     || locOfParty(locations.find((x) => x.code === value), pCode));
   useEffect(() => {
     if (!autoCode) return;
@@ -2093,7 +2094,7 @@ export function LocationSelect({ value, onChange, locations, exclude, wh, item, 
   if (byParty && autoLoc) {
     if (!pCode) return <span className="small">-- Chọn khách / NCC trước --</span>;
     return <>
-      <div className="cell-add" title={`Mặc định ${autoCode} (hàng để tại kho của khách). Hàng để chỗ khác: chọn hoặc bấm + thêm vị trí`}>{sel}<PartyLocAdd whCode={whCode} party={pCode} locations={locations} onAdded={onChange} /></div>
+      <div className="cell-add" title={`Mặc định ${autoCode} (hàng để tại kho của khách). Hàng để chỗ khác: chọn hoặc bấm + thêm vị trí`}>{sel}<PartyLocAdd whCode={whCode} party={pCode} prefix={autoCode} locations={locations} onAdded={onChange} /></div>
       {autoErr && <small className="small" style={{ color: 'var(--red)', display: 'block' }}>{autoErr}</small>}
     </>;
   }
@@ -2106,7 +2107,8 @@ export function LocationSelect({ value, onChange, locations, exclude, wh, item, 
 }
 
 // Thêm nhanh vị trí "Mã NCC - Vị trí" ngay trên phiếu nhập (Kho Mua nội địa): chỉ gõ phần vị trí, mã NCC / khách lấy từ phiếu
-function PartyLocAdd({ whCode, party, locations, onAdded }) {
+// prefix (KHO KHÁCH HÀNG, LE 20/12/2026): vị trí thêm có dạng "Mã kho - Mã KH - Vị trí", VD KHOKHACHHANG - BBDD - KHO A
+function PartyLocAdd({ whCode, party, prefix, locations, onAdded }) {
   const { email, hasRole } = useApp();
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState('');
@@ -2117,7 +2119,7 @@ function PartyLocAdd({ whCode, party, locations, onAdded }) {
     const p = pos.trim().replace(/\s+/g, ' ');
     if (!p) return setErr('Nhập tên vị trí');
     if (/[/]/.test(p) || p.includes('__')) return setErr('Vị trí không được có dấu / hoặc __');
-    const code = partyLocCode(party, p);
+    const code = prefix ? `${prefix}${PARTY_SEP}${p}` : partyLocCode(party, p);
     if (locations.some((x) => x.code.toUpperCase() === code.toUpperCase())) { onAdded(locations.find((x) => x.code.toUpperCase() === code.toUpperCase()).code); setOpen(false); setPos(''); return null; }
     setBusy(true); setErr('');
     try {
@@ -2132,7 +2134,7 @@ function PartyLocAdd({ whCode, party, locations, onAdded }) {
   if (!open) return <button type="button" className="btn sm quick-add" title={`Thêm vị trí mới cho ${party}`} onClick={() => setOpen(true)}>+</button>;
   return (
     <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }} onClick={(e) => e.stopPropagation()}>
-      <b className="mono">{party}{PARTY_SEP}</b>
+      <b className="mono">{prefix || party}{PARTY_SEP}</b>
       <input autoFocus value={pos} placeholder="Vị trí mới, VD KHO1" style={{ width: 130 }} onChange={(e) => setPos(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } }} />
       <button type="button" className="btn sm primary" disabled={busy} onClick={save}>Thêm</button>
@@ -2216,7 +2218,7 @@ export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap
         {(() => { const o = otherItemsAt(locations.find((x) => x.code === l.location), l.item); return o && <small className="small" style={{ color: 'var(--amber)' }}>⚠ Vị trí {l.location} đang chứa mã khác: {o.join(', ')}</small>; })()}
         {/* Phiếu nhập ghi tồn ngay khi lưu: kho chưa chọn / kho chưa khai báo vị trí thì nói rõ cách làm */}
         {wh === '' && <small className="small" style={{ color: 'var(--amber)' }}>Chọn kho nhập ở ô Kho phía trên trước</small>}
-        {wh && party !== undefined && autoPartyLoc(wh) && <small className="small">Kho {locWh(wh)}: hàng để tại kho của khách thì giữ vị trí mặc định{party ? <> <b>{autoPartyLocCode(wh, party)}</b></> : ''}; hàng để chỗ khác thì chọn hoặc bấm + thêm vị trí <b>{party || 'Mã KH'}{PARTY_SEP}Vị trí</b></small>}
+        {wh && party !== undefined && autoPartyLoc(wh) && <small className="small">Kho {locWh(wh)}: hàng để tại kho của khách thì giữ vị trí mặc định{party ? <> <b>{autoPartyLocCode(wh, party)}</b></> : ''}; hàng để chỗ khác thì chọn hoặc bấm + thêm vị trí <b>{party ? autoPartyLocCode(wh, party) : `${locWh(wh)}${PARTY_SEP}Mã KH`}{PARTY_SEP}Vị trí</b></small>}
         {wh && party !== undefined && locByParty(wh) && !autoPartyLoc(wh) && <small className="small">Kho {locWh(wh)}: vị trí theo NCC / khách, dạng <b>{party || 'Mã NCC'}{PARTY_SEP}Vị trí</b>{party ? ' · bấm + để thêm vị trí mới' : ''}</small>}
         {wh && !locations.length && <small className="small" style={{ color: 'var(--amber)' }}>Kho {wh}{locWh(wh) !== wh ? ` (kho chung ${locWh(wh)})` : ''} chưa có vị trí nào: bấm + để thêm</small>}
         {l.toBlock && !locations.find((x) => x.code === l.location)?.blockStock && <small className="small" style={{ color: 'var(--amber)' }}>Hàng khách trả hư hỏng / cần kiểm tra: nên để ở vị trí 🚫 khu hàng block{locations.some((x) => x.blockStock) ? '' : ' (kho chưa có, tích "Khu hàng block" ở Vị trí lưu trữ)'}</small>}
