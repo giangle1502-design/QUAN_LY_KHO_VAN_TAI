@@ -3,6 +3,10 @@
     "api/help-ask.js": {
       "includeFiles": ".env.production",
       "maxDuration": 60
+    },
+    "api/drive.js": {
+      "includeFiles": ".env.production",
+      "maxDuration": 30
     }
   },
   "rewrites": [

@@ -20,6 +20,7 @@ import { usePref } from '../lib/prefs';
 import DynamicFilterPanel, { AdvButton, activeConds, applyFilter, EMPTY_FILTER } from '../components/DynamicFilterPanel';
 import { matchType, readPartnerSales, SALE_COLS, syncFromCatalog, syncPartnersToRoles } from '../lib/partners';
 import { PriceQuoteButtons } from '../components/PriceQuote';
+import { ItemDriveButton } from '../components/ItemDrive';
 import { ColumnPicker } from '../components/FormTools';
 import { ViewPresets, useTableTools } from '../components/TableTools';
 import { dragHeadProps, orderCols } from '../lib/colOrder';
@@ -256,7 +257,7 @@ function Catalog({ cat }) {
                   <td className="stt" title={missingOf(r).length ? 'Còn thiếu: ' + missingOf(r).map((f) => f.label).join(', ') : undefined}>
                     {i + 1}{missingOf(r).length ? <span style={{ color: 'var(--amber)' }}> ⚠</span> : null}
                   </td>
-                  <td className="row-act"><RowOpen edit={app.canEdit(cat, r)} onClick={() => setEditing(r)} /></td>
+                  <td className="row-act"><RowOpen edit={app.canEdit(cat, r)} onClick={() => setEditing(r)} />{cat.key === 'items' && <> <ItemDriveButton item={r} canEdit={app.canEdit(cat, r)} /></>}</td>
                   {viewCols.map(({ f }) => <td key={f.key} className={NUMERIC_TYPES.includes(f.type) ? 'num' : f.type === 'textarea' ? '' : 'nowrap'}><Cell f={f} r={r} /></td>)}
                 </tr>
               ))}
