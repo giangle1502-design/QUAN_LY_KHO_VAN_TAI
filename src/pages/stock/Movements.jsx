@@ -50,6 +50,18 @@ const STEP_FILTERS = [['', 'Mọi tình trạng'], ['doing', 'Đang làm (chưa 
 // Gộp các phiếu xuất đã lập riêng (cùng khách, cùng kho / kho chung) thành 1 phiếu gộp: in chung 1 phiếu soạn, 1 phiếu giao.
 // Không đổi tồn, không đổi đơn: chỉ ghi chung mã gộp (groupId) như phiếu xuất 1 xe nhiều đơn
 const canGroupOut = (m) => m.type === 'out' && m.status !== 'cancelled';
+// Tick để in ở thanh trên (LE 20/12/2026: cột nút in nằm cuối bảng phải kéo ngang)
+const canPick = (m) => m.status !== 'cancelled' && ['in', 'out'].includes(m.type);
+// Nút in của 1 phiếu (cột đầu bảng + thanh phiếu đã chọn). full = thêm Phiếu đề nghị kho ngoài
+function printBtns(m, full = false) {
+  if (m.status === 'cancelled') return null;
+  if (m.status === 'pending') return <Link className="btn sm" to={`/kho/nhan-hang/${m.id}`}>📥 Nhận hàng</Link>;
+  const req = (full || sendsRequest(m.warehouse)) && ['in', 'out'].includes(m.type)
+    ? <> <Link className="btn sm" to={`/kho/phieu/${m.id}/de-nghi`} target="_blank" title="Phiếu đề nghị cho kho thuê ngoài (Sotrans, Linh Phát…)">📨 Đề nghị</Link></> : null;
+  if (m.type === 'out') return <><PrintBtn m={m} kind="soan">📋 Soạn hàng</PrintBtn> <PrintBtn m={m} kind="px">🖨 Phiếu xuất</PrintBtn>{req}</>;
+  if (m.type === 'in') return <>{printsLabels(m.warehouse) ? <PrintBtn m={m} kind="nhan">🏷️ In nhãn</PrintBtn> : <Link className="btn sm" to={`/kho/phieu/${m.id}/in`} target="_blank">🖨 Phiếu nhập</Link>}{req}</>;
+  return null;
+}
 async function groupOutSlips(sel, user) {
   // Phiếu đã thuộc phiếu gộp khác: lấy luôn các phiếu con của gộp đó
   const gids = [...new Set(sel.map((m) => m.groupId).filter(Boolean))];
@@ -228,11 +240,21 @@ export default function Movements() {
         {palTodo.length > 0 && fStep !== 'palletType' && <button className="btn" style={{ borderColor: 'var(--amber, #d97706)' }} onClick={() => setFStep('palletType')} title="Phiếu nhập hàng Kiện đã lưu trước để in nhãn, chưa chọn pallet gỗ / nhựa / Kiện và số pallet">⚠ {palTodo.length} phiếu nhập chưa chọn loại pallet</button>}
       </div>
       <ErrorBox error={error} />
-      {isAdmin && picked.size > 0 && (
-        <div className={grpErr ? 'warn-box' : 'hint'} style={{ marginBottom: 8, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span>Đã chọn <b>{picked.size}</b> phiếu{grpErr ? `: ${grpErr}` : picked.size < 2 ? ': chọn thêm phiếu xuất cùng khách, cùng kho để gộp' : ''}</span>
-          <button className="btn primary sm" disabled={!!grpErr || picked.size < 2 || grpBusy} onClick={doGroup}>🔗 Gộp {picked.size} phiếu xuất thành 1</button>
-          <button className="btn sm" onClick={() => setPicked(new Set())}>Bỏ chọn</button>
+      {picked.size > 0 && (
+        <div className="hint" style={{ marginBottom: 8 }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span>Đã chọn <b>{picked.size}</b> phiếu: in ngay ở đây, không cần kéo sang phải</span>
+            {isAdmin && <button className="btn primary sm" disabled={!!grpErr || picked.size < 2 || grpBusy} onClick={doGroup}
+              title={grpErr || (picked.size < 2 ? 'Chọn thêm phiếu xuất cùng khách, cùng kho để gộp' : '')}>🔗 Gộp {picked.size} phiếu xuất thành 1</button>}
+            <button className="btn sm" onClick={() => setPicked(new Set())}>Bỏ chọn</button>
+          </div>
+          {isAdmin && grpErr && <div className="small" style={{ color: 'var(--red, #c62828)' }}>{grpErr}</div>}
+          <table className="compact" style={{ marginTop: 6, width: 'auto' }}><tbody>
+            {pickedRows.map((m) => (
+              <tr key={m.id}><td className="mono nowrap"><b>{m.id}</b></td><td className="small">{m.partyName || m.partyCode || m.warehouse}</td>
+                <td className="nowrap">{printBtns(m, true)}</td></tr>
+            ))}
+          </tbody></table>
         </div>
       )}
       {grpMsg && (
@@ -243,34 +265,32 @@ export default function Movements() {
       <div className="table-wrap">
         {!list.length ? <Empty /> : (
           <table>
-            <thead><tr>{isAdmin && <th title="Tích các phiếu xuất cùng khách, cùng kho để gộp in chung 1 phiếu soạn" style={{ width: 28 }} />}<th className="row-act"></th>
-              {shown.map((c) => <th key={c.key} className={(c.num ? 'num ' : '') + 'col-drag'} title={c.title || 'Kéo thả tiêu đề để đổi thứ tự cột'} {...dragHeadProps(c.key, colKeys, setColOrder)}>{c.label}</th>)}<th className="nowrap"><PrintLegend /></th></tr></thead>
+            <thead><tr><th title="Tích phiếu để in phiếu soạn / phiếu giao hàng ở thanh trên (quản trị: gộp phiếu xuất cùng khách)" style={{ width: 28 }} /><th className="row-act"></th>
+              <th className="nowrap"><PrintLegend /></th>
+              {shown.map((c) => <th key={c.key} className={(c.num ? 'num ' : '') + 'col-drag'} title={c.title || 'Kéo thả tiêu đề để đổi thứ tự cột'} {...dragHeadProps(c.key, colKeys, setColOrder)}>{c.label}</th>)}</tr></thead>
             <tbody>
               {view.map(({ m, rev }) => {
                 if (rev) return (
                   <tr key={m.id + '#rev'} style={{ background: 'var(--red-bg, #fff5f5)' }}>
-                    {isAdmin && <td />}<td className="row-act"><RowOpen edit={false} onClick={() => setOpen(m.id)} /></td>
-                    {shown.map((c) => <td key={c.key} className={c.cls}>{c.rev ? c.rev(m) : ''}</td>)}<td></td>
+                    <td /><td className="row-act"><RowOpen edit={false} onClick={() => setOpen(m.id)} /></td><td></td>
+                    {shown.map((c) => <td key={c.key} className={c.cls}>{c.rev ? c.rev(m) : ''}</td>)}
                   </tr>
                 );
                 const canE = canEditSlip(m, { isAdmin, hasRole, inMyWarehouses });
                 return (
                 <tr key={m.id} style={{ opacity: m.status === 'cancelled' ? 0.6 : 1 }}>
-                  {isAdmin && <td onClick={(e) => e.stopPropagation()}>{canGroupOut(m) && <input type="checkbox" checked={picked.has(m.id)} onChange={() => togglePick(m.id)} title="Chọn để gộp phiếu xuất" />}</td>}
+                  <td onClick={(e) => e.stopPropagation()}>{canPick(m) && <input type="checkbox" checked={picked.has(m.id)} onChange={() => togglePick(m.id)} title="Chọn để in ở thanh trên (quản trị: gộp phiếu xuất)" />}</td>
                   <td className="row-act nowrap"><RowOpen edit={false} onClick={() => setOpen(m.id)} />{canE && <RowOpen label="✏" title="Sửa phiếu: mã hàng, lot, vị trí, số lượng…" onClick={() => setEditId(m.id)} />}</td>
+                  <td className="nowrap" onClick={(e) => e.stopPropagation()}>{printBtns(m)}</td>
                   {shown.map((c) => <td key={c.key} className={c.cls} title={c.tip ? c.tip(m) : undefined}>{c.render(m)}</td>)}
-                  <td className="nowrap" onClick={(e) => e.stopPropagation()}>{m.status === 'cancelled' ? null
-                    : m.status === 'pending' ? <Link className="btn sm" to={`/kho/nhan-hang/${m.id}`}>📥 Nhận hàng</Link>
-                    : m.type === 'in' && printsLabels(m.warehouse) ? <PrintBtn m={m} kind="nhan">🏷️ In nhãn</PrintBtn>
-                    : m.type === 'out' ? <><PrintBtn m={m} kind="soan">📋 Soạn hàng</PrintBtn> <PrintBtn m={m} kind="px">🖨 Phiếu xuất</PrintBtn></> : null}</td>
                 </tr>
                 );
               })}
             </tbody>
             <tfoot className="sticky-foot"><tr>
-              <td colSpan={isAdmin ? 2 : 1} className="nowrap">Tổng</td>
+              <td colSpan={3} className="nowrap">Tổng</td>
               {shown.map((c, i) => <td key={c.key} className={c.num ? 'num nowrap' : 'nowrap'}>{c.key === 'kg' || c.key === 'bags' ? totCell(c.key)
-                : i === 0 ? <>{fmtInt(totals.slips)} phiếu{totals.cancelled ? <span className="small"> ({fmtInt(totals.cancelled)} đã hủy)</span> : null}</> : ''}</td>)}<td></td>
+                : i === 0 ? <>{fmtInt(totals.slips)} phiếu{totals.cancelled ? <span className="small"> ({fmtInt(totals.cancelled)} đã hủy)</span> : null}</> : ''}</td>)}
             </tr></tfoot>
           </table>
         )}

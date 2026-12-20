@@ -1551,3 +1551,7 @@ table.isp-table tr.isp-sum td { border-top: 1px dashed var(--line); }
 .req-in-foot { width: 300px; margin: 22px 20px 0 auto; text-align: center; }
 .req-stamp { height: 120px; display: flex; align-items: center; justify-content: center; }
 .req-stamp img { max-height: 120px; max-width: 160px; }
+@media print {
+  .fit-box { width: auto !important; height: auto !important; overflow: visible !important; }
+  .fit-box-in { width: auto !important; transform: none !important; }
+}

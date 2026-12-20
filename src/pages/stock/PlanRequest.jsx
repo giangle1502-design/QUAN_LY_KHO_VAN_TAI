@@ -7,6 +7,7 @@ import { today } from '../../lib/utils';
 import { addDays, weekStart } from '../sale/debt/shim';
 import { CloseButton, ErrorBox } from '../../components/ui';
 import Select from '../../components/Select';
+import FitBox from '../../components/FitBox';
 import MultiPick from '../../components/MultiPick';
 import { CopyImageButton } from '../sale/debt/PeriodReport';
 import { InRequestSheet, packText } from './PrintRequest';
@@ -144,9 +145,11 @@ function PlanPage({ p, co, whName }) {
   return (
     <div style={{ margin: '16px auto', maxWidth: 1300 }}>
       <style>{'@page { size: A4 landscape; margin: 10mm; }'}</style>
-      <div ref={ref} className="print-page req-page" style={{ minHeight: 0, pageBreakAfter: 'always', background: '#fff' }}>
-        <InRequestSheet co={co} whName={whName} date={p.date} rows={p.rows} />
-      </div>
+      <FitBox width={1120}>
+        <div ref={ref} className="print-page req-page" style={{ minHeight: 0, pageBreakAfter: 'always', background: '#fff', maxWidth: 'none' }}>
+          <InRequestSheet co={co} whName={whName} date={p.date} rows={p.rows} />
+        </div>
+      </FitBox>
       <div className="no-print" style={{ textAlign: 'center', marginTop: 6 }}><CopyImageButton target={ref} fileName={`De_nghi_nhap_${co?.code || ''}_${p.wh}_${p.date}`} /></div>
     </div>
   );
