@@ -166,11 +166,14 @@ function Form({ type }) {
   const [source, setSource] = useState(type === 'in' ? ({ sto: 'STO', so: 'SO', po: 'PO', drt: 'DRT' }[params.get('src')] || 'direct') : '');
   // Hàng thu hồi (nhập trả về theo SO, MVT 651): giao vận tải đi lấy hàng ở khách (điểm nhận = mã giao của khách)
   const [ret, setRet] = useState({ carrier: '', ship: '', date: '', plate: '' });
-  const [head, setHead] = useState({ refNo: '', company: opCo, date: vnDate(), tripId: params.get('trip') || '', orderId: params.get('order') || '', partyCode: '', partyName: '', shipCode: '', reason: '', note: '', ...IN_TRANSPORT });
+  // Phiếu xuất không mặc định công ty nhớ lần trước (LE 20/12/2026: SO PLAC lập PX bị VAPC → lấy sai tồn): công ty theo SO / DO, hoặc người lập tự chọn
+  const [head, setHead] = useState({ refNo: '', company: type === 'out' ? '' : opCo, date: vnDate(), tripId: params.get('trip') || '', orderId: params.get('order') || '', partyCode: '', partyName: '', shipCode: '', reason: '', note: '', ...IN_TRANSPORT });
   // Kho pháp nhân (VD VAP-Cảng → VAP): chọn kho tự điền công ty chủ hàng khi phiếu chưa theo đơn
   useEffect(() => {
     const c = companyOfWh(whCode);
     if (!c || head.orderId || head.company === c || (anyGrp && head.company)) return;
+    // Phiếu xuất theo đơn / DO: công ty luôn theo đơn, không tự đổi theo pháp nhân chính của kho (kho dùng chung VD VAPD → VAPC)
+    if (type === 'out' && (params.get('order') || params.get('plan') || params.get('plans'))) return;
     setHead((h) => ({ ...h, company: c })); setOpCo(c); setCrossCo(false);
   }, [whCode]); // eslint-disable-line react-hooks/exhaustive-deps
   const vehicles = useCollection('vehicles').rows;
@@ -955,6 +958,7 @@ function Form({ type }) {
     setErr('');
     if (!wh) return setErr(type === 'out' ? 'Chọn kho xuất ở từng mã hàng (ô Kho cạnh mã hàng trong bảng Hàng xuất).' : 'Chọn kho.');
     if (type === 'in' && !head.company) return setErr('Chọn công ty chủ hàng.');
+    if (type === 'out' && !head.company) return setErr('Chọn Công ty xuất (pháp nhân xuất hóa đơn) — phiếu xuất không còn mặc định công ty.');
     if (type === 'in' && ['PO', 'direct'].includes(source) && !buysInto(wh.code))
       return setErr(`Kho ${wh.code} không nhận hàng mua. Hàng mua (PO, nhập trực tiếp) chỉ nhập vào: ${buyWhText()}. Kho này nhập bằng chuyển kho (STO) hoặc khách trả hàng.`);
     if (type === 'in' && source === 'direct' && !head.partyCode.trim()) return setErr('Chọn nhà cung cấp (bấm + để thêm nhà cung cấp mới).');
@@ -1331,6 +1335,12 @@ function Form({ type }) {
         <Field label="Công ty xuất (pháp nhân xuất hóa đơn)" help="Phiếu giao hàng mang tên công ty này. Kho chung: ưu tiên tồn công ty này, thiếu mới lấy pháp nhân khác (chuyển pháp nhân). Kho riêng: chỉ tồn công ty này (bật Lấy tồn công ty cùng chủ để chuyển pháp nhân)">
           <CompanyPicker value={head.company} allowAll={false}
             onChange={(v) => { setOpCo(v); setCrossCo(false); setHead((h) => ({ ...h, company: v })); setLines([stockLine()]); if (order && outWh) setAutoFill(order.id); }} />
+          {order?.company && head.company && head.company !== order.company && (
+            <div className="small" style={{ color: 'var(--red)', marginTop: 4 }}>
+              ⚠ Đơn {order.id} thuộc <b>{order.company}</b>, phiếu đang chọn <b>{head.company}</b> → tồn sẽ lấy của {head.company}.{' '}
+              <button type="button" className="btn sm" onClick={() => { setOpCo(order.company); setCrossCo(false); setHead((h) => ({ ...h, company: order.company })); setLines([stockLine()]); if (outWh) setAutoFill(order.id); }}>Về {order.company}</button>
+            </div>
+          )}
         </Field>
         <Field label="Kho xuất" help="Chọn Kho chung (VD Kho Đức Hòa) để lấy hàng của mọi pháp nhân trong kho trên 1 phiếu: kho riêng tự theo dòng tồn đã chọn, dòng khác pháp nhân xuất hóa đơn tự tạo chuyển pháp nhân khi lưu. Để trống: chọn kho ở từng mã hàng">
           <Select value={outWh} className={outWh || Object.keys(itemWh).length ? '' : 'need'} onChange={(e) => changeWh(e.target.value)}>
