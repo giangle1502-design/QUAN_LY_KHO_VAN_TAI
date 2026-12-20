@@ -6,6 +6,7 @@ import { useApp } from '../../context/AppContext';
 import { fmtNum, normPlate } from '../../lib/utils';
 import { loadGroupMovement } from '../../lib/printData';
 import { groupOf } from '../../lib/whGroups';
+import FitBox from '../../components/FitBox';
 import { SlipQr } from '../../lib/qr';
 import { CopyImageButton } from '../sale/debt/PeriodReport';
 
@@ -96,9 +97,11 @@ function RequestPage({ m, co, lines, ctx, myName }) {
           ⚠ Thiếu {miss.join(', ')}: kho ngoài sẽ không xuất hàng. Vận tải chỉ định xe / tài xế ở Shipment rồi mở lại phiếu này.</div> : null;
       })()}
       {m.type !== 'out' && <style>{'@page { size: A4 landscape; margin: 10mm; }'}</style>}
-      <div ref={ref} className="print-page req-page" style={{ minHeight: 0, pageBreakAfter: 'always' }}>
-        {m.type === 'out' ? <OutBody m={m} co={co} lines={lines} ctx={ctx} whName={whName} myName={myName} /> : <InBody m={m} co={co} lines={lines} ctx={ctx} whName={whName} />}
-      </div>
+      <FitBox width={m.type === 'out' ? 820 : 1120}>
+        <div ref={ref} className="print-page req-page" style={{ minHeight: 0, pageBreakAfter: 'always', maxWidth: 'none' }}>
+          {m.type === 'out' ? <OutBody m={m} co={co} lines={lines} ctx={ctx} whName={whName} myName={myName} /> : <InBody m={m} co={co} lines={lines} ctx={ctx} whName={whName} />}
+        </div>
+      </FitBox>
       <div className="no-print" style={{ textAlign: 'center', marginTop: 6 }}><CopyImageButton target={ref} fileName={file} /></div>
     </div>
   );
