@@ -5,7 +5,7 @@ import { db } from '../../firebase';
 import { useApp } from '../../context/AppContext';
 import { fmtNum, normPlate } from '../../lib/utils';
 import { loadGroupMovement } from '../../lib/printData';
-import { groupOf } from '../../lib/whGroups';
+import { groupOf, locIdOf } from '../../lib/whGroups';
 import FitBox from '../../components/FitBox';
 import { SlipQr } from '../../lib/qr';
 import { CopyImageButton } from '../sale/debt/PeriodReport';
@@ -52,7 +52,10 @@ export default function PrintRequest() {
       // Thiếu tài xế / CCCD trên phiếu, chuyến: lấy theo danh mục Xe vận tải (biển số → tài xế thường chạy)
       const plate = normPlate(d.plate || trip?.plate);
       const veh = plate && !((d.driverName || trip?.driverName) && (d.idCard || trip?.idCard)) ? await one(['vehicles', plate]) : null;
-      setCtx({ cos, wh, trip, buyer, toWh, gs, veh });
+      // Tên vị trí (Sotrans Cũ / Mới…) cho cột Vị trí xuất / nhập
+      const locKeys = [...new Set((d.lines || []).filter((l) => l.location).map((l) => locIdOf(l.warehouse || d.warehouse, l.location)))];
+      const locNames = Object.fromEntries(await Promise.all(locKeys.map((k) => one(['locations', k]).then((x) => [k, x?.name || '']))));
+      setCtx({ cos, wh, trip, buyer, toWh, gs, veh, locNames });
     })().catch(() => setM(null));
   }, [id]);
 
@@ -118,6 +121,15 @@ const transportOf = (m, { trip, veh } = {}) => ({
   idCard: m.idCard || trip?.idCard || veh?.idCard || '',
 });
 
+// Vị trí xuất theo hệ thống (LE 20/12/2026): "KHO SOTRANS CHỢ ĐỆM (KHO CŨ)" = tên Kho chung (tên vị trí)
+function posName(m, l, whName, ctx) {
+  if (!l.location) return String(whName || '').toUpperCase();
+  const nm = l.locationName || ctx.locNames?.[locIdOf(l.warehouse || m.warehouse, l.location)] || l.location;
+  const w = String(whName || '').toUpperCase();
+  const n = String(nm).toUpperCase();
+  return !w || n.includes(w) ? n : `${w} (${n})`;
+}
+
 function OutBody({ m, co, lines, ctx, whName }) {
   const { buyer, toWh } = ctx;
   const { plate, driver, idCard } = transportOf(m, ctx);
@@ -142,21 +154,20 @@ function OutBody({ m, co, lines, ctx, whName }) {
         {/* Không ghi khách hàng / địa chỉ để kho ngoài không biết khách (LE 20/12/2026); chuyển kho nội bộ vẫn ghi kho đến */}
         {toWh && <div>Đề nghị xuất hàng cho <b>{toName}</b></div>}
         {toWh && addr && <div>Địa chỉ: {addr}</div>}
-        <div>Kho xuất: <b>{whName}</b></div>
         <div style={{ display: 'flex', gap: 40, flexWrap: 'wrap' }}>
           <span>Đơn vị vận tải: <b>{carrier}</b></span><span>Số xe: <b>{plate}</b></span>
           <span>Tên tài xế: <b>{driver}{idCard ? ` CCCD: ${idCard}` : ''}</b></span>
         </div>
       </div>
       <table className="req-table" style={{ width: '100%', marginTop: 10 }}>
-        <thead><tr><th>Số thứ tự</th><th>Mã hàng</th><th>Tên mặt hàng</th><th>Đơn vị</th><th>Số lượng xuất</th><th>Số bao</th><th>Tình trạng hàng hóa</th></tr></thead>
+        <thead><tr><th>Số thứ tự</th><th>Mã hàng</th><th>Tên mặt hàng</th><th>Vị trí xuất</th><th>Đơn vị</th><th>Số lượng xuất</th><th>Số bao</th><th>Tình trạng hàng hóa</th></tr></thead>
         <tbody>
           {lines.map((l, i) => (
-            <tr key={i}><td style={{ textAlign: 'center' }}>{i + 1}</td><td>{l.item}</td><td>{l.itemName}</td><td style={{ textAlign: 'center' }}>KG</td>
+            <tr key={i}><td style={{ textAlign: 'center' }}>{i + 1}</td><td>{l.item}</td><td>{l.itemName}</td><td>{posName(m, l, whName, ctx)}</td><td style={{ textAlign: 'center' }}>KG</td>
               <td className="num">{fmtNum(abs(l.kg))}</td><td className="num">{fmtNum(abs(l.bags))}</td>
               <td>{l.goodsStatus || 'KTC'}-{l.item}{l.lot ? ` · lot ${l.lot}` : ''}</td></tr>
           ))}
-          <tr className="sub-total"><td colSpan={4} style={{ textAlign: 'center' }}><b>Tổng cộng</b></td><td className="num"><b>{fmtNum(tKg)}</b></td><td className="num"><b>{fmtNum(tBags)}</b></td><td /></tr>
+          <tr className="sub-total"><td colSpan={5} style={{ textAlign: 'center' }}><b>Tổng cộng</b></td><td className="num"><b>{fmtNum(tKg)}</b></td><td className="num"><b>{fmtNum(tBags)}</b></td><td /></tr>
         </tbody>
       </table>
       <div className="req-signs">
