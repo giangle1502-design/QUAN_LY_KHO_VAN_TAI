@@ -15,6 +15,7 @@ export const TCODES = {
   '/sale/khach-hang?tab=tiep-can': 'KTC',
   '/sale/khach-hang?tab=da-chot': 'KDC',
   '/sale/hoat-dong': 'HD',
+  '/sale/bao-gia': 'BG',
   '/sale/cong-no': 'CNO',
   '/sale/doanh-so': 'DSS',
   '/sale/bao-cao-tuan': 'BCS',

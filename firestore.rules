@@ -338,9 +338,10 @@ service cloud.firestore {
     // counters/PALLET = bộ đếm Mã pallet hàng hóa (PL0000001…): quản trị bật (next = 1); mỗi phiếu cấp nhiều mã 1 lần (chỉ tăng)
     match /counters/{id} {
       allow read: if isStaff();
-      allow create: if (id != 'PALLET' && (isAdmin() || hasRole('ke_toan') || hasRole('thu_kho')) && request.resource.data.next == 2)
+      // Số báo giá BG-<pháp nhân>-yymmdd: sale tự đánh số
+      allow create: if (id != 'PALLET' && (isAdmin() || hasRole('ke_toan') || hasRole('thu_kho') || (id.matches('BG-.*') && hasRole('kinh_doanh'))) && request.resource.data.next == 2)
         || (id == 'PALLET' && isAdmin() && request.resource.data.next == 1);
-      allow update: if (id != 'PALLET' && (isAdmin() || hasRole('ke_toan') || hasRole('thu_kho')) && request.resource.data.next == resource.data.next + 1)
+      allow update: if (id != 'PALLET' && (isAdmin() || hasRole('ke_toan') || hasRole('thu_kho') || (id.matches('BG-.*') && hasRole('kinh_doanh'))) && request.resource.data.next == resource.data.next + 1)
         || (id == 'PALLET' && (isAdmin() || opStaff())
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['next'])
           && request.resource.data.next > resource.data.next
@@ -662,6 +663,14 @@ service cloud.firestore {
     match /activities/{id} {
       allow read: if isStaff() && (saleAll() || resource.data.owner == me());
       allow create: if isSale() && request.resource.data.owner == me();
+      allow update: if isSale() && (saleEdit() || (resource.data.owner == me() && request.resource.data.owner == me()));
+      allow delete: if isSale() && (isAdmin() || resource.data.owner == me());
+    }
+
+    // Báo giá (/sale/bao-gia): sale chỉ đọc / sửa báo giá của mình; sale quản lý, quản trị, kế toán đọc tất cả
+    match /quotes/{id} {
+      allow read: if isStaff() && (saleAll() || resource.data.owner == me());
+      allow create: if isSale() && (request.resource.data.owner == me() || saleEdit());
       allow update: if isSale() && (saleEdit() || (resource.data.owner == me() && request.resource.data.owner == me()));
       allow delete: if isSale() && (isAdmin() || resource.data.owner == me());
     }
