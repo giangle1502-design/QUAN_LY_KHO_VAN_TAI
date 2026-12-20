@@ -31,6 +31,8 @@ import TruckLog from './TruckLog';
 import { AsOfContext, futureOrderQty, useAsOf, useStockAsOf } from '../../lib/stockAsOf';
 import AsOfPicker from '../../components/AsOfPicker';
 import { costCols, sumCost, useStockCost } from '../../lib/stockCost';
+import { useOrderMoney } from '../../lib/orderMoney';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 // ============================================================================
 // Báo cáo: mỗi báo cáo = bộ lọc + 1 hoặc nhiều bảng; bảng nào cũng xuất Excel và in được.
@@ -46,7 +48,7 @@ export const REPORTS = [
   ['ton-kho-hang-ve', '🚢', 'Tồn kho và hàng về'],
   ['ton-cho-sale', '💼', 'Tồn kho cho Sale'],
   ['don-chua-giao', '📤', 'Đơn hàng chưa giao'],
-  ['po-chua-nhap', '📥', 'Đơn mua chưa nhập kho'],
+  ['po-chua-nhap', '📥', 'Hàng chưa về (PO chưa nhập kho)'],
   ['tong-quan', '📊', 'Tổng quan mua – chuyển kho – bán'],
   ['phan-tich-ban-hang', '📈', 'Phân tích bán hàng'],
   ['chuyen-phap-nhan', '🏛️', 'Chuyển pháp nhân (VAP / PLA / DAM)'],
@@ -621,6 +623,7 @@ function useOrderLines(type, wh, co, q, onlyLate) {
         _k: `${o.id}-${l.no}`, id: o.id, refNo: o.refNo || '', date: o.date, partyCode: o.partyCode, partyName: o.partyName, company: o.company || '', shipCode: l.shipCode || o.shipCode || '',
         warehouse: l.warehouse || o.warehouse || '', item: l.item, itemName: l.itemName, qty: n(l.qtyKg), done: n(l.doneKg), left: leftKg(l),
         due, late: due && due < today ? ageDays(due) : 0, status: o.status, goodsStatus: l.goodsStatus || '',
+        port: l.port || o.port || '', origin: l.origin || o.origin || '', _o: o, _l: l,
         ...Object.fromEntries(headX.map((f) => [`h_${f.key}`, o[f.key]])), ...Object.fromEntries(lineX.map((f) => [`l_${f.key}`, l[f.key]])),
         _unit: Object.fromEntries([...headX.map((f) => [`h_${f.key}`, moneyUnit(f, o, fxLists)]), ...lineX.map((f) => [`l_${f.key}`, moneyUnit(f, o, fxLists)])]),
       };
@@ -681,44 +684,98 @@ function OpenSO({ wh, co, q }) {
 }
 
 const PO_LINKS = [{ key: 'partyCode', cat: 'suppliers', label: 'NCC' }, { key: 'item', cat: 'items' }, { key: 'warehouse', cat: 'warehouses' }];
+// Hàng chưa về (LE 20/12/2026, giống Sale control ④ Hàng chưa về): dòng PO còn chưa nhập kho theo ETA.
+// Ô thống kê + biểu đồ tuần bấm để lọc; tổng hợp theo cảng / NCC / xuất xứ / mã hàng; giá mua chỉ người được xem giá mua PO thấy.
+const addD = (ymd, d) => { const x = new Date(`${ymd}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + d); return x.toISOString().slice(0, 10); };
+const mondayOf = (ymd) => addD(ymd, -((new Date(`${ymd}T00:00:00Z`).getUTCDay() + 6) % 7));
 function OpenPO({ wh, co, q }) {
-  const [onlyLate, setOnlyLate] = useState(false);
-  const { rows, error, extra } = useOrderLines('PO', wh, co, q, onlyLate);
-  const cols = [
-    { key: 'id', label: 'Số PO', nowrap: true }, { key: 'refNo', label: 'Số Ecount' }, { key: 'company', label: 'Công ty' }, { key: 'date', label: 'Ngày đơn', render: (r) => fmtDate(r.date), nowrap: true },
-    { key: 'partyCode', label: 'Mã NCC' }, { key: 'partyName', label: 'Nhà cung cấp' }, { key: 'warehouse', label: 'Nhập về kho' },
-    { key: 'item', label: 'Mã hàng', nowrap: true }, { key: 'itemName', label: 'Tên hàng' },
-    { key: 'qty', label: 'Đặt', ton: true, sum: true }, { key: 'done', label: 'Đã nhận', ton: true, sum: true },
-    { key: 'left', label: 'Còn chưa về', ton: true, sum: true, style: () => ({ fontWeight: 700 }) },
-    { key: 'due', label: 'ETA', render: (r) => fmtDate(r.due), nowrap: true, style: lateStyle },
-    { key: 'late', label: 'Trễ ETA (ngày)', num: true, int: true, style: lateStyle },
-    { key: 'status', label: 'Trạng thái', render: (r) => ORDER_STATUS[r.status]?.label, excel: (r) => ORDER_STATUS[r.status]?.label },
+  const [pick, setPick] = useState(''); // '' | in7 | in30 | late | none | w:YYYY-MM-DD
+  const { rows: all, error, extra } = useOrderLines('PO', wh, co, q, false);
+  const money = useOrderMoney('PO');
+  const seePrice = !!(money.priceKey || money.amountKey);
+  const today = vnDate();
+  const base = useMemo(() => all.map((r) => {
+    if (!seePrice) return r;
+    const m = money.lineMoney(r._l, r._o);
+    const price = m.price; // VNĐ theo đơn vị giá
+    return { ...r, price, value: (price * r.left) / money.perUnit };
+  }), [all, seePrice, money.lineMoney]); // eslint-disable-line react-hooks/exhaustive-deps
+  const wkOf = (r) => (r.due ? mondayOf(r.due) : 'none');
+  const TESTS = {
+    in7: (r) => r.due && r.due >= today && r.due <= addD(today, 7),
+    in30: (r) => r.due && r.due >= today && r.due <= addD(today, 30),
+    late: (r) => r.due && r.due < today,
+    none: (r) => !r.due,
+  };
+  const test = pick.startsWith('w:') ? (r) => wkOf(r) === pick.slice(2) : TESTS[pick];
+  const rows = test ? base.filter(test) : base;
+  const sumKg = (l) => l.reduce((x, r) => x + r.left, 0);
+  const tiles = [
+    ['', 'Tổng hàng chưa về', base, ''], ['in7', 'Về trong 7 ngày tới', base.filter(TESTS.in7), 'green'], ['in30', 'Về trong 30 ngày tới', base.filter(TESTS.in30), 'green'],
+    ['late', 'Quá ETA chưa về', base.filter(TESTS.late), 'red'], ['none', 'Chưa có ETA', base.filter(TESTS.none), 'amber'],
   ];
-  const bySupplier = useMemo(() => {
+  const weeks = useMemo(() => {
     const m = new Map();
-    for (const r of rows) {
-      const k = `${r.partyCode}__${r.item}`;
-      const x = m.get(k) || { _k: k, partyCode: r.partyCode, partyName: r.partyName, item: r.item, itemName: r.itemName, left: 0, eta: '' };
-      x.left += r.left; if (r.due && (!x.eta || r.due < x.eta)) x.eta = r.due;
-      m.set(k, x);
-    }
-    return [...m.values()].sort((a, b) => a.partyCode.localeCompare(b.partyCode) || a.item.localeCompare(b.item));
-  }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
-  const supCols = [{ key: 'partyCode', label: 'Mã NCC' }, { key: 'partyName', label: 'Nhà cung cấp' }, { key: 'item', label: 'Mã hàng', nowrap: true },
-    { key: 'itemName', label: 'Tên hàng' }, { key: 'left', label: 'Còn chưa về', ton: true, sum: true },
-    { key: 'eta', label: 'ETA gần nhất', render: (r) => fmtDate(r.eta), excel: (r) => r.eta, nowrap: true }];
-  const excel = () => exportSheets(`BC_PO_chua_nhap_${vnDate()}`, { 'Chi tiết': toSheet(cols, rows), 'Theo NCC và mã hàng': toSheet(supCols, bySupplier) });
+    base.forEach((r) => { const k = wkOf(r); m.set(k, (m.get(k) || 0) + r.left); });
+    return [...m.entries()].sort((a, b) => (a[0] === 'none' ? 1 : b[0] === 'none' ? -1 : a[0].localeCompare(b[0])))
+      .map(([k, kg]) => ({ k, label: k === 'none' ? 'Chưa ETA' : fmtDate(k).slice(0, 5), t: +(kg / 1000).toFixed(1) }));
+  }, [base]); // eslint-disable-line react-hooks/exhaustive-deps
+  const group = (keyOf, label) => {
+    const m = new Map();
+    rows.forEach((r) => { const k = keyOf(r) || '(trống)'; const x = m.get(k) || { _k: k, k, left: 0, value: 0 }; x.left += r.left; x.value += r.value || 0; m.set(k, x); });
+    return { label, rows: [...m.values()].sort((a, b) => b.left - a.left) };
+  };
+  const groups = [group((r) => r.port, 'Theo cảng đến'), group((r) => r.partyName || r.partyCode, 'Theo nhà cung cấp'), group((r) => r.origin, 'Theo xuất xứ'), group((r) => r.item, 'Theo mã hàng')];
+  const priceCols = seePrice ? [{ key: 'price', label: `Giá mua (${money.unitLabel})`, num: true }, { key: 'value', label: 'Giá trị chưa về (đ)', num: true, sum: true }] : [];
+  const cols = [
+    { key: 'due', label: 'ETA', render: (r) => (r.due ? <>{fmtDate(r.due)}{r.late > 0 && <div><span className="badge red">Quá ETA {r.late} ngày</span></div>}</> : <span className="badge amber">Chưa có ETA</span>), excel: (r) => fmtDate(r.due), nowrap: true, style: lateStyle },
+    { key: 'item', label: 'Mã hàng', nowrap: true }, { key: 'itemName', label: 'Tên hàng' },
+    { key: 'left', label: 'Chưa về', ton: true, sum: true, style: () => ({ fontWeight: 700 }) },
+    { key: 'partyName', label: 'Nhà cung cấp' }, { key: 'port', label: 'Cảng đến' }, { key: 'origin', label: 'Xuất xứ' },
+    { key: 'refNo', label: 'Số CT (BCT)', nowrap: true }, { key: 'id', label: 'Số PO', nowrap: true }, { key: 'company', label: 'Công ty' },
+    { key: 'warehouse', label: 'Nhập về kho' }, { key: 'qty', label: 'Đặt', ton: true, sum: true, hideDefault: true }, { key: 'done', label: 'Đã nhận', ton: true, sum: true, hideDefault: true },
+    ...priceCols,
+    { key: 'late', label: 'Trễ ETA (ngày)', num: true, int: true, style: lateStyle, hideDefault: true },
+    { key: 'status', label: 'Trạng thái', render: (r) => ORDER_STATUS[r.status]?.label, excel: (r) => ORDER_STATUS[r.status]?.label, hideDefault: true },
+  ];
+  const gCols = (label) => [{ key: 'k', label }, { key: 'left', label: 'Chưa về', ton: true, sum: true }, ...(seePrice ? [{ key: 'value', label: 'Giá trị (đ)', num: true, sum: true }] : [])];
+  const excel = () => exportSheets(`Hang_chua_ve_${vnDate()}`, { 'Hàng chưa về': toSheet(cols, rows), ...Object.fromEntries(groups.map((g) => [g.label, toSheet(gCols(g.label), g.rows)])) });
+  const pickLabel = pick.startsWith('w:') ? `Tuần từ ${fmtDate(pick.slice(2))}` : tiles.find((x) => x[0] === pick)?.[1];
   return (
     <>
       <ErrorBox error={error} />
+      <div className="stats">
+        {tiles.map(([k, label, list, tone]) => (
+          <button type="button" key={k || 'all'} className={`stat po-rep ${tone}${pick === k && k ? ' on' : ''}`} onClick={() => setPick(pick === k ? '' : k)} title="Bấm để lọc, bấm lại để bỏ lọc">
+            <div className="stat-label">{label}</div><div className="stat-value">{fmtNum(sumKg(list) / 1000, 3)} tấn</div>
+            <div className="stat-sub">{list.length} dòng{seePrice ? ` · ${fmtNum(list.reduce((x, r) => x + (r.value || 0), 0) / 1e6, 1)} tr đ` : ''}</div>
+          </button>
+        ))}
+      </div>
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="section-head">Lịch hàng về theo tuần (tấn, theo ETA) — bấm cột để lọc</div>
+        <ResponsiveContainer width="100%" height={200}>
+          <BarChart data={weeks} margin={{ left: 0, right: 8, top: 4 }} onClick={(e) => { const k = e?.activePayload?.[0]?.payload?.k; if (k) setPick(pick === `w:${k}` || (k === 'none' && pick === 'none') ? '' : k === 'none' ? 'none' : `w:${k}`); }}>
+            <CartesianGrid vertical={false} stroke="#eef1f5" />
+            <XAxis dataKey="label" tick={{ fontSize: 11 }} tickLine={false} />
+            <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} width={44} />
+            <Tooltip formatter={(v) => [`${v} tấn`, 'Hàng về']} labelFormatter={(l) => (l === 'Chưa ETA' ? l : `Tuần từ ${l}`)} />
+            <Bar dataKey="t" fill="#1565c0" radius={[4, 4, 0, 0]} maxBarSize={36} cursor="pointer" />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
       <div className="toolbar no-print">
-        <label className="small"><input type="checkbox" checked={onlyLate} onChange={(e) => setOnlyLate(e.target.checked)} /> Chỉ PO quá ETA</label>
+        {pick && <span className="badge blue">Đang lọc: {pickLabel} <button type="button" className="btn ghost sm" onClick={() => setPick('')}>✕ Xóa lọc</button></span>}
         <span style={{ marginLeft: 'auto' }}><Actions onExcel={excel} /></span>
       </div>
-      <div className="section-head">Theo nhà cung cấp và mã hàng (kg)</div>
-      <ReportTable cols={supCols} rows={bySupplier} links={PO_LINKS} empty="Không có PO chưa nhập." />
-      <div className="section-head" style={{ marginTop: 16 }}>Chi tiết từng dòng PO (kg)</div>
-      <ReportTable cols={cols} rows={rows} extra={extra} links={PO_LINKS} empty="Không có PO chưa nhập." />
+      <div className="grid2" style={{ marginBottom: 12 }}>
+        {groups.map((g) => (
+          <div key={g.label}><div className="section-head">{g.label}</div>
+            <ReportTable id={`hcv-${g.label}`} cols={gCols(g.label.replace('Theo ', ''))} rows={g.rows} empty="Không có." /></div>
+        ))}
+      </div>
+      <div className="section-head">Chi tiết dòng hàng chưa về ({rows.length})</div>
+      <ReportTable id="hang-chua-ve" cols={cols} rows={rows} extra={extra} links={PO_LINKS} empty="Không có hàng chưa về." />
     </>
   );
 }

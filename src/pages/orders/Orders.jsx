@@ -42,6 +42,7 @@ import { SortButton, ViewPresets, useTableTools } from '../../components/TableTo
 import { isSaleUser, salesFor, typesOf } from '../../lib/plasticSales';
 import { useOrderMoney } from '../../lib/orderMoney';
 import { PoReportCards, poReportDefs, poReportTotals } from './PoReports';
+import { contDeadlines } from '../../lib/allocations';
 
 // Đơn vị chính là kg; tấn chỉ là quy đổi (dòng phụ)
 const t = (kg) => fmtNum(Number(kg) || 0, 2);
@@ -227,6 +228,11 @@ function OrderList({ type, initialQ = '', startNew = false, onNewDone, editId = 
   const [rep, setRep] = useState('');
   const repDefs = useMemo(() => (type === 'PO' ? poReportDefs(today) : []), [type, today]);
   const repDef = repDefs.find((d) => d.key === rep);
+  const [repOpen, setRepOpen] = usePref('po-reps-open', true);
+  // ⏰ Cont quá hạn / sắp hết hạn lưu bãi – lưu cont (theo kế hoạch phân bổ), chỉ tab PO
+  const allocRows = useCollection(type === 'PO' ? 'allocations' : '').rows;
+  const ordMap = useMemo(() => new Map(rows.map((o) => [o.id, o])), [rows]);
+  const contDue = useMemo(() => (type === 'PO' ? contDeadlines(allocRows, ordMap, today) : null), [type, allocRows, ordMap, today]);
   // Tiền hàng cả đơn (VNĐ, đơn USD nhân tỷ giá)
   const orderMoney = (o) => (o.lines || []).reduce((s, l) => s + money.lineMoney(l, o).full, 0);
 
@@ -438,21 +444,31 @@ function OrderList({ type, initialQ = '', startNew = false, onNewDone, editId = 
   };
   return (
     <div>
-      {type === 'PO' && <PoReportCards defs={repDefs} totals={repTotals} active={rep} onPick={pickRep} />}
+      {type === 'PO' && <PoReportCards defs={repDefs} totals={repTotals} active={rep} onPick={pickRep} open={repOpen} setOpen={setRepOpen}
+        cont={contDue} onCont={(k) => navigate(`/phan-bo?han=${k}`)} />}
       {repDef && (
         <div className="warn-box" style={{ marginBottom: 10, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <span>Đang lọc theo báo cáo: <b>{repDef.label}</b> ({repDef.hint}). Bộ lọc trạng thái tạm bỏ qua.</span>
-          <button type="button" className="btn sm" onClick={() => setRep('')}>✕ Bỏ lọc báo cáo</button>
+          <button type="button" className="btn sm" onClick={() => setRep('')}>✕ Xóa lọc – hiện tất cả</button>
         </div>
       )}
-      <div className="stats">
+      {type === 'PO' ? (
+        <div className="stats-line">
+          <span>Đang hiển thị <b>{list.length}</b> đơn</span>
+          <span>Tổng đặt <b>{t(sum.qty)}</b> kg {tn(sum.qty)}</span>
+          <span className="green">{meta.done} <b>{t(sum.done)}</b> kg</span>
+          <span className="amber">{meta.left} <b>{t(sum.left)}</b> kg {tn(sum.left)}</span>
+          <span className="red">Quá ngày hàng về <b>{late.length}</b> đơn</span>
+          <Link to="/bao-cao/po-chua-nhap" style={{ marginLeft: 'auto' }}>📦 Báo cáo Hàng chưa về ›</Link>
+        </div>
+      ) : <div className="stats">
         <div className="stat"><div className="stat-label">Số đơn đang hiển thị</div><div className="stat-value">{list.length}</div></div>
         <div className="stat"><div className="stat-label">Tổng đặt</div><div className="stat-value">{t(sum.qty)} kg</div><div className="stat-sub">{tn(sum.qty)}</div></div>
         <div className="stat green"><div className="stat-label">{meta.done}</div><div className="stat-value">{t(sum.done)} kg</div><div className="stat-sub">{tn(sum.done)}</div></div>
         {sto && <div className="stat"><div className="stat-label">{meta.transit}</div><div className="stat-value">{t(sum.transit)} kg</div><div className="stat-sub">{tn(sum.transit)}</div></div>}
         <div className="stat amber"><div className="stat-label">{meta.left}</div><div className="stat-value">{t(sum.left)} kg</div><div className="stat-sub">{tn(sum.left)}</div></div>
         <div className="stat red"><div className="stat-label">{type === 'SO' ? 'Quá hạn giao' : type === 'PO' ? 'Quá ngày hàng về' : 'Quá ngày chuyển'}</div><div className="stat-value">{late.length} đơn</div></div>
-      </div>
+      </div>}
       <div className="filters">
         <ScopeFilters scope={scope} noLoc />
         <MultiPick value={statuses} onChange={setStatus} allLabel="Tất cả trạng thái" unit="trạng thái" style={{ minWidth: 190 }}

@@ -15,7 +15,7 @@ import { usePref } from '../../lib/prefs';
 import { usePlans } from '../../lib/shipPlans';
 import {
   ALLOC_STATUS, CONT_KEYS, DEST_TYPES, planNeedsLocation, addAllocations, addRows, updateRows, allocStatus, allocatedByPoLine, attachToOrder, cancelAllocation, createOrderFromGroup,
-  detachFromOrder, makeContDO, groupForOrders, setCarrier, missingForOrder, poKey, updateAllocation,
+  detachFromOrder, makeContDO, groupForOrders, setCarrier, missingForOrder, poKey, updateAllocation, contDeadlines, CONT_DUE,
 } from '../../lib/allocations';
 import { ColumnPicker, WithAdd } from '../../components/FormTools';
 import { GiveCarrierModal, TransportCell, useAllocTransport } from './AllocTransport';
@@ -346,55 +346,6 @@ const FILTERS = {
   '': 'Tất cả (trừ dòng đã hủy)',
   cancelled: 'Dòng đã hủy',
 };
-// Bảng tổng hợp phía trên kế hoạch: theo mã hàng + nơi nhận (theo đúng các dòng đang lọc)
-function PlanSummary({ rows, whName, open, setOpen, onPick }) {
-  const data = useMemo(() => {
-    const m = new Map();
-    for (const a of rows) {
-      if (a.st === 'cancelled') continue;
-      const k = `${a.item}|${a.fromWarehouse || ''}`;
-      const r = m.get(k) || { item: a.item, itemName: a.itemName, wh: a.fromWarehouse || '', total: 0, customer: 0, warehouse: 0, keep: 0, pending: 0, draft: 0, ordered: 0, done: 0, customers: new Set() };
-      const q = n(a.qtyKg);
-      r.total += q;
-      r[a.destType in r ? a.destType : 'pending'] += q;
-      if (a.destType === 'customer' && (a.partyName || a.partyCode)) r.customers.add(a.partyName || a.partyCode);
-      if (a.st === 'draft') r.draft += q; else if (['done', 'kept'].includes(a.st)) r.done += q; else r.ordered += q;
-      m.set(k, r);
-    }
-    return [...m.values()].sort((x, y) => x.item.localeCompare(y.item) || x.wh.localeCompare(y.wh));
-  }, [rows]);
-  if (!rows.length) return null;
-  const tot = data.reduce((s, r) => { for (const k of ['total', 'customer', 'warehouse', 'keep', 'pending', 'draft', 'ordered', 'done']) s[k] += r[k]; return s; },
-    { total: 0, customer: 0, warehouse: 0, keep: 0, pending: 0, draft: 0, ordered: 0, done: 0 });
-  const c = (v) => (v > 0.001 ? kg(v) : <span className="small">–</span>);
-  return (
-    <div className="card" style={{ marginBottom: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <b>📊 Tổng hợp theo mã hàng và nơi nhận ({data.length} nhóm, theo các dòng đang lọc)</b>
-        <button type="button" className="btn sm ghost" style={{ marginLeft: 'auto' }} onClick={() => setOpen(!open)}>{open ? 'Thu gọn' : 'Mở bảng tổng hợp'}</button>
-      </div>
-      {open && (
-        <div className="table-wrap" style={{ marginTop: 8 }}>
-          <table>
-            <thead><tr><th>Mã hàng</th><th>Tên hàng</th><th>Nơi nhận</th><th className="num">Tổng (kg)</th><th className="num">Giao khách</th><th className="num">Về kho mình</th><th className="num">Để tồn kho nhận</th>
-              <th className="num">Chưa chốt</th><th className="num">Nháp</th><th className="num">Đã tạo đơn</th><th className="num">Đã giao / để tồn</th><th>Khách hàng</th></tr></thead>
-            <tbody>{data.map((r) => (
-              <tr key={`${r.item}|${r.wh}`} style={{ cursor: 'pointer' }} title="Bấm để lọc bảng kế hoạch theo mã hàng + kho này" onClick={noSel(() => onPick(r.item, r.wh))}>
-                <td><b>{r.item}</b></td><td className="small">{r.itemName}</td><td>{whName.get(r.wh) || r.wh || '–'}{whName.get(r.wh) ? <div className="small">{r.wh}</div> : null}</td>
-                <td className="num"><b>{kg(r.total)}</b><div className="small">{tn(r.total)}</div></td><td className="num">{c(r.customer)}</td><td className="num">{c(r.warehouse)}</td><td className="num">{c(r.keep)}</td>
-                <td className="num" style={r.pending > 0.001 ? { color: 'var(--amber)', fontWeight: 600 } : undefined}>{c(r.pending)}</td>
-                <td className="num">{c(r.draft)}</td><td className="num">{c(r.ordered)}</td><td className="num">{c(r.done)}</td>
-                <td className="small">{[...r.customers].join(', ')}</td></tr>
-            ))}</tbody>
-            {data.length > 1 && <tfoot><tr><th colSpan={3}>Cộng</th><th className="num">{kg(tot.total)}</th><th className="num">{kg(tot.customer)}</th><th className="num">{kg(tot.warehouse)}</th><th className="num">{kg(tot.keep)}</th>
-              <th className="num">{kg(tot.pending)}</th><th className="num">{kg(tot.draft)}</th><th className="num">{kg(tot.ordered)}</th><th className="num">{kg(tot.done)}</th><th></th></tr></tfoot>}
-          </table>
-        </div>
-      )}
-    </div>
-  );
-}
-
 // Cột thêm của kế hoạch (sheet Cost cont): người dùng tự bật / tắt, kéo đổi thứ tự trong ⚙ Cột hiển thị
 const EXTRA_COLS = [
   { key: 'customs', label: '🛃 Khai HQ / EIR (kho Cảng)' },
@@ -427,7 +378,11 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
   const [dest, setDest] = usePref('alloc-f-dest', '');
   const [itemF, setItemF] = usePref('alloc-f-item', '');
   const [whF, setWhF] = usePref('alloc-f-wh', '');
-  const [showSum, setShowSum] = usePref('alloc-show-summary', true);
+  // ⏰ Lọc cont quá hạn / sắp hết hạn lưu bãi – lưu cont (mở từ báo cáo nhanh tab PO: /phan-bo?han=late|soon)
+  const [sp, setSp] = useSearchParams();
+  const han = ['late', 'soon'].includes(sp.get('han')) ? sp.get('han') : '';
+  const hanIds = useMemo(() => (han ? new Set(contDeadlines(allocs, orderMap, today())[han].flatMap((g) => g.ids)) : null), [han, allocs, orderMap]);
+  const clearHan = () => { const x = new URLSearchParams(sp); x.delete('han'); setSp(x); };
   const whName = useMemo(() => new Map((cats.warehouses || []).map((w) => [w.code, w.name || ''])), [cats.warehouses]);
   const [sel, setSel] = useState(() => new Set());
   const [creating, setCreating] = useState(false);
@@ -443,11 +398,12 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
       .filter((a) => !dest || a.destType === dest)
       .filter((a) => !itemF || a.item === itemF)
       .filter((a) => !whF || a.fromWarehouse === whF || a.toWarehouse === whF)
-      .filter((a) => (filter === 'draft' ? a.st === 'draft' : filter === 'tracking' ? ['ordered', 'partial', 'orderGone'].includes(a.st)
+      .filter((a) => !hanIds || hanIds.has(a._id))
+      .filter((a) => hanIds || (filter === 'draft' ? a.st === 'draft' : filter === 'tracking' ? ['ordered', 'partial', 'orderGone'].includes(a.st)
         : filter === 'done' ? ['done', 'kept'].includes(a.st) : filter === 'cancelled' ? a.st === 'cancelled' : a.st !== 'cancelled'))
       .filter((a) => !f || norm([a.poId, a.bct, a.item, a.itemName, a.contNo, a.fromWarehouse, whName.get(a.fromWarehouse), a.fromLocation, a.partyCode, a.partyName, a.shipCode, a.toWarehouse, whName.get(a.toWarehouse), a.orderId, a.carrier, a.note].join(' ')).includes(f))
       .sort((x, y) => String(x.date || '9999').localeCompare(String(y.date || '9999')) || String(x.poId).localeCompare(String(y.poId)) || String(x.createdAt).localeCompare(String(y.createdAt)));
-  }, [allocs, orderMap, co, dest, filter, q, itemF, whF, whName]);
+  }, [allocs, orderMap, co, dest, filter, q, itemF, whF, whName, hanIds]);
   // Mã hàng / kho có trong kế hoạch (cho ô lọc)
   const itemOpts = useMemo(() => [...new Map(allocs.filter((a) => !co || a.company === co).map((a) => [a.item, a.itemName])).entries()].sort((x, y) => x[0].localeCompare(y[0])), [allocs, co]);
   const whOpts = useMemo(() => [...new Set(allocs.filter((a) => !co || a.company === co).flatMap((a) => [a.fromWarehouse, a.toWarehouse]).filter(Boolean))].sort(), [allocs, co]);
@@ -609,7 +565,12 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
       </div>
       {msg && <div className="ok-box" style={{ marginBottom: 10 }}>{msg}</div>}
       <ErrorBox error={err} />
-      <PlanSummary rows={rows} whName={whName} open={showSum} setOpen={setShowSum} onPick={(item, wh) => { setItemF(item); setWhF(wh); }} />
+      {han && (
+        <div className="warn-box" style={{ marginBottom: 10, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span>⏰ Đang lọc: <b>{CONT_DUE[han]}</b> ({new Set(rows.map((a) => a.contNo || a._id)).size} cont, chưa lấy khỏi cảng). Sắp xếp lấy về kho (STO) hoặc gắn SO giao thẳng khách. Bộ lọc tình trạng tạm bỏ qua.</span>
+          <button type="button" className="btn sm" onClick={clearHan}>✕ Xóa lọc – hiện tất cả</button>
+        </div>
+      )}
       <datalist id="dl-cont-types">{CONT_TYPES.map((x) => <option key={x} value={x} />)}</datalist>
       <datalist id="dl-alloc-soldto">{(cats.soldto || []).filter((c) => c.active !== false).map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</datalist>
       <div className="table-wrap">
