@@ -356,6 +356,11 @@ service cloud.firestore {
         && request.resource.data.id == resource.data.id && request.resource.data.warehouse == resource.data.warehouse;
     }
 
+    // ==== Danh sách hàng hóa cần xử lý (sổ xuất hóa đơn, độc lập với đơn / doanh số): quản trị + kế toán ====
+    match /invoiceLines/{id} {
+      allow read, create, update, delete: if isAdmin() || hasRole('ke_toan');
+    }
+
     // ==== Thông báo cho kế toán (chuông 🔔): phiếu xuất lấy tồn công ty khác cùng chủ → chuyển pháp nhân ====
     match /notices/{id} {
       allow read: if isStaff();
