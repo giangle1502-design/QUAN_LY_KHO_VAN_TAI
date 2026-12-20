@@ -1,4 +1,5 @@
 import DatePresets from '../../components/DatePresets';
+import { shiptoPreset } from '../../lib/partners';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
@@ -426,7 +427,7 @@ export function PlanForm({ plan, orderId, plans, onClose, initCarrier }) {
                         </> : <span className="small">không xuất</span>}
                       </td>
                       <td>
-                        {on && <WithAdd cat="shipto" preset={{ customerCode: r.o.partyCode, customerName: r.o.partyName }} onAdded={(id, rec) => setOne(r.key, { ship: rec?.shipCode || id })}>
+                        {on && <WithAdd cat="shipto" preset={shiptoPreset(r.o.partyCode, r.o.partyName, shipto)} onAdded={(id, rec) => setOne(r.key, { ship: rec?.shipCode || id })}>
                           <Select value={v.ship || ''} onChange={(e) => setOne(r.key, { ship: e.target.value })}>
                             <option value="">-- Chọn --</option>
                             {my.map((s) => <option key={s.shipCode} value={s.shipCode}>{s.shipCode} – {s.address}</option>)}

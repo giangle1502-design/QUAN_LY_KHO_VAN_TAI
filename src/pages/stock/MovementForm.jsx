@@ -2043,21 +2043,26 @@ export function LocationSelect({ value, onChange, locations, exclude, wh, item, 
   const byParty = party !== undefined && !!wh && locByParty(wh);
   const pCode = String(party || '').trim();
   const list0 = byParty ? locations.filter((x) => locOfParty(x, pCode) || x.code === value) : locations;
-  // KHO KHÁCH HÀNG (LE 16/12/2026): mỗi khách / NCC đúng 1 vị trí "Mã kho chung - Mã KH/NCC", tự chọn, chưa có thì tự tạo (không chọn / thêm tay)
+  // KHO KHÁCH HÀNG (LE 16/12/2026): mỗi khách / NCC 1 vị trí mặc định "Mã kho chung - Mã KH/NCC", tự chọn, chưa có thì tự tạo.
+  // LE 20/12/2026: hàng mượn để ở chỗ khác (không ở kho của khách cho mượn) → chọn / bấm + thêm vị trí "Mã KH - Vị trí" như Mua nội địa;
+  // không bắt buộc: để trống / chưa chọn thì dùng vị trí mặc định
   const { email: myEmail } = useApp();
   const autoLoc = byParty && !exclude && autoPartyLoc(wh);
   const autoCode = autoLoc && pCode ? autoPartyLocCode(wh, pCode) : '';
   const autoHas = !!autoCode && locations.some((x) => x.code.toUpperCase() === autoCode.toUpperCase());
   const [autoErr, setAutoErr] = useState('');
+  // Vị trí đang chọn thuộc khách này (mặc định, "Mã KH - …", hoặc vị trí có trường partner = khách) → giữ; khác (đổi khách, trống) → về mặc định
+  const valueOfParty = !!value && (value === autoCode || String(value).toUpperCase().startsWith(`${pCode.toUpperCase()}${PARTY_SEP}`)
+    || locOfParty(locations.find((x) => x.code === value), pCode));
   useEffect(() => {
     if (!autoCode) return;
-    if (value !== autoCode) onChange(autoCode);
+    if (!valueOfParty) onChange(autoCode);
     if (autoHas) return;
     const id = `${whCode}__${autoCode}`;
     getDoc(doc(db, 'locations', id)).then((old) => (old.exists() ? null : setDoc(doc(db, 'locations', id), { warehouse: whCode, code: autoCode, partner: pCode, currentPallets: 0,
       createdAt: serverTimestamp(), createdBy: myEmail, updatedAt: serverTimestamp(), updatedBy: myEmail })))
       .then(() => setAutoErr('')).catch((e) => setAutoErr(`Không tạo được vị trí ${autoCode}: ${e.message}`));
-  }, [autoCode, autoHas, value]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [autoCode, autoHas, valueOfParty]); // eslint-disable-line react-hooks/exhaustive-deps
   // Nhập kho (có used) ở kho tích "chỉ hiện vị trí trống / cùng mã": ẩn vị trí đang chứa mã khác (vẫn giữ vị trí đang chọn của dòng).
   // Gõ đúng nguyên mã vị trí vào ô tìm thì vẫn hiện, để kho dồn nhiều mã vào 1 vị trí khi đã xem Tồn kho theo vị trí
   const [typed, setTyped] = useState('');
@@ -2071,7 +2076,8 @@ export function LocationSelect({ value, onChange, locations, exclude, wh, item, 
   };
   const sel = (
     <Select value={value} onChange={(e) => choose(e.target.value)} searchable={list0.length > 0} onSearch={sameOnly ? setTyped : undefined}>
-      <option value="">{byParty ? (pCode ? `-- Vị trí của ${pCode} --` : '-- Chọn NCC / khách trước --') : '-- Vị trí --'}</option>
+      <option value="">{byParty ? (pCode ? (autoCode ? `-- Mặc định ${autoCode} --` : `-- Vị trí của ${pCode} --`) : '-- Chọn NCC / khách trước --') : '-- Vị trí --'}</option>
+      {autoCode && !autoHas && <option value={autoCode}>{autoCode} · vị trí mặc định (đang tạo)</option>}
       {list.filter((x) => x.code !== exclude && (x.code === value || !used || !hasCapacity(x) || num(x.capacity) - num(x.currentPallets) - (used.get(x.code) || 0) > 0.01)).sort((a, b) => a.code.localeCompare(b.code)).map((x) => {
         const free = Math.max(0, num(x.capacity) - num(x.currentPallets) - (used?.get(x.code) || 0));
         // Có hàng nhưng chưa quy đổi được pallet (mã hàng thiếu quy cách): không báo "trống" mà ghi số kg đang có
@@ -2085,9 +2091,11 @@ export function LocationSelect({ value, onChange, locations, exclude, wh, item, 
     </Select>
   );
   if (byParty && autoLoc) {
-    return pCode ? <span title="Kho khách hàng: mỗi khách / NCC 1 vị trí, app tự chọn (chưa có thì tự tạo)"><b className="mono">{autoCode}</b>
-      {autoErr ? <small className="small" style={{ color: 'var(--red)', display: 'block' }}>{autoErr}</small> : !autoHas ? <small className="small" style={{ display: 'block' }}>đang tạo vị trí…</small> : null}</span>
-      : <span className="small">-- Chọn khách / NCC trước --</span>;
+    if (!pCode) return <span className="small">-- Chọn khách / NCC trước --</span>;
+    return <>
+      <div className="cell-add" title={`Mặc định ${autoCode} (hàng để tại kho của khách). Hàng để chỗ khác: chọn hoặc bấm + thêm vị trí`}>{sel}<PartyLocAdd whCode={whCode} party={pCode} locations={locations} onAdded={onChange} /></div>
+      {autoErr && <small className="small" style={{ color: 'var(--red)', display: 'block' }}>{autoErr}</small>}
+    </>;
   }
   if (byParty) return <div className="cell-add">{sel}<PartyLocAdd whCode={whCode} party={pCode} locations={locations} onAdded={onChange} /></div>;
   return (
@@ -2208,7 +2216,7 @@ export function InLine({ l, set, itemMap, locations, statuses, pledgees, wh, cap
         {(() => { const o = otherItemsAt(locations.find((x) => x.code === l.location), l.item); return o && <small className="small" style={{ color: 'var(--amber)' }}>⚠ Vị trí {l.location} đang chứa mã khác: {o.join(', ')}</small>; })()}
         {/* Phiếu nhập ghi tồn ngay khi lưu: kho chưa chọn / kho chưa khai báo vị trí thì nói rõ cách làm */}
         {wh === '' && <small className="small" style={{ color: 'var(--amber)' }}>Chọn kho nhập ở ô Kho phía trên trước</small>}
-        {wh && party !== undefined && autoPartyLoc(wh) && <small className="small">Kho {locWh(wh)}: mỗi khách / NCC 1 vị trí, app tự chọn</small>}
+        {wh && party !== undefined && autoPartyLoc(wh) && <small className="small">Kho {locWh(wh)}: hàng để tại kho của khách thì giữ vị trí mặc định{party ? <> <b>{autoPartyLocCode(wh, party)}</b></> : ''}; hàng để chỗ khác thì chọn hoặc bấm + thêm vị trí <b>{party || 'Mã KH'}{PARTY_SEP}Vị trí</b></small>}
         {wh && party !== undefined && locByParty(wh) && !autoPartyLoc(wh) && <small className="small">Kho {locWh(wh)}: vị trí theo NCC / khách, dạng <b>{party || 'Mã NCC'}{PARTY_SEP}Vị trí</b>{party ? ' · bấm + để thêm vị trí mới' : ''}</small>}
         {wh && !locations.length && <small className="small" style={{ color: 'var(--amber)' }}>Kho {wh}{locWh(wh) !== wh ? ` (kho chung ${locWh(wh)})` : ''} chưa có vị trí nào: bấm + để thêm</small>}
         {l.toBlock && !locations.find((x) => x.code === l.location)?.blockStock && <small className="small" style={{ color: 'var(--amber)' }}>Hàng khách trả hư hỏng / cần kiểm tra: nên để ở vị trí 🚫 khu hàng block{locations.some((x) => x.blockStock) ? '' : ' (kho chưa có, tích "Khu hàng block" ở Vị trí lưu trữ)'}</small>}

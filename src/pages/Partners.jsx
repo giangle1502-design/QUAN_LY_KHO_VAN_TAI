@@ -160,7 +160,6 @@ export function PartnerForm({ row, existing, onClose, onSaved }) {
     if (!code) return setErr('Nhập mã đối tác.');
     if (/[/]/.test(code)) return setErr('Mã không được có dấu /.');
     if (!String(form.name || '').trim()) return setErr('Nhập tên công ty.');
-    if (!form.isCustomer && !form.isVendor && !window.confirm('Chưa tích Là khách hàng / Là nhà cung cấp. Vẫn lưu?')) return;
     if (isNew && existing.some((r) => r.code === code)) return setErr(`Mã ${code} đã có. Mở mã đó và tích thêm vai trò thay vì tạo mã mới.`);
     const out = {};
     fields.forEach((f) => { out[f.key] = cleanValue(f, form[f.key]); });
@@ -187,7 +186,7 @@ export function PartnerForm({ row, existing, onClose, onSaved }) {
         <div className="card" style={{ display: 'flex', gap: 24, flexWrap: 'wrap', marginBottom: 10, padding: 10 }}>
           <label><input type="checkbox" checked={!!form.isCustomer} disabled={!editable} onChange={(e) => set('isCustomer', e.target.checked)} /> <b>Là khách hàng</b></label>
           <label><input type="checkbox" checked={!!form.isVendor} disabled={!editable} onChange={(e) => set('isVendor', e.target.checked)} /> <b>Là nhà cung cấp</b></label>
-          <span className="small" style={{ flex: '1 1 260px' }}>Tích cả hai khi vừa mua vừa bán (mượn hàng, mua lại hàng của khách). Đổi vai trò lúc nào cũng được: mã và lịch sử giữ nguyên; bỏ tích = ngừng giao dịch vai trò đó, không xóa.</span>
+          <span className="small" style={{ flex: '1 1 260px' }}>Không bắt buộc tích: mọi đối tác đang sử dụng đều chọn được ở SO (bán) và PO (mua, mượn, mua lại); lập đơn là app tự bật vai trò. Tích để mở thẻ Khách hàng (sale phụ trách, điểm giao) / Nhà cung cấp. Ngừng giao dịch hẳn: đổi Trạng thái thành Ngừng sử dụng.</span>
         </div>
         <div className="seg seg-wrap" style={{ marginBottom: 10 }}>
           {tabs.map(([k, l]) => <button type="button" key={k} className={curTab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}

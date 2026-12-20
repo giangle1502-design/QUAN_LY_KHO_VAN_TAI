@@ -24,6 +24,7 @@ import { vnDate } from '../../lib/trips';
 import { fmtNum, norm, normPlate } from '../../lib/utils';
 import Select from '../../components/Select';
 import PlateDriver from '../../components/PlateDriver';
+import { ensurePartyRole, otherRoleCat, shiptoPreset, unifyParties } from '../../lib/partners';
 import { PLASTIC_TYPES, customerSales, isSaleUser, itemAllowed, saleSeesCustomer, saleTypes, salesFor, typesOf } from '../../lib/plasticSales';
 
 // Đơn bán (SO) / đơn mua (PO) gồm 2 phần:
@@ -114,7 +115,12 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
     ...HEAD_VIAS.map((v) => ({ ...v, key: `h:${v.key}`, label: `${v.label} (phần chung)` }))];
   // Danh mục của các trường chọn tự thêm (vd. Đơn vị vận tải) để tự điền trường liên kết
   const extraRows = useCollections([...HEAD_VIAS, ...LINE_VIAS].map((v) => v.ref));
-  const parties = useCollection(cfg.party).rows; // STO: không có khách hàng / nhà cung cấp
+  // STO: không có khách hàng / nhà cung cấp. SO / PO: luồng thống nhất KH / NCC (LE 20/12/2026) → chọn được mọi đối tác đang sử dụng,
+  // không cần tích vai trò; mã chưa có ở danh mục của loại đơn thì lưu đơn là app tự ghi (ensurePartyRole)
+  const roleRows = useCollection(cfg.party).rows;
+  const otherRows = useCollection(sto ? '' : otherRoleCat(cfg.party)).rows;
+  const partnerRows = useCollection(sto ? '' : 'partners').rows;
+  const parties = useMemo(() => (sto ? roleRows : unifyParties(cfg.party, roleRows, otherRows, partnerRows)), [sto, cfg.party, roleRows, otherRows, partnerRows]);
   const companies = useCollection('companies').rows;
   const items = useCollection('items').rows;
   const shipto = useCollection('shipto').rows;
@@ -378,6 +384,8 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
     };
     setBusy(true);
     try {
+      // Đối tác chưa có ở danh mục KH / NCC của loại đơn: ghi luôn (không cần vào Đối tác tích vai trò)
+      if (!sto && !legal) await ensurePartyRole(cfg.party, recOf.partyCode(h.partyCode.trim()), { email, name });
       const id = order ? (await saveOrder(order.id, data, { email, name }, sp.secrets, { reason: editReason, changes }), order.id) : await createOrder(data, { email, name }, sp.secrets);
       // Đơn mới: tin nhắn hệ thống theo cấu hình (không chờ, lỗi không ảnh hưởng việc lập đơn)
       if (!order) notifyOrder(id, data, { email, name });
@@ -509,7 +517,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
             <option value="">{h.partyCode ? '-- Chọn --' : 'Chọn khách hàng trước'}</option>
             {myShips.map((s) => <option key={s.shipCode} value={s.shipCode}>{s.shipCode} – {s.address}</option>)}
           </Select>
-          {h.partyCode && <QuickAdd catKey="shipto" value={l.shipCode} preset={{ customerCode: h.partyCode, customerName: h.partyName }} onAdded={(id, rec) => set(id, rec)} />}
+          {h.partyCode && <QuickAdd catKey="shipto" value={l.shipCode} preset={shiptoPreset(h.partyCode, h.partyName, shipto)} onAdded={(id, rec) => set(id, rec)} />}
         </div>
       );
       case 'goodsStatus': return (

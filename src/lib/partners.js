@@ -235,3 +235,67 @@ export function readPartnerSales(sheet, codeLabel, users) {
   });
   return { byCode, notes };
 }
+
+// ---------------------------------------------------------------------------
+// Luồng thống nhất KH / NCC (LE 20/12/2026): không cần tích "Là khách hàng" / "Là nhà cung cấp" mới lập được đơn.
+// SO / PO chọn được mọi đối tác đang sử dụng (có ở Soldto, NCC hoặc hồ sơ Đối tác). Lưu đơn với mã chưa có ở danh mục
+// của loại đơn (vd. lập PO mượn của khách chưa là NCC) → app tự ghi danh mục đó + bật vai trò trên hồ sơ đối tác.
+// ---------------------------------------------------------------------------
+const OTHER = { soldto: 'suppliers', suppliers: 'soldto' };
+export const otherRoleCat = (catKey) => OTHER[catKey] || '';
+// rows: danh mục của loại đơn; others: danh mục vai trò kia; partners: hồ sơ đối tác → danh sách chọn (bản ghi thiếu vai trò có _needRole)
+export function unifyParties(catKey, rows, others, partners) {
+  if (!OTHER[catKey]) return rows;
+  const out = new Map();
+  const P = new Map((partners || []).map((p) => [p._id, p]));
+  const O = new Map((others || []).map((r) => [r._id, r]));
+  const live = (code) => {
+    const p = P.get(code); const o = O.get(code);
+    if (p) return p.status !== 'inactive';
+    return !!o && o.active !== false;
+  };
+  for (const r of rows) {
+    const code = r.code || r._id;
+    if (r.active !== false) { out.set(code, r); continue; }
+    // Bỏ tích vai trò (danh mục ghi ngừng giao dịch) nhưng đối tác vẫn sử dụng: vẫn chọn được, lưu đơn thì bật lại
+    if (live(code)) out.set(code, { ...r, active: true, _needRole: true });
+    else out.set(code, r);
+  }
+  const add = (code, p) => {
+    if (!code || out.has(code)) return;
+    out.set(code, { ...toRole(catKey, { ...p, code }), _id: code, code, active: true, _needRole: true, _p: p });
+  };
+  for (const o of others || []) if (o.active !== false) { const code = o.code || o._id; add(code, { ...fromRole(OTHER[catKey], { ...o, code }), ...(P.get(code) || {}) }); }
+  for (const p of partners || []) if (p.status !== 'inactive') add(p.code || p._id, p);
+  return [...out.values()];
+}
+// Lưu đơn với đối tác thiếu vai trò: ghi Soldto / NCC cùng mã (bật lại nếu đang ngừng) + tích vai trò trên hồ sơ đối tác.
+// Lỗi không chặn việc lưu đơn (đơn vẫn lưu mã + tên)
+export async function ensurePartyRole(catKey, rec, user) {
+  if (!OTHER[catKey] || !rec?._needRole) return;
+  const code = String(rec.code || rec._id || '').trim();
+  if (!code) return;
+  try {
+    const batch = writeBatch(db);
+    const base = rec._p ? toRole(catKey, { ...rec._p, code }) : {};
+    batch.set(doc(db, catKey, code), { ...base, code, name: rec.name || base.name || code, active: true, updatedAt: serverTimestamp(), updatedBy: user.email,
+      ...(rec._p ? { createdAt: serverTimestamp(), createdBy: user.email } : {}) }, { merge: true });
+    batch.set(doc(db, 'partners', code), { code, [catKey === 'soldto' ? 'isCustomer' : 'isVendor']: true, status: 'active', updatedAt: serverTimestamp(), updatedBy: user.email }, { merge: true });
+    await batch.commit();
+  } catch (e) {
+    console.warn(`Chưa ghi được ${code} vào danh mục ${catKey}`, e);
+  }
+}
+
+// Mã giao gợi ý khi bấm + thêm nhanh điểm giao trên SO / DO (LE 20/12/2026): điểm đầu tiên = mã khách, điểm sau = mã khách-2, -3…
+// (mã giao là duy nhất toàn danh mục; người dùng vẫn sửa được trong hộp thêm nhanh)
+export function nextShipCode(customerCode, shipto) {
+  const c = String(customerCode || '').trim();
+  if (!c) return '';
+  const used = new Set((shipto || []).map((s) => String(s.shipCode || s._id || '').toUpperCase()));
+  if (!used.has(c.toUpperCase())) return c;
+  for (let i = 2; i < 1000; i += 1) if (!used.has(`${c}-${i}`.toUpperCase())) return `${c}-${i}`;
+  return '';
+}
+// Preset cho hộp thêm nhanh điểm giao của 1 khách
+export const shiptoPreset = (customerCode, customerName, shipto) => ({ customerCode, customerName, shipCode: nextShipCode(customerCode, shipto) });
