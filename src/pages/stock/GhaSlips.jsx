@@ -3,6 +3,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { fmtNum } from '../../lib/utils';
 import { logoOf } from '../../lib/logos';
+import { isSelfPickup } from '../../lib/dispatch';
 import { SlipQr } from '../../lib/qr';
 
 // ============================================================================
@@ -58,14 +59,21 @@ function Transport({ m, trip }) {
   );
 }
 
+// Khung chữ ký (LE 20/12/2026): phiếu xuất 4 ô; phiếu nhập 3 ô + Đại diện NCC khi NCC tự giao hàng tại kho.
 // QR (bảo vệ quét khi xe ra cổng) đặt nhỏ ở góc dưới phải, không chen vào đầu phiếu như mẫu GHA
-function Signs({ m }) {
+export const OUT_SIGNS = ['NGƯỜI LẬP PHIẾU', 'THỦ KHO XUẤT', 'ĐẠI DIỆN VẬN TẢI', 'ĐẠI DIỆN KHÁCH HÀNG'];
+export const IN_SIGNS = ['NGƯỜI LẬP PHIẾU', 'THỦ KHO NHẬN', 'ĐẠI DIỆN VẬN TẢI', 'ĐẠI DIỆN NCC'];
+function Signs({ m, labels, wh }) {
+  const names = [wh?.slipMaker || m.createdByName || '', wh?.keeperName || ''];
   return (
-    <div className="gha-signs">
-      <div className="gha-qr"><SlipQr id={m.id} tripId={m.tripId} size={16} /></div>
-      <div><b>BÊN GIAO HÀNG</b><div><i>(Ký, ghi rõ họ tên)</i></div></div>
-      <div><b>BÊN NHẬN HÀNG</b><div><i>(Ký, ghi rõ họ tên, đóng dấu)</i></div></div>
-    </div>
+    <>
+      <div className="gha-signs" style={{ gridTemplateColumns: `repeat(${labels.length}, 1fr)` }}>
+        {labels.map((t, i) => (
+          <div key={t} className="gha-sign"><b>{t}</b><i>(Ký, ghi rõ họ tên)</i><div className="gha-sp" /><div className="gha-maker">{names[i] ? String(names[i]).toUpperCase() : ' '}</div></div>
+        ))}
+      </div>
+      <div className="gha-qr-row"><SlipQr id={m.id} tripId={m.tripId} size={16} /></div>
+    </>
   );
 }
 
@@ -87,7 +95,7 @@ function Lines({ rows, subs = [], tot, extraHead, extraCells }) {
 }
 
 // ---------- Phiếu xuất kho (giao khách / chuyển kho STO) ----------
-export function GhaOutSlip({ m, co, buyer, trip, groups, multi, tot, pallets, settings, title }) {
+export function GhaOutSlip({ m, co, wh, buyer, trip, groups, multi, tot, pallets, settings, title }) {
   const sto = buyer?.sto || m.orderType === 'STO';
   const c = buyer?.customer; const s = buyer?.ship;
   const orders = m.orderIds?.length ? m.orderIds.join(', ') : m.orderId || '';
@@ -115,13 +123,13 @@ export function GhaOutSlip({ m, co, buyer, trip, groups, multi, tot, pallets, se
       <Transport m={m} trip={trip} />
       <Lines rows={rows} subs={subs} tot={tot} />
       {pallets}
-      <Signs m={m} />
+      <Signs m={m} labels={OUT_SIGNS} wh={wh} />
     </div>
   );
 }
 
 // ---------- Phiếu nhập kho ----------
-export function GhaInSlip({ m, co, wh, trip, multi, byOrder, tot, pallets, settings }) {
+export function GhaInSlip({ m, co, wh, trip, multi, byOrder, tot, pallets, settings, carrierDoc }) {
   const pend = m.status === 'pending';
   const sto = m.orderType === 'STO' || String(m.orderId || '').startsWith('STO');
   const ret = m.orderType === 'SO' || m.source === 'SO';
@@ -131,6 +139,8 @@ export function GhaInSlip({ m, co, wh, trip, multi, byOrder, tot, pallets, setti
     if (!m.partyCode || sto) return;
     getDoc(doc(db, ret ? 'soldto' : 'suppliers', m.partyCode)).then((x) => x.exists() && setGiver(x.data())).catch(() => {});
   }, [m.partyCode, sto, ret]);
+  // Ô "Đại diện NCC" chỉ khi NCC tự đến giao hàng tại kho (đơn mua, vận tải kiểu tự giao / không có đơn vị vận tải)
+  const nccSigns = !sto && !ret && (isSelfPickup(carrierDoc) || !(m.carrier || trip?.carrier));
   const orders = multi ? m.orderIds.join(', ') : m.orderId || '';
   const sub = orders ? `${sto ? 'Lệnh chuyển kho' : ret ? 'Đơn bán trả về' : 'Đơn mua'}: ${orders}` : '';
   const lines = multi ? byOrder.flatMap((x) => m.lines.filter((l) => l.orderId === x.oid)) : m.lines;
@@ -151,7 +161,7 @@ export function GhaInSlip({ m, co, wh, trip, multi, byOrder, tot, pallets, setti
       <Transport m={m} trip={trip} />
       <Lines rows={rows} subs={subs} tot={tot} extraHead={pend ? <><th>Thực nhận (kg)</th><th>Vị trí thực</th></> : null} extraCells={pend ? <><td /><td /></> : null} />
       {pallets}
-      <Signs m={m} />
+      <Signs m={m} labels={nccSigns ? IN_SIGNS : IN_SIGNS.slice(0, 3)} wh={wh} />
     </div>
   );
 }

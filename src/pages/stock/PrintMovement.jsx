@@ -240,16 +240,16 @@ export default function PrintMovement({ pick = false, preset = null, presetTrip 
     pickMerged.push(...g.values());
   }
   const pickLines = pick ? [...pickMerged].sort((a, b) => String(a.location).localeCompare(String(b.location)) || String(a.item).localeCompare(String(b.item))) : [];
-  const signs = pick ? ['Người soạn hàng', 'Thủ kho', 'Người kiểm tra']
+  const signs = pick ? ['Người lập phiếu', 'Người soạn hàng', 'Thủ kho']
     : m.type === 'out'
-    ? ['Người lập phiếu', 'Thủ kho', 'Tài xế / Người nhận', 'Bảo vệ']
-    : m.type === 'in' ? ['Người lập phiếu', 'Thủ kho', 'Người giao hàng', 'Bảo vệ'] : ['Người lập phiếu', 'Thủ kho', 'Kế toán', 'Người duyệt'];
+    ? ['Người lập phiếu', 'Thủ kho xuất', 'Đại diện vận tải', 'Đại diện khách hàng']
+    : m.type === 'in' ? ['Người lập phiếu', 'Thủ kho nhận', 'Đại diện vận tải', 'Đại diện NCC'] : ['Người lập phiếu', 'Thủ kho', 'Kế toán', 'Người duyệt'];
 
   // Phiếu giao hàng (phiếu xuất) mặc định in 3 liên giống nhau
   const copies = summary ? COPIES.slice(0, nCopies) : [null];
   const palRows = (copy) => (!copy || m.palletMode !== 'pallet' || !managed ? [] : m.pallets || []);
   const Body = ({ copy }) => (m.type === 'in' && !pick ? (
-    <GhaInSlip m={m} co={co} wh={wh} trip={trip} multi={multi} byOrder={byOrder} tot={tot} settings={settings}
+    <GhaInSlip m={m} co={co} wh={wh} trip={trip} carrierDoc={carrierDoc} multi={multi} byOrder={byOrder} tot={tot} settings={settings}
       pallets={m.palletMode === 'pallet' && managed && (m.pallets || []).length ? <PalletTable m={m} rows={m.pallets} /> : null} />
   ) : summary ? <DeliveryNote m={m} carrier={carrierText(m, trip, carrierDoc)} co={co} wh={wh} buyer={buyer} trip={trip} groups={groups} multi={multi} tot={tot} palRows={palRows(copy)} settings={settings} /> : (
     <>
@@ -317,8 +317,9 @@ export default function PrintMovement({ pick = false, preset = null, presetTrip 
       </table>
       )}
       {(summary || m.type === 'in') && <PalletTable m={m} rows={summary ? palRows(copy) : m.palletMode === 'pallet' && managed ? m.pallets || [] : []} />}
-      <div className="print-signs">
-        {signs.map((s) => <div key={s}><b>{s}</b><br /><span className="small">(Ký, ghi rõ họ tên)</span><div className="sign-space" />{s === 'Người lập phiếu' ? m.createdByName : ''}</div>)}
+      <div className="print-signs" style={{ gridTemplateColumns: `repeat(${signs.length}, 1fr)` }}>
+        {signs.map((s) => <div key={s}><b>{s}</b><span className="small">(Ký, ghi rõ họ tên)</span><div className="sign-space" />
+          <div className="sign-name">{String((s === 'Người lập phiếu' ? wh?.slipMaker || m.createdByName : s.startsWith('Thủ kho') ? wh?.keeperName : '') || '').toUpperCase()}</div></div>)}
       </div>
     </>
   ));
@@ -370,7 +371,7 @@ function DeliveryNote({ m, carrier, co, wh, buyer, trip, groups, multi, tot, pal
   const phone = m.driverPhone || trip?.driverPhone || '';
   // Phiếu xuất kho giao khách / chuyển kho: bố cục phiếu giao hàng GHA (LE 20/12/2026)
   if (!legal) {
-    return <GhaOutSlip m={m} co={co} buyer={buyer} trip={trip} groups={groups} multi={multi} tot={tot} settings={settings}
+    return <GhaOutSlip m={m} co={co} wh={wh} buyer={buyer} trip={trip} groups={groups} multi={multi} tot={tot} settings={settings}
       title={sto ? 'PHIẾU XUẤT KHO KIÊM VẬN CHUYỂN NỘI BỘ' : deliveryTitle(c, m.partyName)} pallets={palRows.length ? <PalletTable m={m} rows={palRows} /> : null} />;
   }
   const Row = ({ label, children, big, plain }) => (children ? <div className={big ? 'dn-big' : ''}>{label}: {plain ? children : <b>{children}</b>}</div> : null);

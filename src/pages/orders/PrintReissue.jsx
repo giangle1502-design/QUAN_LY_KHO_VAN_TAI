@@ -16,7 +16,7 @@ export function reissueNote(p) {
   return {
     id: p.id, reissue: true, type: 'out', status: p.status === 'cancelled' ? 'cancelled' : 'posted', cancelReason: p.cancelReason || '',
     date: p.date || '', company: p.company || '', warehouse: whs[0] || '',
-    partyCode: p.partyCode || '', partyName: p.partyName || '', shipCode: p.shipCode || '', orderId: '', palletMode: '',
+    partyCode: p.partyCode || '', partyName: p.partyName || '', shipCode: p.shipCode || '', orderId: '', palletMode: '', createdByName: p.createdByName || '',
     note: [p.note, pxs.length ? `Theo phiếu xuất ${pxs.join(', ')}` : ''].filter(Boolean).join(' · '),
     lines: (p.lines || []).map((l) => ({ item: l.item, itemName: l.itemName || '', kg: Number(l.kg) || 0, bags: 0, lot: l.lot || '', company: p.company || '' })),
   };

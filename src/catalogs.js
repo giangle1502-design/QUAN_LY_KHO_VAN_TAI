@@ -347,6 +347,8 @@ export const CATALOGS = [
       { key: 'invoiceInfo', label: 'Thông tin xuất hóa đơn', type: 'textarea',
         help: 'Ghi trên hóa đơn / bảng kê cước: "Cước vận chuyển hạt nhựa từ <thông tin này> đến …". Để trống: lấy địa chỉ kho' },
       { key: 'manager', label: 'Người phụ trách', type: 'text' },
+      { key: 'keeperName', label: 'Thủ kho (tên in trên phiếu)', type: 'text', help: 'In sẵn dưới ô Thủ kho xuất / Thủ kho nhận của phiếu xuất, phiếu nhập kho này' },
+      { key: 'slipMaker', label: 'Người lập phiếu mặc định', type: 'text', help: 'In dưới ô Người lập phiếu. Để trống: lấy tên người lập phiếu trên hệ thống (tên ở Phân quyền)' },
       { key: 'phone', label: 'Điện thoại', type: 'text' },
       { key: 'active', label: 'Đang hoạt động', type: 'checkbox', default: true },
     ],
