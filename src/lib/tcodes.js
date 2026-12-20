@@ -52,6 +52,7 @@ export const TCODES = {
   '/xe/giao-hang': 'XNGH',
   '/don-hang?tab=DRT': 'DRT',
   '/hang-can-xu-ly': 'HDX',
+  '/kho/ke-hoach-nhap': 'KHN',
   '/kho/in?src=so': 'THKT',
   '/dm/partners?nhom=kh': 'KH',
   // Mua hàng

@@ -115,7 +115,7 @@ function OutBody({ m, co, lines, ctx, whName, myName }) {
       </div>
       <div style={{ fontSize: 14, lineHeight: 1.7, marginTop: 6 }}>
         <div>Kính gửi: <b>{whName}</b></div>
-        <div>Đề nghị xuất hàng của <b>{co.name || co.code}</b> cho <b>{toName}</b></div>
+        <div>Đề nghị xuất hàng cho <b>{toName}</b></div>
         {addr && <div>Địa chỉ: {addr}</div>}
         <div>Kho xuất: <b>{whName}</b></div>
         <div className="row" style={{ gap: 40, flexWrap: 'wrap' }}>
@@ -123,8 +123,8 @@ function OutBody({ m, co, lines, ctx, whName, myName }) {
           <span>Tên tài xế: <b>{driver}{idCard ? ` CCCD: ${idCard}` : ''}</b></span>
         </div>
       </div>
-      <table className="print-lines" style={{ width: '100%', marginTop: 10 }}>
-        <thead><tr><th>STT</th><th>Mã hàng</th><th>Tên mặt hàng</th><th>Đơn vị</th><th>Số lượng xuất</th><th>Số bao</th><th>Tình trạng hàng hóa</th></tr></thead>
+      <table className="req-table" style={{ width: '100%', marginTop: 10 }}>
+        <thead><tr><th>Số thứ tự</th><th>Mã hàng</th><th>Tên mặt hàng</th><th>Đơn vị</th><th>Số lượng xuất</th><th>Số bao</th><th>Tình trạng hàng hóa</th></tr></thead>
         <tbody>
           {lines.map((l, i) => (
             <tr key={i}><td style={{ textAlign: 'center' }}>{i + 1}</td><td>{l.item}</td><td>{l.itemName}</td><td style={{ textAlign: 'center' }}>KG</td>
@@ -134,9 +134,10 @@ function OutBody({ m, co, lines, ctx, whName, myName }) {
           <tr className="sub-total"><td colSpan={4} style={{ textAlign: 'center' }}><b>Tổng cộng</b></td><td className="num"><b>{fmtNum(tKg)}</b></td><td className="num"><b>{fmtNum(tBags)}</b></td><td /></tr>
         </tbody>
       </table>
-      <div className="print-signs">
-        {[['KẾ TOÁN', myName], ['THỦ KHO XUẤT'], ['ĐƠN VỊ VẬN CHUYỂN'], ['KHÁCH HÀNG NHẬN']].map(([t, who]) => (
-          <div key={t}><b>{t}</b><div className="small"><i>(Ký và ghi rõ họ tên)</i></div><div className="sign-space" /><b>{who ? String(who).toUpperCase() : ''}</b></div>
+      <div className="req-signs">
+        {[['KẾ TOÁN', co.reqSignName || myName, co.reqSign], ['THỦ KHO XUẤT'], ['ĐƠN VỊ VẬN CHUYỂN'], ['KHÁCH HÀNG NHẬN']].map(([t, who, img]) => (
+          <div key={t}><b>{t}</b><div className="small"><i>(Ký và ghi rõ họ tên)</i></div>
+            <div className="req-sign-space">{img ? <img src={img} alt="" /> : null}</div><b>{who ? String(who).toUpperCase() : ''}</b></div>
         ))}
       </div>
     </>
@@ -146,31 +147,44 @@ function OutBody({ m, co, lines, ctx, whName, myName }) {
 function InBody({ m, co, lines, ctx, whName }) {
   const { trip, gs } = ctx;
   const carrier = m.carrier || trip?.carrier || '';
-  const conts = new Set(lines.map((l) => l.contNo || m.contNo).filter(Boolean));
-  const tKg = lines.reduce((t, l) => t + abs(l.kg), 0);
-  const tBags = lines.reduce((t, l) => t + abs(l.bags), 0);
-  const packOf = (l) => { const md = l.pack?.palletMode || m.palletMode; return md === 'xa' ? 'Xá' : md === 'pallet' ? 'Kiện' : l.packing || ''; };
+  const packOf = (l) => l.pack?.palletMode || m.palletMode || l.packing || '';
+  const rows = lines.map((l) => ({ item: l.item, itemName: l.itemName, kg: abs(l.kg), bags: abs(l.bags), location: l.locationName || l.location || whName,
+    contNo: l.contNo || m.contNo || '', carrier, status: gs[l.goodsStatus] || l.goodsStatus || '', pack: packText(packOf(l)) }));
+  return <InRequestSheet co={co} whName={whName} date={m.date} rows={rows} />;
+}
+
+// Hình thức vận chuyển theo mẫu gửi kho ngoài: Kiện / pallet → "pallet", xá → "Xá"
+export const packText = (v) => { const k = String(v || '').toLowerCase(); return !k ? '' : k.includes('pallet') || k.includes('ki') ? 'pallet' : k.startsWith('x') ? 'Xá' : v; };
+const longDate2 = (s) => { const [y, m, d] = String(s || '').split('-'); return y ? `Ngày ${d} tháng ${m} năm ${y}` : ''; };
+const vn = (x) => (Number(x) ? Number(x).toLocaleString('vi-VN', { maximumFractionDigits: 3 }) : '');
+
+// Đề nghị nhập kho (mẫu đã duyệt với Sotrans / Linh Phát, có dấu mộc pháp nhân): dùng cho 1 phiếu nhập và Kế hoạch nhập kho
+// rows: [{ item, itemName, kg, bags, location, contNo, carrier, status, pack }]
+export function InRequestSheet({ co, whName, date, rows }) {
+  const conts = new Set(rows.map((r) => r.contNo).filter(Boolean));
+  const tKg = rows.reduce((t, r) => t + n(r.kg), 0);
+  const tBags = rows.reduce((t, r) => t + n(r.bags), 0);
+  const coName = (co?.name || co?.code || '').toUpperCase();
+  const wn = String(whName || '').toUpperCase();
   return (
-    <>
-      <div className="row" style={{ justifyContent: 'space-between', borderBottom: '2px solid #1e3a5f', paddingBottom: 8 }}>
-        <b style={{ color: '#1e3a5f' }}>{(co.name || co.code).toUpperCase()}</b><i>{longDate(m.date)}</i>
-      </div>
-      <h2 style={{ textAlign: 'center', margin: '18px 0 4px' }}>ĐỀ NGHỊ NHẬP KHO</h2>
-      <p style={{ textAlign: 'center', margin: 0 }}><b>Kính gửi: {whName.toUpperCase()}</b></p>
-      <p style={{ fontSize: 14 }}>Ngày <b>{dmy(m.date)}</b>, <b>{(co.name || co.code).toUpperCase()}</b> gửi đề nghị nhập kho đến <b>{whName.toUpperCase()}</b> với chi tiết thông tin hàng hóa như sau:</p>
-      <table className="print-lines" style={{ width: '100%' }}>
+    <div className="req-in">
+      <div className="req-in-head"><b>{coName}</b><i>{longDate2(date)}</i></div>
+      <h2>ĐỀ NGHỊ NHẬP KHO</h2>
+      <div className="req-in-to">Kính gửi: {wn}</div>
+      <p>Ngày <b>{dmy(date)}</b>, <b>{coName}</b> gửi đề nghị nhập kho đến <b>{wn}</b> với chi tiết thông tin hàng hóa như sau:</p>
+      <table className="req-in-table">
+        <colgroup>{[4, 10, 21, 10, 5, 10, 10, 9, 10, 11].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
         <thead><tr><th>STT</th><th>Mã hàng</th><th>Tên hàng</th><th>Số lượng 1 cont (kg)</th><th>Số bao</th><th>Vị trí nhập</th><th>Số cont</th><th>Nhà vận chuyển</th><th>Tình trạng hàng hóa</th><th>Hình thức vận chuyển</th></tr></thead>
         <tbody>
-          {lines.map((l, i) => (
-            <tr key={i}><td style={{ textAlign: 'center' }}>{i + 1}</td><td>{l.item}</td><td>{l.itemName}</td><td className="num">{fmtNum(abs(l.kg))}</td><td className="num">{fmtNum(abs(l.bags))}</td>
-              <td>{l.location || whName}</td><td>{l.contNo || m.contNo || ''}</td><td style={{ textAlign: 'center' }}>{carrier}</td>
-              <td style={{ textAlign: 'center' }}>{gs[l.goodsStatus] || l.goodsStatus || ''}</td><td style={{ textAlign: 'center' }}>{packOf(l)}</td></tr>
+          {rows.map((r, i) => (
+            <tr key={i}><td className="c">{i + 1}</td><td>{r.item}</td><td>{r.itemName}</td><td className="r">{vn(r.kg)}</td><td className="r">{vn(r.bags)}</td>
+              <td>{r.location}</td><td>{r.contNo}</td><td className="c">{r.carrier}</td><td className="c">{r.status}</td><td className="c">{r.pack}</td></tr>
           ))}
-          <tr className="sub-total"><td colSpan={3} style={{ textAlign: 'center' }}><b>TỔNG: {conts.size || lines.length} {conts.size ? 'cont' : 'dòng'}</b></td>
-            <td className="num"><b>{fmtNum(tKg)}</b></td><td className="num"><b>{fmtNum(tBags)}</b></td><td colSpan={5} /></tr>
+          <tr className="tot"><td colSpan={3} className="c"><b>TỔNG: {conts.size || rows.length} {conts.size ? 'cont' : 'dòng'}</b></td>
+            <td className="r"><b>{vn(tKg)}</b></td><td className="r"><b>{vn(tBags)}</b></td><td colSpan={5} /></tr>
         </tbody>
       </table>
-      <div style={{ textAlign: 'right', marginTop: 24, marginRight: 24 }}><b>{(co.name || co.code).toUpperCase()}</b><div className="sign-space" /></div>
-    </>
+      <div className="req-in-foot"><b>{coName}</b><div className="req-stamp">{co?.stamp ? <img src={co.stamp} alt="" /> : null}</div></div>
+    </div>
   );
 }

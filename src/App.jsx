@@ -22,6 +22,7 @@ import Pallets from './pages/stock/Pallets';
 import CountDetail, { CountMobile, PrintCount } from './pages/stock/CountDetail';
 import PrintMovement from './pages/stock/PrintMovement';
 import PrintRequest from './pages/stock/PrintRequest';
+import PlanRequest from './pages/stock/PlanRequest';
 import PrintReissue from './pages/orders/PrintReissue';
 import Receive from './pages/stock/Receive';
 import PrintLabels from './pages/stock/PrintLabels';
@@ -132,6 +133,7 @@ export default function App() {
         <Route path="phan-bo" element={<Allocation />} />
         <Route path="khai-hai-quan" element={<Customs />} />
         <Route path="hang-can-xu-ly" element={<InvoiceLines />} />
+        <Route path="kho/ke-hoach-nhap" element={<PlanRequest />} />
         <Route path="du-kien-xuat" element={<ShipPlans />} />
         <Route path="bao-cao" element={<Navigate to="/bao-cao/ton-theo-kho" />} />
         <Route path="bao-cao/:report" element={<Reports />} />

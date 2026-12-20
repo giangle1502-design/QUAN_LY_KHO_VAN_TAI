@@ -181,6 +181,7 @@ export default function Layout() {
       { to: '/khai-hai-quan', ico: '🛃', label: 'Khai Hải Quan – lấy EIR (kho Cảng)', show: hasRole('ke_toan', 'kinh_doanh') },
       { to: '/kho/in', cls: srcTab(false), ico: '📝', label: 'Lập phiếu nhập kho', show: isAdmin },
       { to: '/don-hang?tab=cho-nhap', cls: slipTab('cho-nhap', ''), ico: '📥', label: 'Danh sách hàng nhập' },
+      { to: '/kho/ke-hoach-nhap', ico: '📨', label: 'Gửi kế hoạch nhập kho (Sotrans, Linh Phát)' },
       { to: '/don-hang?tab=RTV', cls: orderTab('RTV'), ico: '↩️', label: 'Danh sách PO trả hàng NCC (RTV)' },
       { to: '/dm/partners?nhom=ncc', ico: '🤝', label: 'Khách hàng / NCC · nhà cung cấp' },
     ] },

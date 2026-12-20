@@ -1518,3 +1518,29 @@ table.isp-table tr.isp-sum td { border-top: 1px dashed var(--line); }
 .quote-form .quote-lines .q-note { width: 175px; }
 .quote-form .quote-conds .cell-add { flex-wrap: nowrap; }
 .quote-form .quote-conds .cell-add > :first-child { flex: 1; min-width: 0; }
+
+/* Phiếu đề nghị xuất / nhập kho gửi kho ngoài (Sotrans, Linh Phát) – đúng mẫu đã duyệt (LE 20/12/2026) */
+.req-page { font-family: 'Times New Roman', Times, serif; color: #000; }
+.req-table { border-collapse: collapse; }
+.req-table th, .req-table td { border: 1px solid #999; padding: 4px 6px; font-size: 13px; white-space: normal; }
+.req-table th { background: #fff; font-weight: 700; text-align: center; }
+.req-table td.num { text-align: right; }
+.req-signs { display: grid; grid-template-columns: repeat(4, 1fr); text-align: center; margin-top: 18px; font-size: 13px; }
+.req-signs > div { display: flex; flex-direction: column; align-items: center; }
+.req-sign-space { height: 70px; display: flex; align-items: center; justify-content: center; }
+.req-sign-space img { max-height: 64px; max-width: 160px; }
+.req-in { font-family: 'Times New Roman', Times, serif; color: #000; font-size: 14px; }
+.req-in-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #1e3a5f; padding-bottom: 8px; }
+.req-in-head b { color: #1e3a5f; font-size: 15px; }
+.req-in h2 { text-align: center; margin: 18px 0 4px; font-size: 22px; }
+.req-in-to { text-align: center; font-weight: 700; font-size: 13px; }
+.req-in p { font-size: 15px; }
+.req-in-table { width: 100%; border-collapse: collapse; table-layout: fixed; border: 1px solid #555; }
+.req-in-table th, .req-in-table td { border: 1px solid #555; padding: 6px; font-size: 13px; vertical-align: middle; white-space: normal; }
+.req-in-table th { background: #dce6f1; font-weight: 700; text-align: center; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.req-in-table td.c { text-align: center; }
+.req-in-table td.r { text-align: right; }
+.req-in-table tr.tot td { background: #f5f7fa; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.req-in-foot { width: 300px; margin: 22px 20px 0 auto; text-align: center; }
+.req-stamp { height: 120px; display: flex; align-items: center; justify-content: center; }
+.req-stamp img { max-height: 120px; max-width: 160px; }
