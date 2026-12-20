@@ -53,6 +53,8 @@ import SaleActivities from './pages/sale/Activities';
 import SaleDebts from './pages/sale/debt/Debts';
 import SaleWeekReport from './pages/sale/debt/DailyNotes';
 import SaleRevenue from './pages/sale/SaleRevenue';
+import SaleQuotes from './pages/sale/Quotes';
+import QuotePrint from './pages/sale/QuotePrint';
 import HrApp from './pages/hr/HrApp';
 import { useApp as useHrApp } from './pages/hr/context/AppContext';
 
@@ -102,6 +104,7 @@ export default function App() {
       <Route path="kho/phieu/:id/in" element={<PrintMovement />} />
       <Route path="kho/phieu/:id/soan" element={<PrintMovement pick />} />
       <Route path="kho/phieu/:id/de-nghi" element={<PrintRequest />} />
+      <Route path="sale/bao-gia/:id/in" element={<QuotePrint />} />
       <Route path="kho/phieu/:id/nhan" element={<PrintLabels />} />
       <Route path="kho/ma-pallet/in" element={<PrintPalletTags />} />
       <Route path="kho/kiem-ke/:id/in" element={<PrintCount />} />
@@ -150,6 +153,7 @@ export default function App() {
         <Route path="quan-tri/xoa" element={<Deletes />} />
         {hasRole('kinh_doanh') && <Route path="sale/khach-hang" element={<SaleCustomers />} />}
         {hasRole('kinh_doanh') && <Route path="sale/hoat-dong" element={<SaleActivities />} />}
+        {(hasRole('kinh_doanh') || isSale) && <Route path="sale/bao-gia" element={<SaleQuotes />} />}
         {(hasRole('kinh_doanh', 'ke_toan') || isSale) && <Route path="sale/cong-no" element={<SaleDebts />} />}
         {(hasRole('kinh_doanh') || isSale) && <Route path="sale/bao-cao-tuan" element={<SaleWeekReport />} />}
         {(hasRole('kinh_doanh', 'ke_toan') || isSale) && <Route path="sale/doanh-so" element={<SaleRevenue />} />}
