@@ -663,7 +663,7 @@ FORM_DEFS.push(
       { key: 'date', label: 'Ngày tạo đơn', type: 'date', required: true },
       { key: 'company', label: 'Công ty mua', type: 'ref', ref: 'companies', required: true },
       { key: 'orderKind', label: 'Loại PO', type: 'select', options: ['PON', 'POK', 'POM'], labels: PO_KIND_LABELS, default: 'PON', fixedChoices: true, listCol: true,
-        help: 'PON: mua của nhà cung cấp (thông thường). POK: mua lại hàng của khách hàng (khách cũng là NCC: tích "Là nhà cung cấp" ở Đối tác). POM: mượn hàng của khách, nhập vào kho KHO KHÁCH HÀNG; nhập kho xong app tự lập SO trả (TMK), không trả được thì Complete SO trả → PO thành POK' },
+        help: 'PON: mua của nhà cung cấp (thông thường). POK: mua lại hàng của khách hàng (chọn thẳng mã khách, không cần tích vai trò NCC). POM: mượn hàng của khách, nhập vào kho KHO KHÁCH HÀNG; nhập kho xong app tự lập SO trả (TMK), không trả được thì Complete SO trả → PO thành POK' },
       { key: 'partyCode', label: 'Nhà cung cấp', type: 'ref', ref: 'suppliers', required: true },
       { key: 'sales', label: 'Sale phụ trách', type: 'email', help: 'Sale chỉ thấy đơn của mình (trừ người được cho xem đơn của mọi sale)' },
       { key: 'tolerancePct', label: 'Dung sai cho phép (%)', type: 'percent', help: 'Được nhận vượt số đặt tối đa bao nhiêu %' },

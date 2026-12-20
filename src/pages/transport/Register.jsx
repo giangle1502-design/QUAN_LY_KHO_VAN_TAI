@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { shiptoPreset } from '../../lib/partners';
 import { vehicleFill } from '../../lib/plates';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
@@ -208,7 +209,7 @@ export default function Register() {
             </Field>
             {form.purpose === 'export' ? (
               <Field label="Điểm giao hàng">
-                <WithAdd cat="shipto" preset={{ customerCode: l.partyCode, customerName: l.partyName }} onAdded={(id, r) => pickShip(i, r?.shipCode || id)}>
+                <WithAdd cat="shipto" preset={shiptoPreset(l.partyCode, l.partyName, shipto)} onAdded={(id, r) => pickShip(i, r?.shipCode || id)}>
                   <Select value={l.shipCode} onChange={(e) => pickShip(i, e.target.value)}>
                     <option value="">-- Chọn --</option>
                     {shipsOf(l.partyCode).map((s) => <option key={s.shipCode} value={s.shipCode}>{s.shipCode} – {s.address}</option>)}

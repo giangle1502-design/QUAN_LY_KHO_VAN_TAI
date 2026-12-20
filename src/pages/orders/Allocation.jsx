@@ -1,4 +1,5 @@
 import { locsOfWh, whsForCo } from '../../lib/whGroups';
+import { shiptoPreset } from '../../lib/partners';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '../../firebase';
@@ -670,7 +671,7 @@ function SharedCells({ v, edit, editCarrier = edit, save, cats, whs, co }) {
         {mixed(v.destType === 'warehouse' ? 'toWarehouse' : 'partyCode')}
         {v.destType === 'warehouse' && <LocCell wh={whOf(v.toWarehouse)} value={v.toLocation} edit={edit} locs={locs} onChange={(x) => save({ toLocation: x })} mixed={v.mixed?.toLocation} />}</td>
       <td>{edit && v.destType === 'customer' && v.partyCode ? (
-        <WithAdd cat="shipto" preset={{ customerCode: v.partyCode, customerName: v.partyName }} onAdded={(id, r) => save({ shipCode: r?.shipCode || id })}><Select value={v.shipCode || ''} onChange={(e) => save({ shipCode: e.target.value })}>
+        <WithAdd cat="shipto" preset={shiptoPreset(v.partyCode, v.partyName, cats.shipto)} onAdded={(id, r) => save({ shipCode: r?.shipCode || id })}><Select value={v.shipCode || ''} onChange={(e) => save({ shipCode: e.target.value })}>
           <option value="">-- Mã giao --</option>{ships.map((sh) => <option key={sh.shipCode} value={sh.shipCode} title={sh.address}>{sh.shipCode}</option>)}
         </Select></WithAdd>) : v.destType === 'customer' ? v.shipCode : ''}</td>
       <td>{editCarrier ? (
