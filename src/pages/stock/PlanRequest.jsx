@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, getDocs, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useCollection, useCompanies, useOrders } from '../../lib/hooks';
 import { groupOf, locOfWh, sendsRequest, whsForCo, whsOfLocWh } from '../../lib/whGroups';
@@ -74,6 +74,20 @@ export default function PlanRequest() {
       (s) => { setRaw(s.docs.map((d) => ({ ...d.data(), _id: d.id }))); setErr(null); }, setErr);
   }, [from, to]);
 
+  // Hình thức vận chuyển = Kiện / Xá chọn trên phiếu xuất STO chuyển về kho ngoài (LE 20/12/2026); chưa có PX STO → theo dòng PO
+  const [stoPack, setStoPack] = useState({});
+  const stoIds = useMemo(() => [...new Set(raw.map((a) => String(a.orderId || '')).filter((x) => x.startsWith('STO')))].sort().join(','), [raw]);
+  useEffect(() => {
+    const ids = stoIds ? stoIds.split(',') : [];
+    if (!ids.length) { setStoPack({}); return; }
+    const chunks = []; for (let i = 0; i < ids.length; i += 30) chunks.push(ids.slice(i, i + 30));
+    Promise.all(chunks.map((c) => getDocs(query(collection(db, 'movements'), where('orderId', 'in', c))).catch(() => null))).then((snaps) => {
+      const m = {};
+      for (const sn of snaps) for (const d of sn?.docs || []) { const x = d.data(); if (x.type === 'out' && x.status !== 'cancelled' && x.palletMode) m[x.orderId] = x.palletMode; }
+      setStoPack(m);
+    });
+  }, [stoIds]);
+
   const poMap = useMemo(() => new Map(pos.map((o) => [o.id, o])), [pos]);
   const itemMap = useMemo(() => new Map(items.map((i) => [i.code || i._id, i])), [items]);
   const gsName = useMemo(() => Object.fromEntries(gsRows.map((g) => [g.code || g._id, g.name || g.code])), [gsRows]);
@@ -96,7 +110,7 @@ export default function PlanRequest() {
       const po = poMap.get(a.poId);
       const pl = (po?.lines || []).find((x) => x.no === a.poLine) || {};
       const r = g.rows.get(rk) || { item: a.item, itemName: a.itemName || pl.itemName || '', kg: 0, contNo: contKey(a.contNo), location: locName(a.toWarehouse, a.toLocation) || whName(a.toWarehouse),
-        carrier: a.carrier || '', status: gsName[pl.goodsStatus] || pl.goodsStatus || '', pack: packText(pl.packing) };
+        carrier: a.carrier || '', status: gsName[pl.goodsStatus] || pl.goodsStatus || '', pack: packText(stoPack[a.orderId] || pl.packing) };
       r.kg += n(a.qtyKg);
       g.rows.set(rk, r);
     }
@@ -106,7 +120,7 @@ export default function PlanRequest() {
         return { ...r, bags: bw ? Math.round(r.kg / bw) : '' };
       }),
     }));
-  }, [applied, raw, poMap, itemMap, gsName, locRows, whRows]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [applied, raw, poMap, itemMap, gsName, locRows, whRows, stoPack]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const coRec = companies.find((c) => c.code === (applied?.co || co));
   return (
