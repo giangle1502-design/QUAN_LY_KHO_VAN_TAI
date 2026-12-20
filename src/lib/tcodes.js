@@ -16,6 +16,7 @@ export const TCODES = {
   '/sale/khach-hang?tab=da-chot': 'KDC',
   '/sale/hoat-dong': 'HD',
   '/sale/cong-no': 'CNO',
+  '/sale/doanh-so': 'DSS',
   '/sale/bao-cao-tuan': 'BCS',
   // Nhân sự (gộp từ app Nhân sự)
   '/nhan-su': 'NS',
