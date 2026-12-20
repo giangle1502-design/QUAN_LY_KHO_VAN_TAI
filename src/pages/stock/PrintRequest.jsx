@@ -6,6 +6,7 @@ import { useApp } from '../../context/AppContext';
 import { fmtNum, normPlate } from '../../lib/utils';
 import { loadGroupMovement } from '../../lib/printData';
 import { groupOf, locIdOf } from '../../lib/whGroups';
+import { logoOf } from '../../lib/logos';
 import FitBox from '../../components/FitBox';
 import { SlipQr } from '../../lib/qr';
 import { CopyImageButton } from '../sale/debt/PeriodReport';
@@ -131,20 +132,22 @@ function posName(m, l, whName, ctx) {
   const nm = l.locationName || ctx.locNames?.[locIdOf(l.warehouse || m.warehouse, l.location)] || l.location;
   const w = String(whName || '').toUpperCase();
   const n = String(nm).toUpperCase();
-  return !w || n.includes(w) ? n : `${w} (${n})`;
+  // Chỉ lấy phần trong ngoặc cuối của tên vị trí (VD "SOTRAN CHỢ ĐỆM 2 (KHO MỚI)" → "KHO MỚI") cho gọn (LE 20/12/2026)
+  const inner = (n.match(/\(([^()]+)\)\s*$/) || [])[1] || n;
+  return !w ? inner : `${w} (${inner.trim()})`;
 }
 
 function OutBody({ m, co, lines, ctx, whName }) {
-  const { buyer, toWh } = ctx;
+  const { trip } = ctx;
   const { plate, driver, idCard } = transportOf(m, ctx);
   const carrier = m.carrier || trip?.carrier || '';
-  const toName = toWh ? `${toWh.name || toWh.code} (chuyển kho)` : buyer?.name || m.partyName || m.partyCode || '';
-  const addr = toWh ? toWh.address || '' : buyer?.address || '';
+  const logo = logoOf(co);
   const tKg = lines.reduce((t, l) => t + abs(l.kg), 0);
   const tBags = lines.reduce((t, l) => t + abs(l.bags), 0);
   return (
     <>
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+        {logo && <img src={logo} alt="" style={{ height: 64, maxWidth: 150, objectFit: 'contain' }} />}
         <div style={{ flex: 1 }}>
           <h2 style={{ textAlign: 'center', color: '#e0533d', margin: '4px 0 12px', fontSize: 26 }}>PHIẾU ĐỀ NGHỊ XUẤT KHO</h2>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 24, flexWrap: 'wrap', fontSize: 13 }}>
@@ -159,9 +162,10 @@ function OutBody({ m, co, lines, ctx, whName }) {
       </div>
       <div style={{ fontSize: 14, lineHeight: 1.7, marginTop: 6 }}>
         <div>Kính gửi: <b>{whName}</b></div>
-        {/* Không ghi khách hàng / địa chỉ để kho ngoài không biết khách (LE 20/12/2026); chuyển kho nội bộ vẫn ghi kho đến */}
-        {toWh && <div>Đề nghị xuất hàng cho <b>{toName}</b></div>}
-        {toWh && addr && <div>Địa chỉ: {addr}</div>}
+        {/* Đề nghị xuất cho chính pháp nhân chủ hàng (VAP / PLA), không ghi khách để kho ngoài không biết khách (LE 20/12/2026) */}
+        <div>Đề nghị xuất hàng cho <b>{String(co.name || co.code || '').toUpperCase()}</b></div>
+        {co.address && <div>Địa chỉ: {co.address}</div>}
+        {co.taxCode && <div>Mã số thuế: <b>{co.taxCode}</b></div>}
         <div style={{ display: 'flex', gap: 40, flexWrap: 'wrap' }}>
           <span>Đơn vị vận tải: <b>{carrier}</b></span><span>Số xe: <b>{plate}</b></span>
           <span>Tên tài xế: <b>{driver}{idCard ? ` CCCD: ${idCard}` : ''}</b></span>
