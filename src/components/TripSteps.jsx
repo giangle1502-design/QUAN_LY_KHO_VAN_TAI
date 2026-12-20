@@ -56,7 +56,7 @@ export function StepModal({ t, step, onClose, plate = '', threepl: cur3pl = '' }
           {pick3 && <label className="field full"><span>Xe chạy chuyến này</span><WithAdd cat="threepl" onAdded={(id) => setTp(id)}><Select value={tp} onChange={(e) => setTp(e.target.value)}>
             <option value="">Xe nhà GHA</option>{tpls.map((x) => <option key={x.code} value={x.code}>Thuê 3PL: {x.code} – {x.name}</option>)}</Select></WithAdd>
             {tp && <small className="small">Để trống số xe rồi lưu: 3PL tự đăng ký xe, tài xế. Biết xe rồi thì nhập luôn (đăng ký hộ).</small>}</label>}
-          <p className="small full" style={{ margin: 0 }}>Gõ số xe: xe đơn vị đã khai hoặc đã chạy trước tự hiện tài xế, CCCD (đổi được). Xe mới gõ thẳng, hệ thống tự lưu lịch sử. Xe 3PL thuê ngoài thay đổi liên tục: tick « Xe 3PL ngoài, không lưu ».{pick3 && tp ? ' Để trống số xe nếu 3PL tự đăng ký.' : ''}</p>
+          <p className="small full" style={{ margin: 0 }}>Gõ số xe: xe đơn vị đã khai hoặc đã chạy trước tự hiện tài xế, CCCD (đổi được). Xe mới gõ thẳng, hệ thống tự lưu lịch sử. Biển số không có trong danh sách xe đã khai = xe 3PL: tự tick « Xe 3PL ngoài, không lưu », gõ tự do.{pick3 && tp ? ' Để trống số xe nếu 3PL tự đăng ký.' : ''}</p>
           <div className="full"><PlateDriver carrier={t.carrier} value={f} onChange={(p) => setF((x) => ({ ...x, ...p }))} required={!(pick3 && tp)} allowAdhoc={proxy} /></div>
           <label className="field"><span>Loại xe</span><Select value={f.vehicleType} onChange={(e) => set('vehicleType', e.target.value)}>
             {['', 'Xe tải', 'Container 20', 'Container 40', 'Đầu kéo + mooc'].map((x) => <option key={x} value={x}>{x || '--'}</option>)}</Select></label>
