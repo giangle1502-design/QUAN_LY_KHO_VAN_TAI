@@ -122,6 +122,10 @@ const transportOf = (m, { trip, veh } = {}) => ({
 });
 
 // Vị trí xuất theo hệ thống (LE 20/12/2026): "KHO SOTRANS CHỢ ĐỆM (KHO CŨ)" = tên Kho chung (tên vị trí)
+// Kiện / Xá của phiếu xuất (palletMode trên phiếu hoặc từng dòng phiếu gộp)
+const kienXa = (m, lines) => [...new Set([m.palletMode, ...lines.map((l) => l.pack?.palletMode)].filter(Boolean)
+  .map((v) => (String(v).toLowerCase().startsWith('x') ? 'Xá' : 'Kiện')))].join(' / ');
+
 function posName(m, l, whName, ctx) {
   if (!l.location) return String(whName || '').toUpperCase();
   const nm = l.locationName || ctx.locNames?.[locIdOf(l.warehouse || m.warehouse, l.location)] || l.location;
@@ -147,7 +151,11 @@ function OutBody({ m, co, lines, ctx, whName }) {
             <span>Ngày xuất: <b>{dmy(m.date)}</b></span><span>Số đơn hàng: <b>{m.orderIds?.join(', ') || m.orderId || ''}</b></span><span>Số phiếu xuất kho: <b>{m.id}</b></span>
           </div>
         </div>
-        <SlipQr id={m.id} tripId={m.tripId} size={24} />
+        <div style={{ textAlign: 'center' }}>
+          <SlipQr id={m.id} tripId={m.tripId} size={24} />
+          {/* Kiện / Xá chọn khi lập phiếu xuất (LE 20/12/2026) */}
+          {kienXa(m, lines) && <div style={{ fontWeight: 700, fontSize: 15, marginTop: 2 }}>{kienXa(m, lines)}</div>}
+        </div>
       </div>
       <div style={{ fontSize: 14, lineHeight: 1.7, marginTop: 6 }}>
         <div>Kính gửi: <b>{whName}</b></div>
