@@ -1423,3 +1423,17 @@ table.isp-table td.isp-item .item-sub { display: block; }
 table.isp-table td.isp-item .btn { margin-top: 4px; }
 table.isp-table tr.cur td { background: #fff8e1; }
 table.isp-table tr.isp-sum td { border-top: 1px dashed var(--line); }
+
+/* Báo cáo nhanh PO dạng chip gọn (LE 20/12/2026) */
+.po-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 8px; }
+.po-chip-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.po-chip-title { font-weight: 700; font-size: 12px; margin-right: 2px; }
+.po-chip { border: 1px solid var(--border, #d0d7de); border-left: 3px solid var(--primary); background: #fff; border-radius: 6px; padding: 2px 8px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; color: inherit; }
+.po-chip.red { border-left-color: var(--red); } .po-chip.amber { border-left-color: var(--amber); } .po-chip.green { border-left-color: var(--green); }
+.po-chip small { color: var(--muted, #6b7684); }
+.po-chip.zero { opacity: .55; }
+.po-chip.on { outline: 2px solid var(--primary); background: #eef4ff; opacity: 1; }
+.po-chip:hover { box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+.stats-line { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; padding: 4px 10px; margin-bottom: 8px; background: #fff; border: 1px solid var(--border, #d0d7de); border-radius: 6px; }
+.stats-line b { font-size: 14px; }
+.stats-line .red { color: var(--red); } .stats-line .amber { color: var(--amber); } .stats-line .green { color: var(--green); }

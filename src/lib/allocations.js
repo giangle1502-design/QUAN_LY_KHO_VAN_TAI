@@ -287,3 +287,40 @@ export async function cancelAllocation(a, user) {
     tx.update(ref, { status: 'cancelled', updatedAt: nowISO(), updatedBy: user.email });
   });
 }
+
+// ============================================================================
+// Cont quá hạn / sắp hết hạn lưu bãi – lưu cont (LE 20/12/2026): để admin sắp xếp lấy cont về kho hoặc giao thẳng khách.
+// Cont còn ở cảng = dòng kế hoạch chưa hủy, chưa xuất khỏi kho lấy cont (chưa có đơn, hoặc dòng đơn SO / STO chưa xuất đủ).
+// Hạn = ngày sớm nhất trong Hạn lưu bãi / Hạn lưu cont. late: đã quá hạn; soon: hết hạn trong 0–3 ngày tới (tính cả hôm nay).
+// ============================================================================
+const dayDiff = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+export const CONT_DUE = { late: 'Cont quá hạn lưu bãi / lưu cont', soon: 'Cont hết hạn lưu bãi / lưu cont trong 1–3 ngày' };
+export function contDeadlines(allocs, orders, today) {
+  const m = new Map();
+  for (const a of allocs) {
+    if (a.status === 'cancelled' || a.destType === 'keep') continue;
+    if (a.orderId) {
+      const o = orders.get(a.orderId);
+      if (o && ['cancelled', 'closed'].includes(o.status)) continue;
+      const l = o && (o.lines || []).find((x) => x.no === a.orderLine);
+      if (l && n(l.doneKg) >= n(l.qtyKg) - EPS && n(l.doneKg) > 0) continue; // đã xuất khỏi kho lấy cont
+    }
+    const due = [a.demurrageDate, a.detentionDate].filter(Boolean).sort()[0];
+    if (!due) continue;
+    const k = a.contNo ? `${a.company}|${a.contNo}` : `_${a._id}`;
+    const g = m.get(k) || { key: k, contNo: a.contNo || '', company: a.company || '', due, kg: 0, ids: [] };
+    if (due < g.due) g.due = due;
+    g.kg += n(a.qtyKg);
+    g.ids.push(a._id);
+    m.set(k, g);
+  }
+  const out = { late: [], soon: [] };
+  for (const g of m.values()) {
+    const d = dayDiff(today, g.due);
+    g.days = d;
+    if (d < 0) out.late.push(g); else if (d <= 3) out.soon.push(g);
+  }
+  out.late.sort((x, y) => x.due.localeCompare(y.due));
+  out.soon.sort((x, y) => x.due.localeCompare(y.due));
+  return out;
+}

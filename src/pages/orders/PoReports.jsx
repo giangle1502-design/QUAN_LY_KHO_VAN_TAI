@@ -55,29 +55,46 @@ export function poReportTotals(orders, defs, lineMoney) {
   return out;
 }
 
-const GROUPS = [['pay', '💰 Tiền thanh toán theo hạn thanh toán'], ['eta', '🚢 Hàng sắp về (theo ETA)'], ['customs', '📄 Hàng chưa khai hải quan']];
+const GROUPS = [['pay', '💰 Thanh toán'], ['eta', '🚢 Hàng về (ETA)'], ['customs', '📄 Chưa khai HQ']];
+// Nhãn ngắn trên chip (LE 20/12/2026: thu gọn báo cáo để có chỗ cho danh sách bên dưới); nhãn đầy đủ ở tooltip
+const SHORT = { 'pay-late': 'Quá hạn', 'pay-3': '1–3 ngày', 'pay-7': '4–7 ngày', 'pay-more': 'Sau 7 ngày', 'eta-week': 'Tuần này', 'eta-next': 'Tuần sau', 'customs-none': 'Chưa có Số tờ khai' };
+const tn = (kg) => `${fmtNum(kg / 1000, 3)} tấn`;
 
-export function PoReportCards({ defs, totals, active, onPick }) {
+// Dải chip báo cáo nhanh của PO: 1–2 dòng, bấm chip lọc danh sách (bấm lại / ✕ Xóa lọc để hiện tất cả);
+// ⏰ Cont lưu bãi / lưu cont mở Kế hoạch phân bổ lọc đúng các cont đó. Thu gọn / mở nhớ theo người dùng.
+export function PoReportCards({ defs, totals, active, onPick, cont, onCont, open, setOpen }) {
   return (
-    <div className="po-reps">
-      {GROUPS.map(([g, title]) => (
-        <div key={g} className="po-rep-group">
-          <div className="po-rep-title">{title}</div>
-          <div className="po-rep-cards">
-            {defs.filter((d) => d.group === g).map((d) => {
-              const x = totals[d.key] || { cnt: 0, kg: 0, money: 0 };
-              return (
-                <button type="button" key={d.key} className={`stat po-rep ${d.tone}${active === d.key ? ' on' : ''}`} title={`${d.hint}. Bấm để lọc danh sách PO${active === d.key ? ' (bấm lại để bỏ lọc)' : ''}`}
-                  onClick={() => onPick(active === d.key ? '' : d.key)}>
-                  <div className="stat-label">{d.label}</div>
-                  <div className="stat-value">{fmtNum(x.money, 0)} đ</div>
-                  <div className="stat-sub">{x.cnt} đơn · {fmtNum(x.kg, 0)} kg{d.left ? ' còn về' : ''} = {fmtNum(x.kg / 1000, 3)} tấn</div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+    <div className="po-chips">
+      <button type="button" className="btn sm ghost" onClick={() => setOpen(!open)} title={open ? 'Thu gọn báo cáo nhanh' : 'Mở báo cáo nhanh'}>{open ? '▾' : '▸'} 📊 Báo cáo nhanh</button>
+      {open && GROUPS.map(([g, title]) => (
+        <span key={g} className="po-chip-group">
+          <span className="po-chip-title">{title}</span>
+          {defs.filter((d) => d.group === g).map((d) => {
+            const x = totals[d.key] || { cnt: 0, kg: 0, money: 0 };
+            return (
+              <button type="button" key={d.key} className={`po-chip ${d.tone}${active === d.key ? ' on' : ''}${x.cnt ? '' : ' zero'}`}
+                title={`${d.label}: ${d.hint}. ${fmtNum(x.money, 0)} đ · ${x.cnt} đơn · ${fmtNum(x.kg, 0)} kg${d.left ? ' còn về' : ''}. Bấm để lọc danh sách PO${active === d.key ? ' (bấm lại để bỏ lọc)' : ''}`}
+                onClick={() => onPick(active === d.key ? '' : d.key)}>
+                {SHORT[d.key] || d.label} <b>{g === 'pay' ? `${fmtNum(x.money / 1e6, 1)} tr` : tn(x.kg)}</b> <small>{x.cnt} đơn</small>
+              </button>
+            );
+          })}
+        </span>
       ))}
+      {open && cont && (
+        <span className="po-chip-group">
+          <span className="po-chip-title">⏰ Cont lưu bãi / lưu cont</span>
+          {[['late', 'Quá hạn', 'red'], ['soon', '1–3 ngày', 'amber']].map(([k, l, tone]) => {
+            const list = cont[k] || [];
+            return (
+              <button type="button" key={k} className={`po-chip ${tone}${list.length ? '' : ' zero'}`} onClick={() => onCont(k)}
+                title={`${k === 'late' ? 'Cont đã quá hạn lưu bãi / lưu cont' : 'Cont hết hạn lưu bãi / lưu cont trong 0–3 ngày tới'}, chưa lấy khỏi cảng: ${list.map((c) => c.contNo || '(chưa có số)').join(', ') || 'không có'}. Bấm để mở Kế hoạch phân bổ lọc các cont này.`}>
+                {l} <b>{list.length} cont</b> <small>{tn(list.reduce((t, c) => t + c.kg, 0))}</small>
+              </button>
+            );
+          })}
+        </span>
+      )}
     </div>
   );
 }
