@@ -14,6 +14,7 @@ import { fmtDate, fmtNum, norm, today } from '../../lib/utils';
 import { CloseButton, ErrorBox, Modal } from '../../components/ui';
 import Select from '../../components/Select';
 import { WithAdd } from '../../components/FormTools';
+import NumInput from '../../components/NumInput';
 import { ReportTable, toSheet } from '../reports/Reports';
 
 // ============================================================================
@@ -265,7 +266,7 @@ function ReissueModal({ list, onClose, user }) {
     try {
       const id = await createReissueSlip({ rows: list, party: c, qty: Object.fromEntries(Object.entries(qty).map(([k, v]) => [k, n(v)])), note }, user);
       setDone(id);
-    } catch (e) { setErr(e); }
+    } catch (e) { console.error('Lập phiếu xuất kho mới', e); setErr(e); }
     setBusy(false);
     return null;
   };
@@ -295,8 +296,7 @@ function ReissueModal({ list, onClose, user }) {
           const left = Math.round((g.kg - n(qty[g.item])) * 1000) / 1000;
           return (
             <tr key={g.item}><td>{g.item}</td><td>{g.itemName}</td><td className="num">{g.n}</td><td className="num">{fmtNum(g.kg)}</td>
-              <td><input inputMode="decimal" style={{ textAlign: 'right', width: 120 }} value={qty[g.item] ? fmtNum(qty[g.item]) : ''}
-                onChange={(e) => { const v = e.target.value.replace(/,/g, ''); if (/^\d*\.?\d*$/.test(v)) setQty((s) => ({ ...s, [g.item]: v })); }} /></td>
+              <td><NumInput style={{ textAlign: 'right', width: 120 }} value={qty[g.item] ?? ''} onChange={(e) => setQty((s) => ({ ...s, [g.item]: e.target.value }))} /></td>
               <td className="num" style={{ color: left < 0 ? '#b91c1c' : undefined }}>{fmtNum(left)}</td></tr>
           );
         })}</tbody>
