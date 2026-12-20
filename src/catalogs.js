@@ -775,6 +775,47 @@ FORM_DEFS.push(
     ],
   },
 );
+// Báo giá cho Sale (LE 20/12/2026): /sale/bao-gia. Danh sách chọn có addable → Sale bấm (+) thêm lựa chọn ngay trên form,
+// quản trị bấm ☆ đặt mặc định chung; Sale lưu mặc định riêng của mình bằng nút 📌 trên form báo giá
+export const QUOTE_COND_LABELS = ['Giá', 'Giao hàng', 'Thanh toán', 'Đóng gói', 'Chứng từ', 'Ghi chú'];
+FORM_DEFS.push(
+  {
+    key: 'quote', group: SALE, icon: '📄', title: 'Báo giá – phần chung', short: 'Báo giá', form: true,
+    fields: [
+      { key: 'date', label: 'Ngày báo giá', type: 'date', required: true, default: 'today' },
+      { key: 'validDays', label: 'Hiệu lực (số ngày)', type: 'number', options: [3, 7, 15, 30], addable: true, default: 7,
+        help: 'Báo giá hết hiệu lực sau số ngày này (in thành dòng Hiệu lực trong khung Điều kiện)' },
+      { key: 'currency', label: 'Đơn vị tiền tệ', type: 'select', options: ['VNĐ', 'USD'], default: 'VNĐ' },
+      { key: 'vat', label: 'VAT', type: 'percent', options: [0, 5, 8, 10], addable: true, default: 8,
+        help: '0% = đơn giá đã gồm VAT (in câu "Đơn giá đã bao gồm VAT", không tính thêm thuế)' },
+      { key: 'contact', label: 'Người liên hệ', type: 'text' },
+      { key: 'contactPhone', label: 'Điện thoại liên hệ', type: 'phone' },
+      { key: 'note', label: 'Lời ngỏ / ghi chú đầu báo giá', type: 'textarea',
+        help: 'Để trống = "<Công ty> trân trọng gửi Quý khách bảng báo giá như sau:"' },
+    ],
+  },
+  {
+    key: 'quoteLine', group: SALE, icon: '📦', title: 'Báo giá – dòng hàng', short: 'Báo giá dòng hàng', form: true,
+    fields: [
+      { key: 'item', label: 'Mã hàng', type: 'ref', ref: 'items', required: true },
+      { key: 'itemName', label: 'Tên hàng', type: 'text' },
+      { key: 'origin', label: 'Xuất xứ', type: 'text', options: ['Thái Lan', 'Hàn Quốc', 'Đài Loan', 'Trung Quốc', 'Singapore', 'Ả Rập Xê Út', 'Việt Nam'], addable: true,
+        help: 'Có dòng nào chọn xuất xứ thì bản in có cột Xuất xứ (sau Tên hàng); không dòng nào chọn thì không in cột này' },
+      { key: 'unit', label: 'ĐVT', type: 'text', options: ['KG', 'Tấn'], addable: true, default: 'KG' },
+      { key: 'qty', label: 'Số lượng', type: 'number',
+        help: 'Không bắt buộc. Không dòng nào có số lượng → bản in chỉ có STT, Mã hàng, Tên hàng, ĐVT, Đơn giá, Ghi chú' },
+      { key: 'price', label: 'Đơn giá', type: 'currency', required: true },
+      { key: 'note', label: 'Ghi chú', type: 'text' },
+    ],
+  },
+  {
+    key: 'quoteCond', group: SALE, icon: '📝', title: 'Báo giá – điều kiện', short: 'Điều kiện báo giá', form: true,
+    fields: [
+      { key: 'label', label: 'Điều kiện', type: 'text', options: QUOTE_COND_LABELS, addable: true },
+      { key: 'content', label: 'Nội dung', type: 'text', options: ['Giao tại kho khách', 'Giao tại kho bên bán', 'Chuyển khoản trước khi giao hàng', 'Chuyển khoản 30 ngày kể từ ngày giao hàng', 'Bao 25 kg, pallet gỗ', 'Có COA / MSDS'], addable: true },
+    ],
+  },
+);
 // Mã biểu mẫu trường bổ sung của phiếu kho theo loại phiếu
 export const MV_FORM = { in: 'mvIn', out: 'mvOut', move: 'mvMove', status: 'mvStatus', adjust: 'mvAdjust' };
 export const catalogByKey = (k) => CATALOGS.find((c) => c.key === k) || FORM_DEFS.find((c) => c.key === k);

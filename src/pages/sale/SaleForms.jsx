@@ -71,8 +71,8 @@ export function ProspectForm({ rec, onClose }) {
     if (miss.length) return setErr(`Còn thiếu: ${miss.join(', ')}`);
     setBusy(true); setErr('');
     try {
-      await saveProspect(rec?.id, { ...ff.values(), owner }, { email, name });
-      onClose(true);
+      const pid = await saveProspect(rec?.id, { ...ff.values(), owner }, { email, name });
+      onClose(true, pid);
     } catch (e2) { setErr(e2.code === 'permission-denied' ? 'Chưa có quyền ghi: cần dán quy tắc Firestore mới (mục prospects).' : e2.message); setBusy(false); }
   };
   return (

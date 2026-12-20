@@ -565,7 +565,7 @@ export default function SOForm({ type = 'SO', order, onClose, draft }) {
   const chg = useDirty({ h, lines, tr });
 
   return (
-    <Modal title={order ? `Sửa ${order.id}` : `Lập ${cfg.title}${draft ? ` từ ảnh phiếu Ecount${draft.count > 1 ? ` (đơn ${draft.seq}/${draft.count})` : ''}` : ''}`} onClose={() => onClose()} wide cls="order-form" dirty={() => !busy && chg.dirty}>
+    <Modal title={order ? `Sửa ${order.id}` : `Lập ${cfg.title}${draft ? (draft.title ? ` ${draft.title}` : ` từ ảnh phiếu Ecount${draft.count > 1 ? ` (đơn ${draft.seq}/${draft.count})` : ''}`) : ''}`} onClose={() => onClose()} wide cls="order-form" dirty={() => !busy && chg.dirty}>
       <form onSubmit={submit} {...chg.bind}>
         {finished && (
           <div style={{ marginBottom: 10, padding: 10, border: '1px solid var(--amber)', background: 'var(--amber-soft)', borderRadius: 8 }}>
