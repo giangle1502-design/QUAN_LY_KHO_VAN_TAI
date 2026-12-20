@@ -1,3 +1,4 @@
+import CompleteShortButton, { ReopenDOButton } from './CompleteShort';
 import DatePresets from '../../components/DatePresets';
 import { shiptoPreset } from '../../lib/partners';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -192,6 +193,7 @@ export default function ShipPlans() {
                         {waitIds.length > 0 && <div><Link className="badge amber" to="/kho/giai-chap" title={`Phiếu xuất chờ giải chấp: ${waitIds.join(', ')}`}>⏳ Chờ giải chấp ({waitIds.length})</Link></div>}
                         {(p.movementIds || []).length > 0 && <div className="small">{p.movementIds.map((m) => <Link key={m} className="mono" to={`/kho/phieu/${m}/in`} target="_blank" style={{ marginRight: 4 }}>{m}</Link>)}</div>}
                         {p.cancelReason && <div className="small">{p.cancelReason}</div>}
+                        {p.completeShort && <div className="small" title={`${p.completeShort.byName || p.completeShort.by || ''} · ${fmtDate(p.completeShort.at)}`}>✔ Complete (hết tồn): {kg(p.completeShort.kg)} kg {p.completeShort.closeSO ? 'bỏ, đóng SO' : 'trả về SO'}{p.completeShort.reason ? ` · ${p.completeShort.reason}` : ''}</div>}
                         {p.carrier && <div className="small" title="Đơn vị vận tải (admin giao ở Vận chuyển → DO / STO chờ vận tải)">🚚 {p.carrier}</div>}</td>
                       <td rowSpan={ls.length} className="small">{saleName(p)}</td>
                       <td rowSpan={ls.length} style={{ whiteSpace: 'nowrap' }}>
@@ -211,6 +213,8 @@ export default function ShipPlans() {
                         {open && canPlan && !whAcct && isSalePlan(p) && p.status === 'open' && <button className="btn sm" onClick={() => setEdit(p)}>✎ Sửa</button>}
                         {open && canPlan && isSalePlan(p) && p.status === 'open' && <button className="btn sm danger" onClick={() => cancel(p)}>Hủy</button>}
                         {p.status === 'partial' && (canOut || canPlan) && <button className="btn sm" onClick={() => markDone(p)}>✓ Xong</button>}
+                        {open && !isSalePlan(p) && <div><CompleteShortButton kind="DO" plan={p} /></div>}
+                        {p.completeShort && <div><ReopenDOButton plan={p} /></div>}
                       </td>
                     </>}
                   </tr>

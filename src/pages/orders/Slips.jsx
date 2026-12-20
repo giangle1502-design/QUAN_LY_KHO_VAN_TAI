@@ -10,6 +10,7 @@ import { useCollection, useOrders, usePendingIn, useWaitingOut } from '../../lib
 import { OPEN_PLAN, isSalePlan, planLeft, plannedByLine, usePlans } from '../../lib/shipPlans';
 import { DrtFromMove } from './Returns';
 import { CompleteBorrow } from './Borrow';
+import CompleteShortButton from './CompleteShort';
 import { DO_SOURCES, doSource, orderTypeOf, useSlips } from '../../lib/slips';
 import { leftKg, lineShip, lineWh, lineTo, orderTotals, OPEN_STATUSES, stoRoute, transitKg } from '../../lib/orders';
 import { stepOf } from '../../lib/moveCodes';
@@ -238,13 +239,16 @@ export default function SlipList({ kind, loai = '' }) {
       <>{(hasRole('thu_kho') || isAdmin) && <Link className="btn sm primary" to={`/kho/out?plan=${r.plan.id}`} title="Có tồn: lập phiếu xuất trả khách (đúng mã, hoặc 🔁 Đổi mã trên phiếu xuất)">📤 Lập phiếu xuất trả</Link>}
         {(isAdmin || hasRole('ke_toan', 'kinh_doanh')) && <CompleteBorrow so={r.o} />}</>
     );
-    if (r.virtual === 'plan') return hasRole('thu_kho') || (r.plan.legal && hasRole('ke_toan')) ? r.ships.map((sc) => <Link key={sc} className="btn sm primary" to={`/kho/out?plan=${r.plan.id}&ship=${encodeURIComponent(sc)}`}>📤 Lập phiếu xuất{r.ships.length > 1 ? ` (${sc || 'chưa có mã giao'})` : ''}</Link>) : null;
+    // ✔ Complete DO: hết tồn, không xuất tiếp (LE 20/12/2026)
+    if (r.virtual === 'plan') return <>{hasRole('thu_kho') || (r.plan.legal && hasRole('ke_toan')) ? r.ships.map((sc) => <Link key={sc} className="btn sm primary" to={`/kho/out?plan=${r.plan.id}&ship=${encodeURIComponent(sc)}`}>📤 Lập phiếu xuất{r.ships.length > 1 ? ` (${sc || 'chưa có mã giao'})` : ''}</Link>) : null}
+      {' '}<CompleteShortButton kind="DO" plan={r.plan} /></>;
     if (r.virtual === 'sale') return hasRole('ke_toan') ? <Link className="btn sm primary" to={`/du-kien-xuat?xac-nhan=${r.plan.id}`}>✔ Xác nhận DO</Link> : null;
     // SO chưa có DO: chỉ lập DO (kế toán kho), không lập phiếu xuất thẳng từ SO; STO vẫn lập phiếu xuất
     if (r.virtual === 'order') return r.type === 'SO'
       ? (hasRole('ke_toan') ? <Link className="btn sm primary" to={`/du-kien-xuat?so=${r.o.id}`} title="Lập DO: chọn dòng, số lượng, mã giao, kho xuất, vận tải">📝 Lập DO</Link>
         : hasRole('kinh_doanh') ? <Link className="btn sm" to={`/du-kien-xuat?so=${r.o.id}`}>📅 Lập dự kiến xuất</Link> : null)
-      : hasRole('thu_kho') ? <Link className="btn sm primary" to={`/kho/out?order=${r.o.id}`}>📤 Lập phiếu xuất</Link> : null;
+      : <>{hasRole('thu_kho') ? <Link className="btn sm primary" to={`/kho/out?order=${r.o.id}`}>📤 Lập phiếu xuất</Link> : null}
+        {' '}<CompleteShortButton kind="STO" o={r.o} /></>;
     // Mỗi cont 1 DO: lập DO riêng cho cont này (17/12/2026, LE)
     if (r.virtual === 'alloc') return hasRole('ke_toan') || isAdmin ? <button className={'btn sm' + (r.notIn ? '' : ' primary')} disabled={doBusy === r.key} title="Lập DO riêng cho cont này (mỗi cont 1 DO)" onClick={() => makeDOForCont(r)}>📝 Lập DO{r.m.contNo ? ` cont ${r.m.contNo}` : ''}</button> : null;
     if (r.virtual) return isAdmin ? <Link className="btn sm primary" to={`/kho/in?order=${r.o.id}${r.type === 'DRT' ? '&src=drt' : ''}`}>📥 Lập phiếu nhập</Link> : null;
