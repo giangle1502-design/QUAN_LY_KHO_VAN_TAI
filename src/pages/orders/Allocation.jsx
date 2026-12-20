@@ -22,7 +22,7 @@ import { GiveCarrierModal, TransportCell, useAllocTransport } from './AllocTrans
 import { orderCols } from '../../lib/colOrder';
 import Select from '../../components/Select';
 import { isSaleUser, salesFor } from '../../lib/plasticSales';
-import { canSendCustoms } from '../../lib/customs';
+import { canSendCustoms, notifyCarrierEir } from '../../lib/customs';
 import { isPortWh } from '../../lib/whGroups';
 import { ContShare, CustomsBadge, SendCustomsModal } from '../../components/CustomsBits';
 import { useCustomsSync } from './Customs';
@@ -521,7 +521,12 @@ function Plan({ allocs, orderMap, orders, allocated, pos, cats, co, setCo, canMa
       return (
         <td key={c.key} className="small">
           {st && <CustomsBadge st={st} title={cd ? `Gửi ${cd.agent} lúc ${String(cd.sentAt || '').slice(0, 16).replace('T', ' ')}` : ''} />}
-          {st === 'done' && cd && <div>EIR <b className="mono">{cd.eir}</b>{cd.contNoSent && cd.contNoSent !== cd.contNo ? <span style={{ color: 'var(--amber)' }}> (đổi cont từ {cd.contNoSent})</span> : null}<div><ContShare c={cd} carrier={cd.carrier} /></div></div>}
+          {st === 'done' && cd && <div>EIR <b className="mono">{cd.eir}</b>{cd.contNoSent && cd.contNoSent !== cd.contNo ? <span style={{ color: 'var(--amber)' }}> (đổi cont từ {cd.contNoSent})</span> : null}
+            {cd.flow === 'self' && <span className="small"> · luồng 2</span>}
+            <div><ContShare c={cd} carrier={cd.carrier} />{' '}
+              <button type="button" className="btn sm ghost" title="Nhắn lại đơn vị vận tải được giao cont này: đã có EIR, vào 🛃 EIR cont được giao tải PDF lệnh hạ rỗng gửi tài xế"
+                onClick={async () => { const code = list.map((x) => x.carrier).find(Boolean) || cd.carrier; if (!code) return setMsg('Cont chưa giao đơn vị vận tải nào.');
+                  const k = await notifyCarrierEir(code, [cd], user); setMsg(k ? `Đã báo lại ${code} (${k} người): cont ${cd.contNo} có EIR ${cd.eir}.` : `${code} chưa có tài khoản vận tải để nhận tin.`); }}>🔔 Báo lại vận tải</button></div></div>}
           {st === 'waiting' && cd && <div>{cd.agent} đang lấy EIR</div>}
           {st === 'failed' && <div style={{ color: 'var(--red)' }}>{cd?.failReason}{live.some((x) => x.orderId) ? ' · sửa / hủy dòng đơn rồi phân bổ lại' : ''}</div>}
           {canManage && sendable.length > 0 && <button type="button" className="btn sm" onClick={() => setSendHQ(sendable)}>🛃 Gửi khai HQ</button>}

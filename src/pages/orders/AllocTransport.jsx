@@ -10,6 +10,7 @@ import { ErrorBox, Modal } from '../../components/ui';
 import { carrierCodeOf } from '../../lib/carrierCode';
 import { isPortWh } from '../../lib/whGroups';
 import { CustomsBadge } from '../../components/CustomsBits';
+import { notifyCarrierEir } from '../../lib/customs';
 
 // ============================================================================
 // Kế hoạch phân bổ → "Giao đơn vị vận tải" (sheet Cost cont: mỗi cont 1 xe)
@@ -133,6 +134,8 @@ export function GiveCarrierModal({ rows, allocs, cats, user, onClose, customs = 
             ...(a0.demurrageDate ? { demurrageDate: a0.demurrageDate } : {}), ...(a0.detentionDate ? { detentionDate: a0.detentionDate } : {}) },
         }] }, user, 'Giao vận tải từ kế hoạch phân bổ');
         made.push(id);
+        // Cont đã có EIR trước khi giao vận tải: báo ngay đơn vị vận tải vào lấy EIR + lệnh hạ rỗng gửi tài xế
+        if (hqOf(g)?.status === 'done') { try { await notifyCarrierEir(g.carrier, [hqOf(g)], user); } catch { /* bỏ qua */ } }
       }
       onClose(`Đã giao ${made.length} Shipment cho đơn vị vận tải: ${made.join(', ')}. Đơn vị vận tải thấy ngay ở trang Vận chuyển / link tài xế.`);
     } catch (e) {

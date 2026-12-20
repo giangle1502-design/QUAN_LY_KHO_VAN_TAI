@@ -603,7 +603,7 @@ service cloud.firestore {
         && request.resource.data.agent == resource.data.agent && resource.data.status in ['waiting', 'done']
         && request.resource.data.status in ['done', 'failed']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'contNo', 'eir', 'emptyReturn', 'emptyDeadline', 'agentNote', 'files', 'synced',
-          'failReason', 'doneAt', 'doneBy', 'doneByName', 'updatedAt', 'updatedBy', 'history']);
+          'failReason', 'doneAt', 'doneBy', 'doneByName', 'updatedAt', 'updatedBy', 'history', 'invCode', 'invName', 'invTax']);
       // Phí tờ khai (luồng khai + phí khai): đơn vị khai HQ của cont nhập / sửa
       allow update: if hasRole('van_tai') && myCarrier() != '' && resource.data.agent == myCarrier()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['customsLane', 'customsFee', 'customsFeeNote', 'feeAt', 'feeBy', 'feeByName',

@@ -104,9 +104,10 @@ export default function Customs() {
           sentDay: String(c.sentAt || '').slice(0, 10), filesN: (c.files || []).length,
           laneLabel: seesFee(c) ? CUSTOMS_LANES[c.customsLane]?.label || '' : '', fee: seesFee(c) ? c.customsFee ?? null : null,
           customsLane: seesFee(c) ? c.customsLane : '', customsFeeNote: seesFee(c) ? c.customsFeeNote : '',
+          flowLabel: c.flow === 'self' ? 'Luồng 2 · Admin tự nhập' : 'Luồng 1 · Đơn vị khai HQ',
         };
       })
-      .filter((r) => !f || norm([r.contNo, r.contNoSent, r.eir, r.bct, r.po, r.tk, r.items, r.agent, r.dest, r.from, r.orders, r.supplier, r.emptyReturn].join(' ')).includes(f))
+      .filter((r) => !f || norm([r.contNo, r.contNoSent, r.eir, r.bct, r.po, r.tk, r.items, r.agent, r.dest, r.from, r.orders, r.supplier, r.emptyReturn, r.invName, r.invTax].join(' ')).includes(f))
       .sort((a, b) => String(a.demurrageDate || '9999').localeCompare(String(b.demurrageDate || '9999')) || String(b.sentAt).localeCompare(String(a.sentAt)));
   }, [mine, tab, co, agentF, q]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -115,7 +116,8 @@ export default function Customs() {
     setErr('');
     try { await recallCustoms(c, user); } catch (e) { setErr(e.message); }
   };
-  const canAgent = (c) => (agentMode && c.agent === myCarrier) || isAdmin;
+  // Luồng 2 (bên bán gửi EIR): quản trị / kế toán tự nhập EIR
+  const canAgent = (c) => (agentMode && c.agent === myCarrier) || isAdmin || (c.flow === 'self' && office);
   // Cont chờ khai cùng PO (Bộ CT) + cùng đơn vị khai HQ: nhập EIR cả PO 1 lần
   const samePo = (r) => mine.filter((c) => c.status === 'waiting' && c.agent === r.agent && (c.bcts || c.poIds || []).some((b) => (r.bcts || r.poIds || []).includes(b)));
   const togglePick = (id) => setPick((s0) => { const x = new Set(s0); if (x.has(id)) x.delete(id); else x.add(id); return x; });
@@ -129,7 +131,7 @@ export default function Customs() {
         {canAgent(r) && r.status === 'waiting' && samePo(r).length > 1 && <button className="btn sm" title="Các cont cùng PO, cùng điểm hạ rỗng: 1 file PDF lệnh hạ rỗng cho tất cả" onClick={() => setBulk(samePo(r))}>🧾 Cả PO ({samePo(r).length} cont)</button>}
         {canAgent(r) && r.status === 'waiting' && <button className="btn sm danger" onClick={() => setModal({ c: r, mode: 'fail' })}>✖ Không lấy được</button>}
         {canAgent(r) && r.status === 'done' && <button className="btn sm" onClick={() => setModal({ c: r, mode: 'eir' })}>✎ Sửa EIR</button>}
-        {(canAgent(r) || office) && r.status !== 'recalled' && <button className={'btn sm' + (r.fee == null ? '' : ' ghost')} title="Luồng khai + phí khai tờ khai" onClick={() => setFeeC(r)}>💵 {r.fee == null ? 'Phí tờ khai' : 'Sửa phí'}</button>}
+        {(canAgent(r) || office) && r.status !== 'recalled' && r.flow !== 'self' && <button className={'btn sm' + (r.fee == null ? '' : ' ghost')} title="Luồng khai + phí khai tờ khai" onClick={() => setFeeC(r)}>💵 {r.fee == null ? 'Phí tờ khai' : 'Sửa phí'}</button>}
         {r.status === 'done' && <ContShare c={r} plate={plateOf(r)} carrier={carrierMode && r.agent !== myCarrier ? myCarrier : r.carrier} />}
         {office && r.status === 'waiting' && <button className="btn sm ghost" onClick={() => recall(r)}>↩ Thu hồi</button>}
       </span>) },
@@ -154,7 +156,10 @@ export default function Customs() {
     { key: 'dest', label: 'Giao đến' },
     { key: 'demurrageDate', label: 'Hạn lưu bãi', date: true, nowrap: true },
     { key: 'detentionDate', label: 'Hạn lưu cont', date: true, nowrap: true, hideDefault: true },
-    { key: 'agent', label: 'Đơn vị khai HQ', nowrap: true, render: (r) => <span title={r.agentName}>{r.agent}</span> },
+    { key: 'flowLabel', label: 'Luồng lấy EIR', nowrap: true, render: (r) => (r.flow === 'self' ? <span className="badge amber" title="Hàng mua lại: bên bán khai HQ, gửi EIR; Admin tự nhập">Luồng 2 · Tự nhập</span> : <span className="badge">Luồng 1 · Khai HQ</span>) },
+    { key: 'invName', label: 'Đơn vị xuất HĐ hạ rỗng' },
+    { key: 'invTax', label: 'MST xuất HĐ hạ rỗng', nowrap: true },
+    { key: 'agent', label: 'Đơn vị khai HQ', nowrap: true, render: (r) => <span title={r.agentName}>{r.agent || r.agentName}</span>, excel: (r) => r.agent || r.agentName },
     { key: 'carrier', label: 'Nhà vận chuyển', nowrap: true },
     { key: 'orders', label: 'Số đơn (SO / STO)', hideDefault: true },
     { key: 'note', label: 'Ghi chú kế toán' },

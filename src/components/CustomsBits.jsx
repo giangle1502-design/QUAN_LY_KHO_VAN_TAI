@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { updateRows } from '../lib/allocations';
 import { useCollection } from '../lib/hooks';
-import { CUSTOMS_LANES, CUSTOMS_ST, contGroups, contText, customsAgents, dataUrlFile, failCont, fileUrl, readAttach, saveCustomsFee, saveEir, saveEirBulk, sendToCustoms } from '../lib/customs';
+import { CUSTOMS_LANES, CUSTOMS_ST, contGroups, contText, customsAgents, dataUrlFile, failCont, fileUrl, invOfCompany, readAttach, saveCustomsFee, saveEir, saveEirBulk, sendToCustoms } from '../lib/customs';
 import { whLabel } from '../lib/whGroups';
 import { fmtDate, fmtNum } from '../lib/utils';
 import { ErrorBox, Modal } from './ui';
@@ -12,6 +12,37 @@ import { emptyReturnOptions } from './emptyReturnOptions';
 
 const n = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? 0 : Number(v));
 const whName = (c) => whLabel(c) || c;
+
+// Đơn vị xuất hóa đơn hạ rỗng (LE 20/12/2026): chọn từ danh mục Công ty / Khách hàng / NCC (tự điền Tên + MST) hoặc gõ tay.
+// Hiện trong 📋 Copy thông tin cont để vận tải tải hóa đơn hạ rỗng đúng công ty.
+export function InvoiceCoFields({ value, onChange, autoHint }) {
+  const companies = useCollection('companies').rows;
+  const soldto = useCollection('soldto').rows;
+  const suppliers = useCollection('suppliers').rows;
+  const opts = useMemo(() => {
+    const m = new Map();
+    const add = (pre, r) => { if (r.code && !m.has(`${pre}:${r.code}`)) m.set(`${pre}:${r.code}`, { key: `${pre}:${r.code}`, code: r.code, name: r.name || r.code, tax: r.taxCode || '', grp: pre }); };
+    companies.filter((c) => c.active !== false).forEach((r) => add('CT', r));
+    soldto.filter((c) => c.active !== false).forEach((r) => add('KH', r));
+    suppliers.filter((c) => c.active !== false).forEach((r) => add('NCC', r));
+    return [...m.values()];
+  }, [companies, soldto, suppliers]);
+  const v = value || {};
+  const sel = opts.find((o) => o.code === v.invCode && o.name === v.invName)?.key || '';
+  const GRP = { CT: 'Công ty', KH: 'Khách hàng', NCC: 'NCC' };
+  return (
+    <>
+      <label className="field"><span>Đơn vị xuất hóa đơn hạ rỗng</span>
+        <WithAdd cat="companies" onAdded={(id, rec) => onChange({ invCode: rec?.code || id, invName: rec?.name || id, invTax: rec?.taxCode || '' })}>
+          <Select value={sel} onChange={(e) => { const o = opts.find((x) => x.key === e.target.value); onChange(o ? { invCode: o.code, invName: o.name, invTax: o.tax } : { invCode: '', invName: '', invTax: '' }); }}>
+            <option value="">{autoHint || '-- Chọn công ty --'}</option>
+            {opts.map((o) => <option key={o.key} value={o.key} data-search={`${o.code} ${o.name} ${o.tax}`}>{GRP[o.grp]} · {o.code} – {o.name}{o.tax ? ` · MST ${o.tax}` : ''}</option>)}
+          </Select></WithAdd></label>
+      <label className="field"><span>Tên công ty xuất HĐ hạ rỗng</span><input value={v.invName || ''} onChange={(e) => onChange({ ...v, invName: e.target.value })} placeholder="VD: CÔNG TY TNHH VIỆT AN PHA" /></label>
+      <label className="field"><span>MST xuất HĐ hạ rỗng</span><input value={v.invTax || ''} onChange={(e) => onChange({ ...v, invTax: e.target.value })} /></label>
+    </>
+  );
+}
 
 export function CustomsBadge({ st, title }) {
   const m = CUSTOMS_ST[st];
@@ -117,6 +148,10 @@ export function CustomsInfo({ list, plate, carrier }) {
 // Kế hoạch phân bổ → tick cont gửi đơn vị khai HQ (chỉ cont lấy ở kho Cảng)
 export function SendCustomsModal({ rows, posMap, user, onClose }) {
   const carriers = useCollection('carriers').rows;
+  const companies = useCollection('companies').rows;
+  const [flow, setFlow] = useState('agent');
+  const [inv, setInv] = useState({ invCode: '', invName: '', invTax: '' });
+  const [selfList, setSelfList] = useState(null);
   const agents = customsAgents(carriers);
   const groups = useMemo(() => contGroups(rows), [rows]);
   const [on, setOn] = useState(() => Object.fromEntries(groups.map((g) => [g.key, true])));
@@ -134,7 +169,7 @@ export function SendCustomsModal({ rows, posMap, user, onClose }) {
   const go = async () => {
     setErr('');
     const ag = carriers.find((c) => c.code === agent);
-    if (!ag) return setErr('Chọn đơn vị khai Hải Quan.');
+    if (flow === 'agent' && !ag) return setErr('Chọn đơn vị khai Hải Quan.');
     if (!pick.length) return setErr('Tick ít nhất 1 cont.');
     setBusy(true);
     try {
@@ -146,25 +181,37 @@ export function SendCustomsModal({ rows, posMap, user, onClose }) {
         g.rows.forEach((a) => rowsOut.push(c ? { ...a, contNo: c } : a));
       }
       const send = contGroups(rowsOut);
-      await sendToCustoms(send, ag, note.trim(), posMap, whName, user);
+      const made = await sendToCustoms(send, ag || {}, note.trim(), posMap, whName, user, { flow, inv: inv.invName ? inv : null, companies });
+      // Luồng 2: Admin nhập luôn Mã EIR + lệnh hạ rỗng bên bán gửi
+      if (flow === 'self') { setBusy(false); setSelfList(made); return; }
       const miss = send.filter((g) => !g.contNo).length;
       onClose(`Đã gửi ${send.length} cont cho ${ag.code} khai Hải Quan lấy EIR.${miss ? ` ${miss} cont chưa có số: đơn vị khai HQ điền số cont khi nhập EIR.` : ''}`);
     }
     catch (e) { setErr(e.code === 'permission-denied' ? 'Không có quyền gửi khai HQ (dán lại firestore.rules mới).' : e.message); setBusy(false); }
   };
+  if (selfList) return <BulkEirModal list={selfList} onClose={(ok) => onClose(ok ? `Đã nhập EIR ${selfList.length} cont (luồng 2 – bên bán gửi EIR). Đơn vị vận tải được giao cont đã được báo.`
+    : `Đã tạo ${selfList.length} cont luồng 2, chưa nhập EIR: vào 🛃 Khai Hải Quan › Chờ khai HQ bấm 🧾 Nhập EIR.`)} />;
   return (
-    <Modal title="🛃 Gửi đơn vị khai Hải Quan lấy EIR" onClose={() => onClose('')} wide>
+    <Modal title="🛃 Khai Hải Quan lấy EIR" onClose={() => onClose('')} wide>
+      <div className="seg wrap" style={{ marginBottom: 8 }}>
+        <button type="button" className={flow === 'agent' ? 'on' : ''} onClick={() => setFlow('agent')}>Luồng 1 · Gửi đơn vị khai HQ (Quang Lộc…)</button>
+        <button type="button" className={flow === 'self' ? 'on' : ''} onClick={() => setFlow('self')}>Luồng 2 · Hàng mua lại: bên bán gửi EIR, Admin tự nhập</button>
+      </div>
+      {flow === 'self' && <p className="hint">Bên bán đã khai Hải Quan và gửi EIR, lệnh hạ rỗng: không gửi đơn vị khai HQ, không phí tờ khai. Bấm nút bên dưới để nhập Mã EIR, file PDF lệnh hạ rỗng và đơn vị xuất hóa đơn hạ rỗng; vận tải được giao cont nhận thông báo và thấy ở 🛃 EIR cont được giao.</p>}
       <p className="hint">Chỉ cont lấy ở <b>kho Cảng</b> (kho Ngoại quan khai tổng 1 bộ, không cần EIR). Mỗi cont 1 yêu cầu; cont nhiều mã hàng gom chung. Đơn vị khai HQ thấy ngay ở mục <b>🛃 Chờ khai Hải Quan</b>.
         {groups.some((g) => !g.contNo) && <> Dòng <b>chưa có số cont</b>: gõ số cont vào ô để lưu luôn vào kế hoạch; để trống thì đơn vị khai HQ điền số cont khi nhập EIR.</>}</p>
-      {!agents.length && <div className="error-box">Chưa có đơn vị khai Hải Quan: vào Danh mục › Đơn vị vận tải, tick <b>Khai dịch vụ Hải Quan</b> (hoặc bấm + để tạo đơn vị khai HQ độc lập).</div>}
+      {flow === 'agent' && !agents.length && <div className="error-box">Chưa có đơn vị khai Hải Quan: vào Danh mục › Đơn vị vận tải, tick <b>Khai dịch vụ Hải Quan</b> (hoặc bấm + để tạo đơn vị khai HQ độc lập).</div>}
       <div className="form-grid">
+        <InvoiceCoFields value={inv} onChange={setInv} autoHint="Theo pháp nhân của từng cont (mặc định)" />
+      </div>
+      {flow === 'agent' && <div className="form-grid">
         <label className="field"><span>Đơn vị khai Hải Quan <span className="req">*</span></span>
           <WithAdd cat="carriers" preset={{ customsService: true }} onAdded={(id) => setAgent(id)}>
             <Select value={agent} onChange={(e) => setAgent(e.target.value)}>
               <option value="">-- Chọn --</option>{agents.map((c) => <option key={c.code} value={c.code}>{c.code} – {c.name}</option>)}
             </Select></WithAdd></label>
         <label className="field"><span>Ghi chú cho đơn vị khai HQ</span><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="VD: ưu tiên cont hạn lưu bãi gần" /></label>
-      </div>
+      </div>}
       <div className="table-wrap" style={{ marginTop: 8 }}>
         <table>
           <thead><tr><th><input type="checkbox" checked={pick.length === groups.length} onChange={(e) => setOn(Object.fromEntries(groups.map((g) => [g.key, e.target.checked])))} /></th>
@@ -191,7 +238,7 @@ export function SendCustomsModal({ rows, posMap, user, onClose }) {
       </div>
       <ErrorBox error={err} />
       <div className="form-actions"><button className="btn" onClick={() => onClose('')}>Hủy</button>
-        <button className="btn primary" disabled={busy || !pick.length || !agent} onClick={go}>{busy ? 'Đang gửi…' : `🛃 Gửi ${pick.length} cont khai HQ`}</button></div>
+        <button className="btn primary" disabled={busy || !pick.length || (flow === 'agent' && !agent)} onClick={go}>{busy ? 'Đang lưu…' : flow === 'self' ? `🧾 Nhập EIR ${pick.length} cont (luồng 2)` : `🛃 Gửi ${pick.length} cont khai HQ`}</button></div>
     </Modal>
   );
 }
@@ -200,7 +247,11 @@ export function SendCustomsModal({ rows, posMap, user, onClose }) {
 export function EirModal({ c, allocMap, mode = 'eir', onClose }) {
   const { email, name } = useApp();
   const user = { email, name };
-  const [f, setF] = useState({ contNo: c.contNo || '', eir: c.eir || '', emptyReturn: c.emptyReturn || '', emptyDeadline: c.emptyDeadline || '', agentNote: c.agentNote || '' });
+  const companies = useCollection('companies').rows;
+  const [f, setF] = useState({ contNo: c.contNo || '', eir: c.eir || '', emptyReturn: c.emptyReturn || '', emptyDeadline: c.emptyDeadline || '', agentNote: c.agentNote || '',
+    invCode: c.invCode || '', invName: c.invName || '', invTax: c.invTax || '' });
+  // Cont cũ chưa có đơn vị xuất HĐ hạ rỗng: điền theo pháp nhân của cont
+  useEffect(() => { if (!f.invName && companies.length) setF((x) => ({ ...x, ...invOfCompany(c.company, companies) })); }, [companies.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const [same, setSame] = useState(!!c.contNo); // chưa có số cont → đơn vị khai HQ điền số cont lấy được
   const [files, setFiles] = useState([]);
   const [removeFiles, setRemove] = useState([]);
@@ -253,6 +304,7 @@ export function EirModal({ c, allocMap, mode = 'eir', onClose }) {
           <label className="field"><span>Nơi hạ rỗng (chưa có thì bấm +)</span><EmptyReturnSelect value={f.emptyReturn} onChange={(v) => set('emptyReturn', v)} /></label>
           <label className="field"><span>Hạn hạ rỗng</span><input type="date" value={f.emptyDeadline} onChange={(e) => set('emptyDeadline', e.target.value)} /></label>
           <label className="field"><span>Ghi chú</span><input value={f.agentNote} onChange={(e) => set('agentNote', e.target.value)} /></label>
+          <InvoiceCoFields value={f} onChange={(v) => setF((x) => ({ ...x, invCode: v.invCode ?? x.invCode, invName: v.invName ?? '', invTax: v.invTax ?? '' }))} />
           <div className="field full">
             <span>📎 Lệnh hạ rỗng (file PDF của hãng tàu; ảnh chụp cũng được) <span className="req">*</span></span>
             <input type="file" accept="image/*,application/pdf" multiple onChange={(e) => { addFiles([...e.target.files]); e.target.value = ''; }} />
@@ -277,7 +329,10 @@ export function BulkEirModal({ list, onClose }) {
   const { email, name } = useApp();
   const user = { email, name };
   const [rows, setRows] = useState(() => list.map((c) => ({ c, on: true, contNo: c.contNo || '', eir: c.eir || '' })));
-  const [common, setCommon] = useState({ emptyReturn: list[0]?.emptyReturn || '', emptyDeadline: list[0]?.emptyDeadline || '' });
+  const companies = useCollection('companies').rows;
+  const [common, setCommon] = useState({ emptyReturn: list[0]?.emptyReturn || '', emptyDeadline: list[0]?.emptyDeadline || '',
+    invCode: list[0]?.invCode || '', invName: list[0]?.invName || '', invTax: list[0]?.invTax || '' });
+  useEffect(() => { if (!common.invName && companies.length) setCommon((x) => ({ ...x, ...invOfCompany(list[0]?.company, companies) })); }, [companies.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const [files, setFiles] = useState([]);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -314,6 +369,7 @@ export function BulkEirModal({ list, onClose }) {
         </div>
         <label className="field"><span>Nơi hạ rỗng (chưa có thì bấm +)</span><EmptyReturnSelect value={common.emptyReturn} onChange={(v) => setCommon((x) => ({ ...x, emptyReturn: v }))} /></label>
         <label className="field"><span>Hạn hạ rỗng</span><input type="date" value={common.emptyDeadline} onChange={(e) => setCommon((x) => ({ ...x, emptyDeadline: e.target.value }))} /></label>
+        <InvoiceCoFields value={common} onChange={(v) => setCommon((x) => ({ ...x, invCode: v.invCode ?? x.invCode, invName: v.invName ?? '', invTax: v.invTax ?? '' }))} />
       </div>
       <div className="table-wrap" style={{ marginTop: 8 }}>
         <table>
