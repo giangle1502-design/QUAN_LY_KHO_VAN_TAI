@@ -198,7 +198,7 @@ function InBody({ m, co, lines, ctx, whName }) {
 }
 
 // Hình thức vận chuyển theo mẫu gửi kho ngoài: Kiện / pallet → "pallet", xá → "Xá"
-export const packText = (v) => { const k = String(v || '').toLowerCase(); return !k ? '' : k.includes('pallet') || k.includes('ki') ? 'pallet' : k.startsWith('x') ? 'Xá' : v; };
+export const packText = (v) => { const k = String(v || '').toLowerCase(); return !k ? '' : k.includes('pallet') || k.includes('ki') ? 'Kiện' : k.startsWith('x') ? 'Xá' : v; };
 const longDate2 = (s) => { const [y, m, d] = String(s || '').split('-'); return y ? `Ngày ${d} tháng ${m} năm ${y}` : ''; };
 const vn = (x) => (Number(x) ? Number(x).toLocaleString('vi-VN', { maximumFractionDigits: 3 }) : '');
 
