@@ -96,7 +96,7 @@ export default function Balance() {
         <input type="search" placeholder="Tìm mã hàng…" value={q} onChange={(e) => setQ(e.target.value)} />
         <label className="small"><input type="checkbox" checked={onlyShort} onChange={(e) => setOnlyShort(e.target.checked)} /> Chỉ mã hàng bị thiếu</label>
         <span className="small">{short ? <b style={{ color: 'var(--red)' }}>{short} mã hàng dự kiến thiếu</b> : 'Không mã hàng nào dự kiến thiếu'}</span>
-        <Link className="btn" style={{ marginLeft: 'auto' }} to="/kho/giai-chap?tab=thieu">⚠ Hàng thiếu cần giải chấp</Link>
+        <Link className="btn" style={{ marginLeft: 'auto' }} to="/kho/giai-chap?tab=thieu">📅 Dự kiến giải chấp</Link>
         <button className="btn" onClick={exportExcel}>⬇ Excel</button>
       </div>
       <ErrorBox error={error} />
