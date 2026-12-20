@@ -18,6 +18,7 @@ import { lotRequired } from '../../lib/lots';
 import { SlipQr } from '../../lib/qr';
 import PrintBtn, { PrintNowBtn, printCountOf, printTitle } from '../../components/PrintBtn';
 import { crossLines } from '../../lib/legalTransfer';
+import { GhaInSlip, GhaOutSlip } from './GhaSlips';
 
 // Phiếu giao hàng in 3 liên giống hệt nhau (không ghi liên nào giao vận tải / khách / kho giữ, người dùng tự chia)
 const COPIES = [{ key: 'l1', label: '' }, { key: 'l2', label: '' }, { key: 'l3', label: '' }];
@@ -247,7 +248,10 @@ export default function PrintMovement({ pick = false, preset = null, presetTrip 
   // Phiếu giao hàng (phiếu xuất) mặc định in 3 liên giống nhau
   const copies = summary ? COPIES.slice(0, nCopies) : [null];
   const palRows = (copy) => (!copy || m.palletMode !== 'pallet' || !managed ? [] : m.pallets || []);
-  const Body = ({ copy }) => (summary ? <DeliveryNote m={m} carrier={carrierText(m, trip, carrierDoc)} co={co} wh={wh} buyer={buyer} trip={trip} groups={groups} multi={multi} tot={tot} palRows={palRows(copy)} settings={settings} /> : (
+  const Body = ({ copy }) => (m.type === 'in' && !pick ? (
+    <GhaInSlip m={m} carrier={carrierText(m, trip, carrierDoc)} co={co} wh={wh} trip={trip} multi={multi} byOrder={byOrder} tot={tot} settings={settings}
+      pallets={<PalletTable m={m} rows={m.palletMode === 'pallet' && managed ? m.pallets || [] : []} />} />
+  ) : summary ? <DeliveryNote m={m} carrier={carrierText(m, trip, carrierDoc)} co={co} wh={wh} buyer={buyer} trip={trip} groups={groups} multi={multi} tot={tot} palRows={palRows(copy)} settings={settings} /> : (
     <>
       <div className="print-head">
         <div><b>{co?.name || settings.companyName}</b>{(co ? co.address : settings.companyAddress) ? <><br /><span className="small">{co ? co.address : settings.companyAddress}</span></> : null}{co?.taxCode ? <><br /><span className="small">MST {co.taxCode}</span></> : null}<br /><span className="small">{wh ? `${wh.name}${wh.address ? ' – ' + wh.address : ''}` : `Kho ${m.warehouse}`}</span></div>
@@ -350,7 +354,7 @@ async function loadBuyer(m) {
 function deliveryTitle(customer, partyName) {
   if (customer?.deliveryTitle) return customer.deliveryTitle;
   if (/world\s*vina/i.test(`${customer?.name || ''} ${partyName || ''}`)) return 'BIÊN BẢN GIAO NHẬN HÀNG HÓA KIÊM PHIẾU XUẤT KHO';
-  return 'BIÊN BẢN GIAO HÀNG';
+  return 'PHIẾU XUẤT KHO';
 }
 
 // Phiếu giao hàng (biên bản giao hàng) theo mẫu của công ty: công ty bán (tên, địa chỉ, MST), công ty mua (tên, địa chỉ mã giao, MST),
@@ -364,6 +368,11 @@ function DeliveryNote({ m, carrier, co, wh, buyer, trip, groups, multi, tot, pal
   const drv = m.driverName || trip?.driverName || '';
   const idc = m.idCard || trip?.idCard || '';
   const phone = m.driverPhone || trip?.driverPhone || '';
+  // Phiếu xuất kho giao khách / chuyển kho: bố cục phiếu giao hàng GHA (LE 20/12/2026)
+  if (!legal) {
+    return <GhaOutSlip m={m} carrier={carrier} co={co} wh={wh} buyer={buyer} trip={trip} groups={groups} multi={multi} tot={tot} settings={settings}
+      title={sto ? 'PHIẾU XUẤT KHO KIÊM VẬN CHUYỂN NỘI BỘ' : deliveryTitle(c, m.partyName)} pallets={<PalletTable m={m} rows={palRows} />} />;
+  }
   const Row = ({ label, children, big, plain }) => (children ? <div className={big ? 'dn-big' : ''}>{label}: {plain ? children : <b>{children}</b>}</div> : null);
   return (
     <div className="delivery-note">

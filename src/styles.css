@@ -1439,3 +1439,28 @@ table.isp-table tr.isp-sum td { border-top: 1px dashed var(--line); }
 .stats-line .red { color: var(--red); } .stats-line .amber { color: var(--amber); } .stats-line .green { color: var(--green); }
 /* Ô nhập số có dấu phân cách hàng ngàn (NumInput, LE 20/12/2026) */
 .num-input { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Phiếu xuất kho / nhập kho mặc định theo bố cục phiếu giao hàng GHA (LE 20/12/2026) */
+.gha-slip { font-family: 'Times New Roman', Times, serif; font-size: 14px; color: #000; }
+.gha-slip .gha-head { display: flex; gap: 14px; align-items: center; border-bottom: 2px solid #1f3a5f; padding-bottom: 8px; }
+.gha-slip .gha-head img { height: 62px; max-width: 140px; object-fit: contain; }
+.gha-slip .gha-co { flex: 1; font-size: 13px; }
+.gha-slip .gha-coname { font-weight: 700; font-size: 16px; color: #1f3a5f; }
+.gha-slip .gha-no { display: flex; gap: 8px; align-items: flex-start; text-align: right; white-space: nowrap; align-self: flex-start; }
+.gha-slip .gha-title { text-align: center; font-size: 22px; margin: 14px 0 0; }
+.gha-slip .gha-date { text-align: center; font-style: italic; margin-bottom: 10px; }
+.gha-slip .gha-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.gha-slip .gha-box { border: 1px solid #000; margin-bottom: 10px; }
+.gha-slip .gha-bt { background: #000; color: #fff; font-weight: 700; padding: 4px 8px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.gha-slip .gha-box table { width: 100%; border-collapse: collapse; }
+.gha-slip .gha-box td { border: 0; padding: 2px 8px; text-align: left; vertical-align: top; }
+.gha-slip .gha-box td.lbl { width: 1%; white-space: nowrap; color: #333; }
+.gha-slip .gha-lines { width: 100%; border-collapse: collapse; }
+.gha-slip .gha-lines th, .gha-slip .gha-lines td { border: 1px solid #000; padding: 5px; text-align: center; vertical-align: middle; font-size: 13px; }
+.gha-slip .gha-lines th { background: #000; color: #fff; font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.gha-slip .gha-lines th.fit { width: 1%; white-space: nowrap; }
+.gha-slip .gha-lines th.gha-name { width: 60%; }
+.gha-slip .gha-lines th.gha-note { width: 40%; }
+.gha-slip .gha-lines .nw { white-space: nowrap; }
+.gha-slip .gha-lines tr.gha-sub td { font-style: italic; background: #f2f2f2; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.gha-slip .gha-signs { display: grid; text-align: center; margin-top: 16px; font-size: 13px; }
