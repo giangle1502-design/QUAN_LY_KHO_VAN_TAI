@@ -1551,6 +1551,29 @@ table.isp-table tr.isp-sum td { border-top: 1px dashed var(--line); }
 .req-in-foot { width: 300px; margin: 22px 20px 0 auto; text-align: center; }
 .req-stamp { height: 120px; display: flex; align-items: center; justify-content: center; }
 .req-stamp img { max-height: 120px; max-width: 160px; }
+
+/* ===== Gọn phần đầu danh sách / báo cáo (LE 20/12/2026): bảng chi tiết hiện được nhiều dòng hơn ===== */
+@media screen {
+  h1 { font-size: 18px; }
+  .page-head { margin-bottom: 8px; }
+  .seg button { padding: 5px 11px; }
+  /* Thẻ tổng: 1 dòng nhỏ "nhãn  số" */
+  .stats { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .stat { padding: 4px 10px; border-left-width: 3px; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .stat-label { font-size: 12px; }
+  .stat-value { font-size: 15px; margin-top: 0; }
+  .stat-sub { font-size: 11px; margin-top: 0; }
+  .stat.po-rep .stat-value { font-size: 14px; }
+  /* Bộ lọc: ô / nút thấp hơn */
+  .filters { gap: 6px; padding: 6px 8px; margin-bottom: 8px; }
+  .filters input, .filters select, .filters .btn, .filters .seg button { padding: 4px 8px; font-size: 13px; }
+  .filters .btn { border-radius: 6px; }
+  /* Đoạn mô tả ngay trên thẻ tổng / bộ lọc: thu 1 dòng, rê chuột để đọc đủ */
+  p:has(+ .stats), p:has(+ .filters), .hint:has(+ .stats), .hint:has(+ .filters) {
+    display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; margin: 0 0 6px; cursor: help;
+  }
+  p:has(+ .stats):hover, p:has(+ .filters):hover, .hint:has(+ .stats):hover, .hint:has(+ .filters):hover { -webkit-line-clamp: unset; }
+}
 @media print {
   .fit-box { width: auto !important; height: auto !important; overflow: visible !important; }
   .fit-box-in { width: auto !important; transform: none !important; }
