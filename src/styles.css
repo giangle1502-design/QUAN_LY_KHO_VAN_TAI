@@ -1546,6 +1546,7 @@ table.isp-table tr.isp-sum td { border-top: 1px dashed var(--line); }
 .req-in-table th { background: #dce6f1; font-weight: 700; text-align: center; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .req-in-table td.c { text-align: center; }
 .req-in-table td.r { text-align: right; }
+.req-in-table td.nowrap { white-space: nowrap; }
 .req-in-table tr.tot td { background: #f5f7fa; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .req-in-foot { width: 300px; margin: 22px 20px 0 auto; text-align: center; }
 .req-stamp { height: 120px; display: flex; align-items: center; justify-content: center; }

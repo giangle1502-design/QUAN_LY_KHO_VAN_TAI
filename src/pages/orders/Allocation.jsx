@@ -1,4 +1,20 @@
-import { locsOfWh, whsForCo } from '../../lib/whGroups';
+import { companiesOfWh, groupOf, locsOfWh, whsForCo } from '../../lib/whGroups';
+
+// Ô Kho đến (LE 20/12/2026): chọn theo Kho chung (VD "KHO SOTRANS CHỢ ĐỆM"), bên dưới mới chọn vị trí (Sotrans Cũ / Mới).
+// Mỗi Kho chung 1 dòng; giá trị lưu vẫn là kho pháp nhân của công ty dòng phân bổ trong Kho chung đó. Kho lẻ hiện như cũ.
+function destWhOpts(whs, co, from, cur) {
+  const m = new Map();
+  for (const w of whs) {
+    if (w.code === from) continue;
+    const g = groupOf(w.code);
+    const k = g ? `g:${g.code}` : w.code;
+    const own = companiesOfWh(w).includes(co);
+    const old = m.get(k);
+    if (!old || (w.code === cur) || (own && !old.own && old.value !== cur)) m.set(k, { value: w.code, own, label: g ? (g.name || g.code) : `${w.code} – ${w.name || ''}` });
+  }
+  return [...m.values()].sort((a, b) => a.label.localeCompare(b.label));
+}
+const destWhLabel = (whOf, code) => groupOf(code)?.name || whOf(code)?.name || code;
 import { shiptoPreset } from '../../lib/partners';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
@@ -666,9 +682,9 @@ function SharedCells({ v, edit, editCarrier = edit, save, cats, whs, co }) {
           {v.partyName && <div className="small">{v.partyName}</div>}</>
       ) : edit && v.destType === 'warehouse' ? (
         <WithAdd cat="warehouses" preset={co ? { company: co } : undefined} onAdded={(id) => save({ toWarehouse: id, toLocation: '' })}><Select value={v.toWarehouse || ''} onChange={(e) => save({ toWarehouse: e.target.value, toLocation: '' })}>
-          <option value="">-- Kho đến --</option>{whs.filter((w) => w.code !== v.fromWarehouse).map((w) => <option key={w.code} value={w.code}>{w.code} – {w.name}</option>)}
+          <option value="">-- Kho đến --</option>{destWhOpts(whs, co, v.fromWarehouse, v.toWarehouse).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </Select></WithAdd>
-      ) : v.destType === 'customer' ? <>{v.partyCode}{v.partyName ? <div className="small">{v.partyName}</div> : null}</> : v.destType === 'warehouse' ? <><b>{v.toWarehouse}</b>{whOf(v.toWarehouse)?.name && <div className="small">{whOf(v.toWarehouse).name}</div>}</> : v.destType === 'keep' ? <span className="small">Ở lại {whOf(v.fromWarehouse)?.name || v.fromWarehouse || 'kho nhận'}</span> : <span className="small">–</span>}
+      ) : v.destType === 'customer' ? <>{v.partyCode}{v.partyName ? <div className="small">{v.partyName}</div> : null}</> : v.destType === 'warehouse' ? <><b>{destWhLabel(whOf, v.toWarehouse)}</b>{v.toWarehouse && <div className="small muted">{v.toWarehouse}</div>}</> : v.destType === 'keep' ? <span className="small">Ở lại {whOf(v.fromWarehouse)?.name || v.fromWarehouse || 'kho nhận'}</span> : <span className="small">–</span>}
         {mixed(v.destType === 'warehouse' ? 'toWarehouse' : 'partyCode')}
         {v.destType === 'warehouse' && <LocCell wh={whOf(v.toWarehouse)} value={v.toLocation} edit={edit} locs={locs} onChange={(x) => save({ toLocation: x })} mixed={v.mixed?.toLocation} />}</td>
       <td>{edit && v.destType === 'customer' && v.partyCode ? (
