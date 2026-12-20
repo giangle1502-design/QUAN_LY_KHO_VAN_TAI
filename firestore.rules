@@ -361,6 +361,10 @@ service cloud.firestore {
     match /invoiceLines/{id} {
       allow read, create, update, delete: if isAdmin() || hasRole('ke_toan');
     }
+    // Phiếu xuất kho mới (phiếu chứng từ cho khách mới, không trừ tồn) lập từ dòng X của danh sách trên
+    match /reissueSlips/{id} {
+      allow read, create, update: if isAdmin() || hasRole('ke_toan');
+    }
 
     // ==== Thông báo cho kế toán (chuông 🔔): phiếu xuất lấy tồn công ty khác cùng chủ → chuyển pháp nhân ====
     match /notices/{id} {

@@ -22,6 +22,7 @@ import Pallets from './pages/stock/Pallets';
 import CountDetail, { CountMobile, PrintCount } from './pages/stock/CountDetail';
 import PrintMovement from './pages/stock/PrintMovement';
 import PrintRequest from './pages/stock/PrintRequest';
+import PrintReissue from './pages/orders/PrintReissue';
 import Receive from './pages/stock/Receive';
 import PrintLabels from './pages/stock/PrintLabels';
 import PrintPalletTags from './pages/stock/PrintPalletTags';
@@ -104,6 +105,7 @@ export default function App() {
       <Route path="kho/phieu/:id/in" element={<PrintMovement />} />
       <Route path="kho/phieu/:id/soan" element={<PrintMovement pick />} />
       <Route path="kho/phieu/:id/de-nghi" element={<PrintRequest />} />
+      <Route path="hang-can-xu-ly/phieu/:id/in" element={<PrintReissue />} />
       <Route path="sale/bao-gia/:id/in" element={<QuotePrint />} />
       <Route path="kho/phieu/:id/nhan" element={<PrintLabels />} />
       <Route path="kho/ma-pallet/in" element={<PrintPalletTags />} />
