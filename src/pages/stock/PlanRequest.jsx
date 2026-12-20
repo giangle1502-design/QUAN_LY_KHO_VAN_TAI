@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useCollection, useCompanies, useOrders } from '../../lib/hooks';
-import { locOfWh, sendsRequest, whsForCo } from '../../lib/whGroups';
+import { groupOf, locOfWh, sendsRequest, whsForCo, whsOfLocWh } from '../../lib/whGroups';
 import { today } from '../../lib/utils';
 import { addDays, weekStart } from '../sale/debt/shim';
 import { CloseButton, ErrorBox } from '../../components/ui';
@@ -21,6 +21,8 @@ import { InRequestSheet, packText } from './PrintRequest';
 const n = (v) => Number(v) || 0;
 const dmy = (s) => (s ? s.split('-').reverse().join('/') : '');
 const contKey = (c) => String(c || '').trim().toUpperCase();
+// Kho pháp nhân → mã Kho chung chứa nó (kho lẻ: chính nó)
+const target = (wh) => groupOf(wh)?.code || wh || '';
 
 export default function PlanRequest() {
   const companies = useCompanies();
@@ -40,10 +42,18 @@ export default function PlanRequest() {
   const [err, setErr] = useState(null);
 
   useEffect(() => { if (!co && companies.length) setCo(companies[0].code); }, [companies]); // eslint-disable-line react-hooks/exhaustive-deps
-  const whOpts = useMemo(() => whsForCo(whRows.filter((w) => w.active !== false && sendsRequest(w.code || w._id)), co)
-    .map((w) => ({ value: w.code || w._id, label: `${w.code || w._id} – ${w.name || ''}` })), [whRows, co]);
+  // Kho = Kho chung (VD "KHO SOTRANS CHỢ ĐỆM", "KHO LINH PHÁT"), không phải kho pháp nhân (LE 20/12/2026)
+  const whOpts = useMemo(() => {
+    const m = new Map();
+    for (const w of whsForCo(whRows.filter((x) => x.active !== false && sendsRequest(x.code || x._id)), co)) {
+      const code = w.code || w._id;
+      const t = target(code);
+      if (!m.has(t)) m.set(t, { value: t, label: groupOf(code)?.name || w.name || code });
+    }
+    return [...m.values()].sort((a, b) => a.label.localeCompare(b.label));
+  }, [whRows, co]);
   useEffect(() => { setWhs((s) => { const ok = s.filter((x) => whOpts.some((o) => o.value === x)); return ok.length ? ok : whOpts.map((o) => o.value); }); }, [whOpts]);
-  const locOpts = useMemo(() => locRows.filter((l) => l.active !== false && whs.some((w) => locOfWh(l, w)))
+  const locOpts = useMemo(() => locRows.filter((l) => l.active !== false && whs.some((t) => whsOfLocWh(t).some((w) => locOfWh(l, w)) || l.warehouse === t))
     .map((l) => ({ value: `${l.warehouse}|${l.code}`, code: l.code, label: `${l.code}${l.name && l.name !== l.code ? ` – ${l.name}` : ''}`, group: l.warehouse })), [locRows, whs]);
 
   // Chọn nhanh ngày
@@ -67,7 +77,7 @@ export default function PlanRequest() {
   const itemMap = useMemo(() => new Map(items.map((i) => [i.code || i._id, i])), [items]);
   const gsName = useMemo(() => Object.fromEntries(gsRows.map((g) => [g.code || g._id, g.name || g.code])), [gsRows]);
   const locName = (wh, code) => { const l = locRows.find((x) => locOfWh(x, wh) && x.code === code); return l?.name || code || ''; };
-  const whName = (code) => { const w = whRows.find((x) => (x.code || x._id) === code); return w?.name || code; };
+  const whName = (code) => { const g = groupOf(code); if (g) return g.name || g.code; const w = whRows.find((x) => (x.code || x._id) === code); return w?.name || code; };
 
   const pages = useMemo(() => {
     if (!applied) return [];
@@ -76,10 +86,10 @@ export default function PlanRequest() {
     const by = new Map();
     for (const a of raw) {
       if (a.status === 'cancelled' || !a.date || !daySet.has(a.date)) continue;
-      if ((a.company || '') !== applied.co || !applied.whs.includes(a.toWarehouse)) continue;
+      if ((a.company || '') !== applied.co || !applied.whs.includes(target(a.toWarehouse))) continue;
       if (locSel.size && !locSel.has(`${a.toWarehouse}|${a.toLocation || ''}`) && ![...locSel].some((k) => k.endsWith(`|${a.toLocation || ''}`))) continue;
-      const k = `${a.toWarehouse}|${a.date}`;
-      if (!by.has(k)) by.set(k, { wh: a.toWarehouse, date: a.date, rows: new Map() });
+      const k = `${target(a.toWarehouse)}|${a.date}`;
+      if (!by.has(k)) by.set(k, { wh: target(a.toWarehouse), whName: whName(a.toWarehouse), date: a.date, rows: new Map() });
       const g = by.get(k);
       const rk = `${contKey(a.contNo) || a._id}|${a.item}`;
       const po = poMap.get(a.poId);
@@ -124,7 +134,7 @@ export default function PlanRequest() {
       </div>
       <ErrorBox error={err} />
       {applied && !pages.length && <p className="muted">Không có cont nào đi các kho đã chọn trong ngày đã chọn.</p>}
-      {pages.map((p) => <PlanPage key={`${p.wh}|${p.date}`} p={p} co={coRec} whName={whName(p.wh)} />)}
+      {pages.map((p) => <PlanPage key={`${p.wh}|${p.date}`} p={p} co={coRec} whName={p.whName} />)}
     </div>
   );
 }
@@ -132,7 +142,8 @@ export default function PlanRequest() {
 function PlanPage({ p, co, whName }) {
   const ref = useRef(null);
   return (
-    <div style={{ margin: '16px auto', maxWidth: 1000 }}>
+    <div style={{ margin: '16px auto', maxWidth: 1300 }}>
+      <style>{'@page { size: A4 landscape; margin: 10mm; }'}</style>
       <div ref={ref} className="print-page req-page" style={{ minHeight: 0, pageBreakAfter: 'always', background: '#fff' }}>
         <InRequestSheet co={co} whName={whName} date={p.date} rows={p.rows} />
       </div>

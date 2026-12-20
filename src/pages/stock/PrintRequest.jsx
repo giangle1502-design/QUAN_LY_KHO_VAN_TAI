@@ -5,6 +5,7 @@ import { db } from '../../firebase';
 import { useApp } from '../../context/AppContext';
 import { fmtNum } from '../../lib/utils';
 import { loadGroupMovement } from '../../lib/printData';
+import { groupOf } from '../../lib/whGroups';
 import { SlipQr } from '../../lib/qr';
 import { CopyImageButton } from '../sale/debt/PeriodReport';
 
@@ -80,10 +81,12 @@ export default function PrintRequest() {
 
 function RequestPage({ m, co, lines, ctx, myName }) {
   const ref = useRef(null);
-  const whName = ctx.wh?.name || m.warehouse;
+  // Kính gửi = Kho chung (VD "KHO SOTRANS CHỢ ĐỆM"), không phải kho pháp nhân (LE 20/12/2026)
+  const whName = groupOf(m.warehouse)?.name || ctx.wh?.name || m.warehouse;
   const file = `${m.type === 'out' ? 'De_nghi_xuat' : 'De_nghi_nhap'}_${m.id}_${co.code}`;
   return (
-    <div style={{ margin: '16px auto', maxWidth: 900 }}>
+    <div style={{ margin: '16px auto', maxWidth: m.type === 'out' ? 900 : 1300 }}>
+      {m.type !== 'out' && <style>{'@page { size: A4 landscape; margin: 10mm; }'}</style>}
       <div ref={ref} className="print-page req-page" style={{ minHeight: 0, pageBreakAfter: 'always' }}>
         {m.type === 'out' ? <OutBody m={m} co={co} lines={lines} ctx={ctx} whName={whName} myName={myName} /> : <InBody m={m} co={co} lines={lines} ctx={ctx} whName={whName} />}
       </div>
@@ -173,12 +176,12 @@ export function InRequestSheet({ co, whName, date, rows }) {
       <div className="req-in-to">Kính gửi: {wn}</div>
       <p>Ngày <b>{dmy(date)}</b>, <b>{coName}</b> gửi đề nghị nhập kho đến <b>{wn}</b> với chi tiết thông tin hàng hóa như sau:</p>
       <table className="req-in-table">
-        <colgroup>{[4, 10, 21, 10, 5, 10, 10, 9, 10, 11].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
+        <colgroup>{[3, 9, 20, 9, 5, 11, 13, 8, 10, 12].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
         <thead><tr><th>STT</th><th>Mã hàng</th><th>Tên hàng</th><th>Số lượng 1 cont (kg)</th><th>Số bao</th><th>Vị trí nhập</th><th>Số cont</th><th>Nhà vận chuyển</th><th>Tình trạng hàng hóa</th><th>Hình thức vận chuyển</th></tr></thead>
         <tbody>
           {rows.map((r, i) => (
             <tr key={i}><td className="c">{i + 1}</td><td>{r.item}</td><td>{r.itemName}</td><td className="r">{vn(r.kg)}</td><td className="r">{vn(r.bags)}</td>
-              <td>{r.location}</td><td>{r.contNo}</td><td className="c">{r.carrier}</td><td className="c">{r.status}</td><td className="c">{r.pack}</td></tr>
+              <td>{r.location}</td><td className="c nowrap">{r.contNo}</td><td className="c">{r.carrier}</td><td className="c">{r.status}</td><td className="c">{r.pack}</td></tr>
           ))}
           <tr className="tot"><td colSpan={3} className="c"><b>TỔNG: {conts.size || rows.length} {conts.size ? 'cont' : 'dòng'}</b></td>
             <td className="r"><b>{vn(tKg)}</b></td><td className="r"><b>{vn(tBags)}</b></td><td colSpan={5} /></tr>
