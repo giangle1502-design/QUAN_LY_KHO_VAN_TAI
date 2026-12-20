@@ -4,7 +4,7 @@ import DatePresets, { thisMonth } from '../../components/DatePresets';
 import { vehicleFill } from '../../lib/plates';
 import CompanyBadge from '../../components/CompanyBadge';
 import { HandlingView } from '../../components/Handling';
-import { locWh, printsLabels, whFullName } from '../../lib/whGroups';
+import { locWh, printsLabels, sendsRequest, whFullName } from '../../lib/whGroups';
 import { needsPalletType } from '../../lib/pallets';
 import { crossLines } from '../../lib/legalTransfer';
 import { useEffect, useMemo, useState } from 'react';
@@ -378,6 +378,8 @@ export function MovementDetail({ m, onClose }) {
       )}
       <ExtraView formKey={MV_FORM[m.type]} rec={m} />
       <p>{m.type === 'out' ? <PrintBtn m={m} kind="px">🖨 In phiếu xuất kho</PrintBtn> : <Link className="btn sm" to={`/kho/phieu/${m.id}/in`} target="_blank">🖨 In phiếu</Link>}
+        {['in', 'out'].includes(m.type) && m.status !== 'cancelled' && <> <Link className={`btn sm${sendsRequest(m.warehouse) ? ' primary' : ''}`} to={`/kho/phieu/${m.id}/de-nghi`} target="_blank"
+          title="Kho thuê ngoài (Sotrans, Linh Phát…): phiếu đề nghị theo từng pháp nhân, copy hình gửi Zalo cho kho">📨 {m.type === 'out' ? 'Phiếu đề nghị xuất kho' : 'Đề nghị nhập kho'}</Link></>}
         {m.status === 'pending' && <> <Link className="btn sm primary" to={`/kho/nhan-hang/${m.id}`}>📥 Thủ kho nhận hàng</Link></>}
         {m.type === 'in' && m.status === 'posted' && printsLabels(m.warehouse) && <> <PrintBtn m={m} kind="nhan">🏷️ In nhãn pallet</PrintBtn></>}
         {m.type === 'out' && <> <PrintBtn m={m} kind="soan">📋 Phiếu soạn hàng</PrintBtn></>}
