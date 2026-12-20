@@ -85,7 +85,8 @@ export function fieldNote(cat, f) {
     if (f.default) lines.push(`Để trống: ${optionLabel(f, f.default)}.`);
     lines.push('Không phân biệt hoa thường, có dấu hay không dấu.');
   }
-  if (f.type === 'ref' || f.type === 'multiref') {
+  if (f.type === 'multiref' && f.options?.length) lines.push(`Chọn một hoặc nhiều: ${f.options.join(' | ')}, cách nhau dấu phẩy.`);
+  else if (f.type === 'ref' || f.type === 'multiref') {
     const ref = catalogByKey(f.ref);
     lines.push(`Ghi mã có trong danh mục ${ref?.short || ref?.title || f.ref}${f.type === 'multiref' ? ', nhiều mã cách nhau dấu phẩy' : ''}. Mã chưa có vẫn nhập, dòng được đánh dấu ⚠.`);
   }

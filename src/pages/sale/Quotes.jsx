@@ -48,7 +48,8 @@ export function useCustomerOptions() {
 
 export default function SaleQuotes() {
   const { salesOnly, email, isAdmin, name } = useApp();
-  const { nameOf } = useSales();
+  const { viNameOf } = useSales();
+  const saleOf = (r) => (r.owner ? viNameOf(r.owner) : r.ownerName || '');
   const quotes = useQuotes();
   const cust = useCustomerOptions();
   const [st, setSt] = useState('');
@@ -70,7 +71,7 @@ export default function SaleQuotes() {
     { key: 'company', label: 'Pháp nhân', render: (r) => <CompanyBadge code={r.company} />, excel: (r) => r.company },
     { key: 'custName', label: 'Khách hàng', render: (r) => <>{r.partyCode && <span className="mono">{r.partyCode} – </span>}{r.custName}</>, excel: (r) => [r.partyCode, r.custName].filter(Boolean).join(' – ') },
     { key: '_kind', label: 'Loại khách', render: (r) => <span className={`badge ${r.partyCode ? 'green' : 'amber'}`}>{r._kind}</span> },
-    ...(salesOnly ? [] : [{ key: 'owner', label: 'Sale', render: (r) => r.ownerName || nameOf(r.owner), excel: (r) => r.ownerName || nameOf(r.owner), sortVal: (r) => r.ownerName || nameOf(r.owner) }]),
+    ...(salesOnly ? [] : [{ key: 'owner', label: 'Sale', render: saleOf, excel: saleOf, sortVal: saleOf }]),
     { key: '_until', label: 'Hiệu lực đến', date: true, nowrap: true },
     { key: 'items', label: 'Mã hàng', render: (r) => (r.lines || []).map((l) => l.item).join(', '), excel: (r) => (r.lines || []).map((l) => l.item).join(', ') },
     { key: 'total', label: 'Tổng tiền', num: true, render: (r) => (r._tot.sub ? `${fmtNum(r._tot.total)} ${r.currency === 'USD' ? 'USD' : ''}` : '–'), excel: (r) => r._tot.total, sortVal: (r) => r._tot.total },
@@ -122,7 +123,7 @@ export default function SaleQuotes() {
 // ---------- Form báo giá ----------
 export function QuoteForm({ rec, cust, readOnly, onClose, onSo }) {
   const { fieldsOf, email, name, salesOnly, hasRole, isAdmin } = useApp();
-  const { list: saleList, nameOf } = useSales();
+  const { list: saleList, viNameOf } = useSales();
   const headFields = fieldsOf('quote').filter((f) => !f.hidden);
   const lineFields = fieldsOf('quoteLine').filter((f) => !f.hidden);
   const condFields = fieldsOf('quoteCond');
@@ -161,7 +162,7 @@ export function QuoteForm({ rec, cust, readOnly, onClose, onSo }) {
     const ls = lines.filter((l) => l.item || l.itemName).map((l) => Object.fromEntries([['item', l.item || ''], ['itemName', l.itemName || ''],
       ...lineFields.filter((f) => !['item', 'itemName'].includes(f.key)).map((f) => [f.key, cleanValue(f, l[f.key])])]));
     return {
-      ...head, company: h.company, owner: String(h.owner || email).toLowerCase(), ownerName: nameOf(h.owner || email) || name || '',
+      ...head, company: h.company, owner: String(h.owner || email).toLowerCase(), ownerName: viNameOf(h.owner || email) || name || '',
       partyCode: c?.partyCode || (rec && ck === custKey(rec) ? rec.partyCode || '' : ''), prospectId: c?.prospectId || (rec && ck === custKey(rec) ? rec.prospectId || '' : ''),
       custName: c?.name || rec?.custName || '', custAddress: c?.address ?? rec?.custAddress ?? '', custTaxCode: c?.taxCode ?? rec?.custTaxCode ?? '',
       conds: conds.filter((x) => String(x.label || '').trim() || String(x.content || '').trim()).map((x) => ({ label: String(x.label || '').trim(), content: String(x.content || '').trim() })),
@@ -225,8 +226,8 @@ export function QuoteForm({ rec, cust, readOnly, onClose, onSo }) {
           {!salesOnly && (
             <Field label="Sale phụ trách">
               <Select value={h.owner || ''} onChange={(e) => setHead('owner', e.target.value)} disabled={dis}>
-                {saleList.map((u) => <option key={u.email} value={u.email}>{u.name}</option>)}
-                {h.owner && !saleList.some((u) => u.email === h.owner) && <option value={h.owner}>{nameOf(h.owner)}</option>}
+                {saleList.map((u) => <option key={u.email} value={u.email} data-search={u.name}>{viNameOf(u.email)}</option>)}
+                {h.owner && !saleList.some((u) => u.email === h.owner) && <option value={h.owner}>{viNameOf(h.owner)}</option>}
               </Select>
             </Field>
           )}

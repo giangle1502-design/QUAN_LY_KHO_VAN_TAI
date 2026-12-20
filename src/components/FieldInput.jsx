@@ -18,6 +18,7 @@ export default function FieldInput({ field: f0, value, onChange, disabled, onPic
   const f = withVatChoices(f0);
   if (f.type === 'formula') return <div className="readonly-val" title="Tự tính theo công thức">{displayValue(f, value, false, unit) || '–'}</div>;
   if (f.type === 'ref') return <RefInput field={f} value={value} onChange={onChange} disabled={disabled} onPick={onPickRef} />;
+  if (f.type === 'multiref' && f.options?.length) return <MultiOptInput field={f} value={value} onChange={onChange} disabled={disabled} />;
   if (f.type === 'multiref') return <MultiRefInput field={f} value={value} onChange={onChange} disabled={disabled} />;
   if (f.type === 'select')
     return (
@@ -200,6 +201,22 @@ function RefInput({ field: f, value, onChange, disabled, onPick }) {
       </Select>
       {!disabled && !f.noQuickAdd && <QuickAdd catKey={f.ref} preset={f.addPreset} value={main.some((o) => o.value === value) ? value : ''} onAdded={(id, rec) => { const v = rec ? refValue(f.ref, rec) || id : id; onChange(v); if (rec) onPick?.(f, rec); }} />}
       {!known && <small className="req" style={{ flexBasis: '100%' }}>Không có trong danh mục {catalogByKey(f.ref)?.short}</small>}
+    </div>
+  );
+}
+
+// Chọn nhiều trong danh sách cố định (multiref có options, vd. Kế hoạch phụ trách: Mua nội địa / Nhập khẩu)
+function MultiOptInput({ field: f, value, onChange, disabled }) {
+  const sel = Array.isArray(value) ? value : value ? [value] : [];
+  const toggle = (v) => onChange(sel.includes(v) ? sel.filter((x) => x !== v) : [...sel, v]);
+  return (
+    <div className="tags">
+      {f.options.map((o) => (
+        <label key={o} className={'chip' + (sel.includes(o) ? ' on' : '')}>
+          <input type="checkbox" hidden checked={sel.includes(o)} onChange={() => !disabled && toggle(o)} />
+          {sel.includes(o) ? '✓ ' : ''}{o}
+        </label>
+      ))}
     </div>
   );
 }
