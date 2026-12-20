@@ -1,5 +1,5 @@
 import WhBadge from '../../components/WhBadge';
-import { Fragment, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import CompanyBadge from '../../components/CompanyBadge';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
@@ -8,6 +8,7 @@ import { allGroups, locWh, locsOfWh, partyOfLoc, siblingsOf, whLabel, whsForCo }
 import MultiPick from '../../components/MultiPick';
 import { MV_FORM } from '../../catalogs';
 import { estPallets, postMovement } from '../../lib/stock';
+import { splitPallets } from '../../lib/palletIds';
 import { vnDate } from '../../lib/trips';
 import { fmtDate, fmtNum, matchQ } from '../../lib/utils';
 import { usePref } from '../../lib/prefs';
@@ -41,6 +42,25 @@ function part(r, kg) {
 // Pallet ID của dòng tồn (kho dùng mã pallet hàng hóa) và phần kg chưa có mã
 const pidsOf = (r) => (Array.isArray(r?.pids) ? r.pids.filter((p) => p?.id && num(p.kg) > 0.001).sort((a, b) => String(a.id).localeCompare(String(b.id))) : []);
 const looseKg = (r) => Math.max(0, r3(num(r.kg) - pidsOf(r).reduce((a, p) => a + num(p.kg), 0)));
+
+// Mỗi pallet 1 dòng (LE 2026-12-20): dòng tồn có pallet ID → 1 dòng / pallet ID; phần kg chưa có mã
+// (hoặc tồn chưa cấp mã) → chia theo quy cách pallet, mỗi pallet 1 dòng "Chưa có mã".
+function flatRows(r, item) {
+  const ps = pidsOf(r);
+  const kg0 = num(r.kg);
+  const bagsOf = (kg) => (num(r.bags) && kg0 ? r3(num(r.bags) * kg / kg0) : 0);
+  const out = ps.map((p, i) => ({ ...r, _id: `${r._id}#${p.id}`, _src: r._id, _pid: p.id, _pidKg: num(p.kg), palletId: p.id,
+    kg: num(p.kg), pallets: 1, bags: bagsOf(num(p.kg)), heldKg: i === 0 ? r.heldKg : 0 }));
+  const lk = ps.length ? looseKg(r) : kg0;
+  if (lk > 0.001) {
+    const pal = ps.length ? Math.max(1, Math.ceil(num(r.pallets) - ps.length - 1e-9)) : num(r.pallets);
+    const parts = splitPallets({ kg: lk, bags: bagsOf(lk), pallets: pal }, item);
+    const one = parts.length <= 1;
+    parts.forEach((pt, i) => out.push({ ...r, _id: `${r._id}#~${i}`, _src: r._id, _loose: true, palletId: '',
+      kg: num(pt.kg), pallets: one ? (ps.length ? pal : num(r.pallets)) : 1, bags: bagsOf(num(pt.kg)), heldKg: !ps.length && i === 0 ? r.heldKg : 0 }));
+  }
+  return out;
+}
 
 export default function MoveTable() {
   const { email, name } = useApp();
@@ -103,6 +123,7 @@ export default function MoveTable() {
     { key: 'item', label: 'Mã hàng', cls: 'mono nowrap', render: (r) => r.item },
     { key: 'itemName', label: 'Tên hàng', render: (r) => r.itemName || itemMap.get(r.item)?.name || '' },
     { key: 'lot', label: 'Lot', cls: 'mono', render: (r) => r.lot || '' },
+    { key: 'palletId', label: 'Mã pallet', cls: 'mono nowrap', sortVal: (r) => r.palletId || '~', excel: (r) => r.palletId || '', render: (r) => (r.palletId ? <b>{r.palletId}</b> : <span className="small">Chưa có mã</span>) },
     { key: 'location', label: 'Vị trí', cls: 'mono nowrap', render: (r) => <>{r.location}{locAt(r.warehouse, r.location)?.blockStock ? ' 🚫' : ''}</> },
     { key: 'goodsStatus', label: 'TTHH', render: (r) => `${r.goodsStatus || ''}${r.pledgee ? ` (${r.pledgee})` : ''}` },
     { key: 'inDate', label: 'Ngày nhập', hideDefault: true, date: true, sortVal: (r) => r.inDate || '', render: (r) => fmtDate(r.inDate) },
@@ -119,39 +140,26 @@ export default function MoveTable() {
   const colKeys = ordered.map((c) => c.key);
   const shown = ordered.filter((c) => c.locked || !hidden.includes(c.key));
 
-  const base = useMemo(() => stock.filter((r) => (!co || (r.company || '') === co) && (!fLoc || r.location === fLoc)
-    && matchQ(q, r.warehouse, r.company, r.item, r.itemName, itemMap.get(r.item)?.name, r.lot, r.location, r.goodsStatus, r.pledgee)), [stock, co, fLoc, q, itemMap]);
+  const srcById = useMemo(() => new Map(stock.map((r) => [r._id, r])), [stock]);
+  const flat = useMemo(() => stock.flatMap((r) => flatRows(r, itemMap.get(r.item))), [stock, itemMap]);
+  const base = useMemo(() => flat.filter((r) => (!co || (r.company || '') === co) && (!fLoc || r.location === fLoc)
+    && matchQ(q, r.warehouse, r.company, r.item, r.itemName, itemMap.get(r.item)?.name, r.lot, r.location, r.goodsStatus, r.pledgee, r.palletId)), [flat, co, fLoc, q, itemMap]);
   const tools = useTableTools(pid, cols.filter((c) => !['qty', 'to'].includes(c.key)), base, { defaultSort: [{ key: 'location', dir: 'asc' }] });
   const view = tools.rows;
-  const byId = useMemo(() => new Map(stock.map((r) => [r._id, r])), [stock]);
+  const byId = useMemo(() => new Map(flat.map((r) => [r._id, r])), [flat]);
   const picked = Object.keys(sel).map((id) => byId.get(id)).filter(Boolean);
 
-  // Dòng tồn có mã pallet (kho Đức Hòa): tick dòng → hiện từng pallet ID để tick, mỗi pallet 1 vị trí đến;
-  // mặc định chuyển cả pallet, chỉ nhập số kg khi chuyển lẻ. Phần kg chưa có mã pallet chọn riêng ở dòng "Chưa có mã".
+  // Mỗi dòng = 1 pallet: tick dòng, chọn vị trí đến; dòng có mã pallet mặc định chuyển cả pallet (ô SL để trống),
+  // chỉ nhập số kg khi chuyển lẻ.
   const initSel = (r) => {
     const to = bulkTo && bulkTo !== r.location ? bulkTo : '';
-    const ps = pidsOf(r);
-    if (!ps.length) return { kg: String(r3(num(r.kg))), to };
-    return { to, pick: ps.length === 1 && looseKg(r) <= 0.001 ? { [ps[0].id]: { kg: '', to } } : {}, loose: null };
+    return { kg: r._pid ? '' : String(r3(num(r.kg))), to };
   };
   const toggle = (r) => setSel((s) => {
     const n = { ...s };
     if (n[r._id]) delete n[r._id];
     else n[r._id] = initSel(r);
     return n;
-  });
-  const togglePid = (r, pidv) => setSel((s) => {
-    const x = s[r._id]; const pick = { ...(x.pick || {}) };
-    if (pick[pidv]) delete pick[pidv]; else pick[pidv] = { kg: '', to: x.to || '' };
-    return { ...s, [r._id]: { ...x, pick } };
-  });
-  const setPid = (id, pidv, patch) => setSel((s) => ({ ...s, [id]: { ...s[id], pick: { ...s[id].pick, [pidv]: { ...s[id].pick[pidv], ...patch } } } }));
-  const toggleLoose = (r) => setSel((s) => { const x = s[r._id]; return { ...s, [r._id]: { ...x, loose: x.loose ? null : { kg: String(r3(looseKg(r))), to: x.to || '' } } }; });
-  const setLoose = (id, patch) => setSel((s) => ({ ...s, [id]: { ...s[id], loose: { ...s[id].loose, ...patch } } }));
-  const toggleAllPids = (r) => setSel((s) => {
-    const x = s[r._id]; const ps = pidsOf(r);
-    const all = ps.every((p) => x.pick?.[p.id]);
-    return { ...s, [r._id]: { ...x, pick: all ? {} : Object.fromEntries(ps.map((p) => [p.id, x.pick?.[p.id] || { kg: '', to: x.to || '' }])) } };
   });
   const setRow = (id, patch) => setSel((s) => ({ ...s, [id]: { ...s[id], ...patch } }));
   const allOn = view.length > 0 && view.slice(0, limit).every((r) => sel[r._id]);
@@ -174,32 +182,27 @@ export default function MoveTable() {
     const diff = [...new Set(fit.map((r) => r.item))].filter((it) => otherItemsAt(tgt, it));
     if (diff.length && !window.confirm(`${DIFF_ITEM_MSG}?\n\nVị trí ${v} đang chứa: ${tgt.items.join(', ')}\nMã hàng chuyển đến: ${diff.join(', ')}`)) return;
     const ok = new Set(fit.map((r) => r._id));
-    const setTo = (x) => ({ ...x, to: v, ...(x.pick ? { pick: Object.fromEntries(Object.entries(x.pick).map(([k, y]) => [k, { ...y, to: v }])) } : {}), ...(x.loose ? { loose: { ...x.loose, to: v } } : {}) });
-    setSel((s) => Object.fromEntries(Object.entries(s).map(([id, x]) => [id, ok.has(id) ? setTo(x) : x])));
+    setSel((s) => Object.fromEntries(Object.entries(s).map(([id, x]) => [id, ok.has(id) ? { ...x, to: v } : x])));
   };
 
-  // Các phần sẽ chuyển của 1 dòng tồn đã tick: [{ kg, to, pid?, whole? }]
-  const partsOf = (r, x) => {
-    if (!x) return [];
-    if (!x.pick) return [{ kg: Math.min(num(x.kg), num(r.kg)), to: x.to }];
-    const out = [];
-    for (const p of pidsOf(r)) {
-      const y = x.pick[p.id];
-      if (!y) continue;
-      const lk = num(y.kg);
-      const whole = !(lk > 0) || lk >= num(p.kg) - 0.001;
-      out.push({ kg: whole ? num(p.kg) : lk, to: y.to, pid: p.id, whole });
+  // Phần sẽ chuyển của 1 dòng (1 pallet) đã tick: { kg, to, pid?, whole? }
+  const partOf = (r, x) => {
+    if (!x) return null;
+    if (r._pid) {
+      const lk = num(x.kg);
+      const whole = !(lk > 0) || lk >= r._pidKg - 0.001;
+      return { kg: whole ? r._pidKg : lk, to: x.to, pid: r._pid, whole };
     }
-    if (x.loose) out.push({ kg: Math.min(num(x.loose.kg), looseKg(r)), to: x.loose.to, loose: true });
-    return out;
+    return { kg: Math.min(num(x.kg), num(r.kg)), to: x.to, loose: true };
   };
 
   // Sức chứa vị trí đến: pallet chuyển vào so với chỗ trống (cộng phần các dòng tick đang chuyển ra khỏi chính vị trí đó)
   const capInfo = useMemo(() => {
     const inc = new Map(); const outP = new Map();
     for (const r of picked) {
-      for (const pt of partsOf(r, sel[r._id])) {
-        const p = pt.pid ? (pt.whole ? 1 : 0) : estPallets(itemMap.get(r.item), part(r, pt.kg));
+      const pt = partOf(r, sel[r._id]);
+      if (pt) {
+        const p = pt.pid ? (pt.whole ? 1 : 0) : estPallets(itemMap.get(r.item), part(srcById.get(r._src) || r, pt.kg));
         const g = locWh(r.warehouse);
         outP.set(`${g}|${r.location}`, (outP.get(`${g}|${r.location}`) || 0) + (pt.pid ? (pt.whole ? 1 : 0) : p));
         if (pt.to) inc.set(`${g}|${pt.to}`, (inc.get(`${g}|${pt.to}`) || 0) + (pt.pid ? 1 : p));
@@ -214,7 +217,7 @@ export default function MoveTable() {
       res.set(k, { code: locSets.size > 1 ? `${g} ${code}` : code, need: r3(need), free, capacity: num(loc.capacity), over: need > free + 1e-6 });
     }
     return res;
-  }, [picked, sel, itemMap, locSets]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [picked, sel, itemMap, locSets, srcById]); // eslint-disable-line react-hooks/exhaustive-deps
   const overs = [...capInfo.values()].filter((c) => c.over);
 
   const save = async () => {
@@ -223,25 +226,22 @@ export default function MoveTable() {
     if (!picked.length) return setErr('Tick ít nhất 1 dòng tồn cần chuyển.');
     if (ex.missing()) return setErr(`Vui lòng nhập: ${ex.missing()}`);
     const lines = [];
+    const sumBySrc = new Map();
     for (const r of picked) {
-      const x = sel[r._id];
-      const parts = partsOf(r, x);
-      const tag0 = `${r.item} · lot ${r.lot || '-'} · ${r.location}`;
-      if (!parts.length) return setErr(`${tag0}: tick pallet ID cần chuyển (hoặc bỏ tick dòng này).`);
-      const sum = parts.reduce((a, pt) => a + pt.kg, 0);
-      if (sum > num(r.kg) + 0.001) return setErr(`${tag0}: chỉ còn ${fmtNum(num(r.kg), 2)} kg chuyển được${r.heldKg ? ` (đang giữ ${fmtNum(r.heldKg, 2)} kg cho phiếu xuất chờ giải chấp)` : ''}.`);
-      for (const pt of parts) {
-        const tag = `${tag0}${pt.pid ? ` · pallet ${pt.pid}` : pt.loose ? ' · phần chưa có mã' : ''}: `;
-        const kg = r3(pt.kg);
-        if (!(kg > 0)) return setErr(tag + 'nhập số kg chuyển.');
-        if (!pt.to) return setErr(tag + 'chọn vị trí chuyển đến.');
-        if (pt.to === r.location) return setErr(tag + 'vị trí chuyển đến phải khác vị trí cũ.');
-        if (locAt(r.warehouse, pt.to)?.locked) return setErr(tag + `vị trí ${pt.to} đang khóa.`);
-        const q2 = part(r, kg);
-        lines.push({ item: r.item, itemName: r.itemName || itemMap.get(r.item)?.name || '', lot: r.lot || '', mfgDate: r.mfgDate || '', expDate: r.expDate || '', inDate: r.inDate || '',
-          location: r.location, goodsStatus: r.goodsStatus, pledgee: r.pledgee || '', company: r.company || '',
-          bags: q2.bags, pallets: pt.pid ? (pt.whole ? 1 : 0) : q2.pallets, kg: q2.kg, toLocation: pt.to, ...(pt.pid ? { pidPick: pt.pid } : {}), _wh: r.warehouse });
-      }
+      const src = srcById.get(r._src) || r;
+      const pt = partOf(r, sel[r._id]);
+      const tag = `${r.item} · lot ${r.lot || '-'} · ${r.location}${pt.pid ? ` · pallet ${pt.pid}` : ' · pallet chưa có mã'}: `;
+      const kg = r3(pt.kg);
+      if (!(kg > 0)) return setErr(tag + 'nhập số kg chuyển.');
+      if (!pt.to) return setErr(tag + 'chọn vị trí chuyển đến.');
+      if (pt.to === r.location) return setErr(tag + 'vị trí chuyển đến phải khác vị trí cũ.');
+      if (locAt(r.warehouse, pt.to)?.locked) return setErr(tag + `vị trí ${pt.to} đang khóa.`);
+      sumBySrc.set(src._id, (sumBySrc.get(src._id) || 0) + kg);
+      if (sumBySrc.get(src._id) > num(src.kg) + 0.001) return setErr(`${r.item} · lot ${r.lot || '-'} · ${r.location}: chỉ còn ${fmtNum(num(src.kg), 2)} kg chuyển được${src.heldKg ? ` (đang giữ ${fmtNum(src.heldKg, 2)} kg cho phiếu xuất chờ giải chấp)` : ''}.`);
+      const q2 = part(src, kg);
+      lines.push({ item: r.item, itemName: r.itemName || itemMap.get(r.item)?.name || '', lot: r.lot || '', mfgDate: r.mfgDate || '', expDate: r.expDate || '', inDate: r.inDate || '',
+        location: r.location, goodsStatus: r.goodsStatus, pledgee: r.pledgee || '', company: r.company || '',
+        bags: q2.bags, pallets: pt.pid ? (pt.whole ? 1 : 0) : Math.min(q2.pallets, num(r.pallets)), kg: q2.kg, toLocation: pt.to, ...(pt.pid ? { pidPick: pt.pid } : {}), _wh: r.warehouse });
     }
     if (overs.length && !overOk) return setErr(`Vượt sức chứa vị trí ${overs.map((c) => c.code).join(', ')}: chọn vị trí khác hoặc tích "Xác nhận chuyển vượt giới hạn".`);
     // Mỗi kho 1 phiếu chuyển vị trí
@@ -268,7 +268,7 @@ export default function MoveTable() {
   };
 
   const locOpts = [...new Set(stock.map((r) => r.location))].sort();
-  const total = picked.reduce((a, r) => a + partsOf(r, sel[r._id]).reduce((b, pt) => b + pt.kg, 0), 0);
+  const total = picked.reduce((a, r) => a + (partOf(r, sel[r._id])?.kg || 0), 0);
   return (
     <div>
       <div className="card mv-head" style={{ marginBottom: 10 }}>
@@ -318,71 +318,11 @@ export default function MoveTable() {
                 const x = sel[r._id];
                 const cap = x?.to ? capInfo.get(`${locWh(r.warehouse)}|${x.to}`) : null;
                 const other = x?.to ? otherItemsAt(locAt(r.warehouse, x.to), r.item) : null;
-                const ps = pidsOf(r);
-                if (x?.pick) {
-                  const sumKg = partsOf(r, x).reduce((a, pt) => a + pt.kg, 0);
-                  const nPick = Object.keys(x.pick).length;
-                  const toCell = (val, onChange) => {
-                    const cp = val ? capInfo.get(`${locWh(r.warehouse)}|${val}`) : null;
-                    const ot = val ? otherItemsAt(locAt(r.warehouse, val), r.item) : null;
-                    return <>
-                      <LocationSelect value={val} onChange={onChange} locations={locsOf(r.warehouse).list} exclude={r.location} wh={r.warehouse} item={r.item} party={partyOfLoc(r.warehouse, locAt(r.warehouse, r.location))} />
-                      {ot && <small className="small" style={{ color: 'var(--amber)', display: 'block' }}>⚠ {val} đang chứa mã khác: {ot.join(', ')}</small>}
-                      {cp?.over && <small className="small" style={{ color: 'var(--red)', display: 'block' }}>⚠ Vượt sức chứa: {val} còn {fmtNum(cp.free, 2)}/{fmtNum(cp.capacity)} pallet, chuyển vào {fmtNum(cp.need, 2)}</small>}
-                    </>;
-                  };
-                  return (
-                    <Fragment key={r._id}>
-                      <tr className="picked">
-                        <td><input type="checkbox" checked onChange={() => toggle(r)} /></td>
-                        {shown.map((c) => {
-                          if (c.key === 'qty') return <td key={c.key} className="num"><b>{fmtNum(sumKg, 2)}</b><div className="small">{nPick}/{ps.length} pallet</div></td>;
-                          if (c.key === 'to') return <td key={c.key} className="small">Chọn vị trí ở từng pallet ↓ (hoặc ô "Chuyển các dòng đã tick đến")</td>;
-                          return <td key={c.key} className={c.cls || (c.num ? 'num' : undefined)}>{c.render(r)}</td>;
-                        })}
-                      </tr>
-                      <tr className="picked pid-sub">
-                        <td />
-                        <td colSpan={shown.length}>
-                          <table className="pid-table">
-                            <thead><tr>
-                              <th style={{ width: 30 }}><input type="checkbox" title="Tick / bỏ tick mọi pallet" checked={ps.length > 0 && ps.every((p) => x.pick[p.id])} onChange={() => toggleAllPids(r)} /></th>
-                              <th>Mã pallet</th><th className="num">Kg trên pallet</th><th className="num">SL chuyển lẻ (kg)</th><th>Vị trí chuyển đến</th>
-                            </tr></thead>
-                            <tbody>
-                              {ps.map((p) => {
-                                const y = x.pick[p.id];
-                                return (
-                                  <tr key={p.id} className={y ? 'on' : ''}>
-                                    <td><input type="checkbox" checked={!!y} onChange={() => togglePid(r, p.id)} /></td>
-                                    <td className="mono"><b>{p.id}</b></td>
-                                    <td className="num">{fmtNum(num(p.kg), 2)}</td>
-                                    <td className="num">{y ? <NumInput step="any" min="0" value={y.kg} placeholder="cả pallet" style={{ width: 100 }} onChange={(e) => setPid(r._id, p.id, { kg: e.target.value })} /> : ''}</td>
-                                    <td style={{ minWidth: 220 }}>{y ? toCell(y.to, (v) => setPid(r._id, p.id, { to: v })) : <span className="small">tick để chọn</span>}</td>
-                                  </tr>
-                                );
-                              })}
-                              {looseKg(r) > 0.001 && (
-                                <tr className={x.loose ? 'on' : ''}>
-                                  <td><input type="checkbox" checked={!!x.loose} onChange={() => toggleLoose(r)} /></td>
-                                  <td className="small">Chưa có mã pallet</td>
-                                  <td className="num">{fmtNum(looseKg(r), 2)}</td>
-                                  <td className="num">{x.loose ? <NumInput step="any" min="0" value={x.loose.kg} style={{ width: 100 }} onChange={(e) => setLoose(r._id, { kg: e.target.value })} /> : ''}</td>
-                                  <td style={{ minWidth: 220 }}>{x.loose ? toCell(x.loose.to, (v) => setLoose(r._id, { to: v })) : <span className="small">tick để chọn</span>}</td>
-                                </tr>
-                              )}
-                            </tbody>
-                          </table>
-                        </td>
-                      </tr>
-                    </Fragment>
-                  );
-                }
                 return (
                   <tr key={r._id} className={x ? 'picked' : ''}>
                     <td><input type="checkbox" checked={!!x} onChange={() => toggle(r)} /></td>
                     {shown.map((c) => {
-                      if (c.key === 'qty') return <td key={c.key} className="num">{x ? <NumInput step="any" min="0" value={x.kg} style={{ width: 100 }} onChange={(e) => setRow(r._id, { kg: e.target.value })} /> : ''}</td>;
+                      if (c.key === 'qty') return <td key={c.key} className="num">{x ? <NumInput step="any" min="0" value={x.kg} placeholder={r._pid ? 'cả pallet' : undefined} title={r._pid ? 'Để trống = chuyển cả pallet; nhập số kg khi chuyển lẻ' : undefined} style={{ width: 100 }} onChange={(e) => setRow(r._id, { kg: e.target.value })} /> : ''}</td>;
                       if (c.key === 'to') return <td key={c.key} style={{ minWidth: 220 }}>{x ? <>
                         <LocationSelect value={x.to} onChange={(v) => setRow(r._id, { to: v })} locations={locsOf(r.warehouse).list} exclude={r.location} wh={r.warehouse} item={r.item} party={partyOfLoc(r.warehouse, locAt(r.warehouse, r.location))} />
                         {other && <small className="small" style={{ color: 'var(--amber)', display: 'block' }}>⚠ {x.to} đang chứa mã khác: {other.join(', ')}</small>}
@@ -406,9 +346,9 @@ export default function MoveTable() {
       )}
       <ErrorBox error={err} />
       <div className="form-actions">
-        <span className="small" style={{ marginRight: 'auto' }}>{picked.length ? `Đã tick ${picked.length} dòng · ${fmtNum(total, 2)} kg (${fmtNum(total / 1000, 3)} tấn)` : 'Tick các dòng cần chuyển, chọn vị trí đến ở từng dòng hoặc ở ô "Chuyển các dòng đã tick đến".'}</span>
+        <span className="small" style={{ marginRight: 'auto' }}>{picked.length ? `Đã tick ${picked.length} pallet · ${fmtNum(total, 2)} kg (${fmtNum(total / 1000, 3)} tấn)` : 'Tick các dòng cần chuyển, chọn vị trí đến ở từng dòng hoặc ở ô "Chuyển các dòng đã tick đến".'}</span>
         {picked.length > 0 && <button type="button" className="btn ghost" onClick={() => setSel({})}>Bỏ tick hết</button>}
-        <button type="button" className="btn primary" disabled={busy || !picked.length} onClick={save}>{busy ? 'Đang lưu…' : `💾 Lưu phiếu chuyển (${picked.length} dòng)`}</button>
+        <button type="button" className="btn primary" disabled={busy || !picked.length} onClick={save}>{busy ? 'Đang lưu…' : `💾 Lưu phiếu chuyển (${picked.length} pallet)`}</button>
       </div>
     </div>
   );
