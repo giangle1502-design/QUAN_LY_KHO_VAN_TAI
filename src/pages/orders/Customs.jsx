@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { useCollection } from '../../lib/hooks';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../firebase';
-import { CUSTOMS_LANES, CUSTOMS_ST, carrierConts, recallCustoms, syncCustomsDoc } from '../../lib/customs';
+import { CUSTOMS_LANES, CUSTOMS_ST, carrierConts, recallCustoms, syncCustomsDoc, syncCustomsLane } from '../../lib/customs';
 import { whLabel } from '../../lib/whGroups';
 import { exportSheets } from '../../lib/excel';
 import { fmtDate, fmtNum, norm, today } from '../../lib/utils';
@@ -34,6 +34,11 @@ export function useCustomsSync(list, enabled, user) {
     if (!enabled) return;
     (async () => {
       for (const c of list) {
+        // Luồng tờ khai (Xanh / Vàng / Đỏ) đơn vị khai HQ nhập → ghi vào PO (LE 20/12/2026)
+        if (c.customsLane && c.laneSynced !== c.customsLane && !done.current.has(`lane:${c.id}:${c.customsLane}`)) {
+          done.current.add(`lane:${c.id}:${c.customsLane}`);
+          try { await syncCustomsLane(c, user); } catch (e) { console.warn('Đồng bộ luồng tờ khai', c.id, e); }
+        }
         if (c.status !== 'done' || c.synced || done.current.has(c.id)) continue;
         done.current.add(c.id);
         try { await syncCustomsDoc(c, user); } catch (e) { console.warn('Đồng bộ khai HQ', c.id, e); }
@@ -131,7 +136,7 @@ export default function Customs() {
         {canAgent(r) && r.status === 'waiting' && samePo(r).length > 1 && <button className="btn sm" title="Các cont cùng PO, cùng điểm hạ rỗng: 1 file PDF lệnh hạ rỗng cho tất cả" onClick={() => setBulk(samePo(r))}>🧾 Cả PO ({samePo(r).length} cont)</button>}
         {canAgent(r) && r.status === 'waiting' && <button className="btn sm danger" onClick={() => setModal({ c: r, mode: 'fail' })}>✖ Không lấy được</button>}
         {canAgent(r) && r.status === 'done' && <button className="btn sm" onClick={() => setModal({ c: r, mode: 'eir' })}>✎ Sửa EIR</button>}
-        {(canAgent(r) || office) && r.status !== 'recalled' && r.flow !== 'self' && <button className={'btn sm' + (r.fee == null ? '' : ' ghost')} title="Luồng khai + phí khai tờ khai" onClick={() => setFeeC(r)}>💵 {r.fee == null ? 'Phí tờ khai' : 'Sửa phí'}</button>}
+        {(canAgent(r) || office) && r.status !== 'recalled' && r.flow !== 'self' && <button className={'btn sm' + (r.fee == null ? '' : ' ghost')} title="Luồng tờ khai (Xanh / Vàng / Đỏ, tự ghi vào PO) + phí khai tờ khai" onClick={() => setFeeC(r)}>🚦 {r.fee == null && !r.customsLane ? 'Luồng / phí tờ khai' : 'Sửa luồng / phí'}</button>}
         {r.status === 'done' && <ContShare c={r} plate={plateOf(r)} carrier={carrierMode && r.agent !== myCarrier ? myCarrier : r.carrier} />}
         {office && r.status === 'waiting' && <button className="btn sm ghost" onClick={() => recall(r)}>↩ Thu hồi</button>}
       </span>) },

@@ -398,3 +398,24 @@ export async function notifyCarrierEir(code, list, user) {
     { event: 'customs_carrier', link: '/khai-hai-quan?tab=done' }, user);
   return emails.length;
 }
+
+// Luồng tờ khai đơn vị khai HQ nhập (Xanh / Vàng / Đỏ) → ghi vào ô "Luồng tờ khai" của các PO của cont (LE 20/12/2026).
+// Chạy ở máy quản trị / kế toán (đơn vị khai HQ không có quyền sửa đơn); PO đã đúng luồng thì bỏ qua.
+export const LANE_PO = { green: 'Xanh', yellow: 'Vàng', red: 'Đỏ' };
+export async function syncCustomsLane(c, user) {
+  const label = LANE_PO[c.customsLane];
+  if (!label) return;
+  const at = nowISO();
+  for (const pid of c.poIds || []) {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'orders', pid);
+      const s = await tx.get(ref);
+      if (!s.exists()) return;
+      const o = s.data();
+      if (o.customsLane === label) return;
+      tx.update(ref, { customsLane: label, updatedAt: at, updatedBy: user.email,
+        history: [...(o.history || []), { at, by: user.email, byName: user.name || '', action: `Luồng tờ khai ${o.customsLane || '(trống)'} → ${label} (theo khai HQ cont ${c.contNo || ''}${c.agent ? `, ${c.agent}` : ''})` }] });
+    });
+  }
+  await updateDoc(doc(db, 'customsConts', c.id), { laneSynced: c.customsLane });
+}
