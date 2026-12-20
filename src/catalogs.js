@@ -583,6 +583,8 @@ export const CATALOGS = [
     fields: [
       { key: 'email', label: 'Email đăng nhập', type: 'email', required: true },
       { key: 'name', label: 'Họ tên', type: 'text', required: true },
+      { key: 'viName', label: 'Tên báo giá (tiếng Việt có dấu)', type: 'text', help: 'Tên in trên Báo giá và các bản in cần tên nhân viên, vd. NGUYỄN VĂN ANH. Để trống = dùng Họ tên' },
+      { key: 'phone', label: 'SĐT nhân viên', type: 'text', help: 'In trên Báo giá (dưới tên Sale) và các bản in cần số điện thoại nhân viên' },
       { key: 'role', label: 'Vai trò', type: 'select', options: ROLES.map((r) => r[0]), options3PL: ['tpl'], labels: Object.fromEntries(ROLES.map((r) => [r[0], r[1]])), required: true, default: 'xem' },
       { key: 'warehouses', label: 'Kho được thao tác', type: 'multiref', ref: 'warehouses', help: 'Để trống = tất cả kho' },
       { key: 'carrier', label: 'Thuộc đơn vị vận tải', type: 'ref', ref: 'carriers', help: 'Bắt buộc với vai trò Điều phối vận tải / Tài xế / 3PL (3PL chọn GHA): chỉ thấy dữ liệu của đơn vị này', helpNo3PL: 'Bắt buộc với vai trò Điều phối vận tải / Tài xế: chỉ thấy dữ liệu của đơn vị này' },
@@ -591,7 +593,8 @@ export const CATALOGS = [
       { key: 'isSale', label: 'Cũng là Sale (vai trò khác vẫn bán hàng)', type: 'checkbox', default: false, help: 'Dùng cho người vừa là Quản trị vừa là Sale (chọn Vai trò = Quản trị rồi tích ô này): có tên trong danh sách Sale phụ trách (khách hàng, SO, phân bổ), có thư mục 💼 Sale control. Quyền vẫn theo vai trò chính (Quản trị thấy tất cả)' },
       { key: 'seeAllOrders', label: 'Sale quản trị: xem dữ liệu của mọi sale', type: 'checkbox', default: false, help: 'Dành cho vai trò Kinh doanh. Tích: thấy đơn SO, khách hàng, hoạt động, báo cáo, giá mua (trường 🔒 có "Sale quản trị") của mọi sale và sửa được khách / sale phụ trách. Không tích: chỉ thấy dữ liệu có Sale phụ trách là mình' },
       { key: 'planner', label: 'Kế hoạch (mua – bán – phân bổ, xem giá mua)', type: 'checkbox', default: false, help: 'Chức vụ Kế hoạch (LE 20/12/2026): chọn Vai trò = Kinh doanh / Mua hàng rồi tích ô này. Thấy mọi đơn SO / PO / STO và phân bổ như Sale quản trị, xem được giá mua (trường 🔒 có "Kế hoạch" trong Người được xem). 2 người Kế hoạch (mua nội địa, nhập khẩu) cùng quyền, làm thay được cho nhau' },
-      { key: 'plannerArea', label: 'Kế hoạch phụ trách', type: 'select', options: ['Mua nội địa', 'Nhập khẩu'], help: 'Chỉ để ghi nhận, 2 vị trí Kế hoạch có quyền như nhau' },
+      { key: 'plannerAreas', label: 'Kế hoạch phụ trách', type: 'multiref', options: ['Mua nội địa', 'Nhập khẩu'], help: 'Bấm chọn một hoặc cả hai. Chỉ để ghi nhận, 2 vị trí Kế hoạch có quyền như nhau' },
+      { key: 'plannerArea', label: 'Kế hoạch phụ trách mặc định', type: 'select', options: ['Mua nội địa', 'Nhập khẩu'], help: 'Mảng chính khi người này phụ trách cả hai' },
       { key: 'formDesigner', label: 'Được thiết lập biểu mẫu', type: 'checkbox', default: false, help: 'Tự thêm / sửa / ẩn trường của danh mục và biểu mẫu đơn hàng (Quản lý trường, nút + Thêm trường) và tự thiết kế mẫu in (phiếu xuất, phiếu nhập, nhãn, đề nghị giải chấp…)' },
       { key: 'active', label: 'Đang hoạt động', type: 'checkbox', default: true },
     ],

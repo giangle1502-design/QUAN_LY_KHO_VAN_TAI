@@ -44,7 +44,9 @@ export function useSales() {
   return useMemo(() => {
     const list = rows.filter(isSaleUser).map((u) => ({ email: u._id, name: u.name || u._id }));
     const names = new Map(rows.map((u) => [u._id, u.name || u._id]));
-    return { list, nameOf: (e) => (e ? names.get(String(e).toLowerCase()) || e : '') };
+    const vi = new Map(rows.map((u) => [u._id, u.viName || u.name || u._id]));
+    // viNameOf: Tên báo giá tiếng Việt (Phân quyền › Tên báo giá), chưa nhập thì Họ tên
+    return { list, nameOf: (e) => (e ? names.get(String(e).toLowerCase()) || e : ''), viNameOf: (e) => (e ? vi.get(String(e).toLowerCase()) || e : '') };
   }, [rows]);
 }
 function SalePicker({ value, onChange, disabled }) {

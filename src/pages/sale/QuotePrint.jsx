@@ -128,7 +128,7 @@ export default function QuotePrint() {
             <b>ĐẠI DIỆN {coName}</b>
             <div><i>Nhân viên kinh doanh</i></div>
             <div className="sign-space" />
-            <b>{q.ownerName || seller.name || ''}</b>
+            <b>{seller.viName || q.ownerName || seller.name || ''}</b>
             {(seller.phone || q.owner) && <div className="small">{[seller.phone && `ĐT: ${seller.phone}`, q.owner && `Email: ${q.owner}`].filter(Boolean).join(' · ')}</div>}
           </div>
         </div>
