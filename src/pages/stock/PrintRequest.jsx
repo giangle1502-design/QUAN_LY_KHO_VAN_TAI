@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useApp } from '../../context/AppContext';
-import { fmtNum } from '../../lib/utils';
+import { fmtNum, normPlate } from '../../lib/utils';
 import { loadGroupMovement } from '../../lib/printData';
 import { groupOf } from '../../lib/whGroups';
 import { SlipQr } from '../../lib/qr';
@@ -48,7 +48,10 @@ export default function PrintRequest() {
       const to = order?.toWarehouse || order?.lines?.find((l) => l.toWarehouse)?.toWarehouse || '';
       const toWh = to ? (await one(['warehouses', to])) || { code: to, name: to } : null;
       const gs = Object.fromEntries((gsSnap?.docs || []).map((x) => [x.id, x.data().name || x.id]));
-      setCtx({ cos, wh, trip, buyer, toWh, gs });
+      // Thiếu tài xế / CCCD trên phiếu, chuyến: lấy theo danh mục Xe vận tải (biển số → tài xế thường chạy)
+      const plate = normPlate(d.plate || trip?.plate);
+      const veh = plate && !((d.driverName || trip?.driverName) && (d.idCard || trip?.idCard)) ? await one(['vehicles', plate]) : null;
+      setCtx({ cos, wh, trip, buyer, toWh, gs, veh });
     })().catch(() => setM(null));
   }, [id]);
 
@@ -86,6 +89,12 @@ function RequestPage({ m, co, lines, ctx, myName }) {
   const file = `${m.type === 'out' ? 'De_nghi_xuat' : 'De_nghi_nhap'}_${m.id}_${co.code}`;
   return (
     <div style={{ margin: '16px auto', maxWidth: m.type === 'out' ? 900 : 1300 }}>
+      {m.type === 'out' && (() => {
+        const t = transportOf(m, ctx);
+        const miss = [!t.plate && 'số xe', !t.driver && 'tên tài xế', !t.idCard && 'CCCD'].filter(Boolean);
+        return miss.length ? <div className="no-print" style={{ background: '#fdecea', color: '#b71c1c', border: '1px solid #f5c2c0', padding: '6px 10px', marginBottom: 8, fontSize: 13 }}>
+          ⚠ Thiếu {miss.join(', ')}: kho ngoài sẽ không xuất hàng. Vận tải chỉ định xe / tài xế ở Shipment rồi mở lại phiếu này.</div> : null;
+      })()}
       {m.type !== 'out' && <style>{'@page { size: A4 landscape; margin: 10mm; }'}</style>}
       <div ref={ref} className="print-page req-page" style={{ minHeight: 0, pageBreakAfter: 'always' }}>
         {m.type === 'out' ? <OutBody m={m} co={co} lines={lines} ctx={ctx} whName={whName} myName={myName} /> : <InBody m={m} co={co} lines={lines} ctx={ctx} whName={whName} />}
@@ -95,11 +104,20 @@ function RequestPage({ m, co, lines, ctx, myName }) {
   );
 }
 
-function OutBody({ m, co, lines, ctx, whName, myName }) {
-  const { trip, buyer, toWh } = ctx;
-  const plate = m.plate || trip?.plate || '';
-  const driver = m.driverName || trip?.driverName || '';
-  const idCard = m.idCard || trip?.idCard || '';
+// Người lập phiếu mặc định (LE 20/12/2026): Lê Thị Ngọc Ngân + chữ ký; pháp nhân có đặt "Tên người ký" / "Chữ ký" riêng thì lấy của pháp nhân
+const DEFAULT_SIGN_NAME = 'LÊ THỊ NGỌC NGÂN';
+const DEFAULT_SIGN = '/sign-ngoc-ngan.png';
+
+// Số xe / tài xế / CCCD: phiếu → chuyến → danh mục Xe (kho ngoài chỉ xuất khi có đủ, LE 20/12/2026)
+const transportOf = (m, { trip, veh } = {}) => ({
+  plate: m.plate || trip?.plate || '',
+  driver: m.driverName || trip?.driverName || veh?.driverName || '',
+  idCard: m.idCard || trip?.idCard || veh?.idCard || '',
+});
+
+function OutBody({ m, co, lines, ctx, whName }) {
+  const { buyer, toWh } = ctx;
+  const { plate, driver, idCard } = transportOf(m, ctx);
   const carrier = m.carrier || trip?.carrier || '';
   const toName = toWh ? `${toWh.name || toWh.code} (chuyển kho)` : buyer?.name || m.partyName || m.partyCode || '';
   const addr = toWh ? toWh.address || '' : buyer?.address || '';
@@ -110,7 +128,7 @@ function OutBody({ m, co, lines, ctx, whName, myName }) {
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
         <div style={{ flex: 1 }}>
           <h2 style={{ textAlign: 'center', color: '#e0533d', margin: '4px 0 12px', fontSize: 26 }}>PHIẾU ĐỀ NGHỊ XUẤT KHO</h2>
-          <div className="row" style={{ justifyContent: 'space-between', fontSize: 13 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 24, flexWrap: 'wrap', fontSize: 13 }}>
             <span>Ngày xuất: <b>{dmy(m.date)}</b></span><span>Số đơn hàng: <b>{m.orderIds?.join(', ') || m.orderId || ''}</b></span><span>Số phiếu xuất kho: <b>{m.id}</b></span>
           </div>
         </div>
@@ -118,10 +136,11 @@ function OutBody({ m, co, lines, ctx, whName, myName }) {
       </div>
       <div style={{ fontSize: 14, lineHeight: 1.7, marginTop: 6 }}>
         <div>Kính gửi: <b>{whName}</b></div>
-        <div>Đề nghị xuất hàng cho <b>{toName}</b></div>
-        {addr && <div>Địa chỉ: {addr}</div>}
+        {/* Không ghi khách hàng / địa chỉ để kho ngoài không biết khách (LE 20/12/2026); chuyển kho nội bộ vẫn ghi kho đến */}
+        {toWh && <div>Đề nghị xuất hàng cho <b>{toName}</b></div>}
+        {toWh && addr && <div>Địa chỉ: {addr}</div>}
         <div>Kho xuất: <b>{whName}</b></div>
-        <div className="row" style={{ gap: 40, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 40, flexWrap: 'wrap' }}>
           <span>Đơn vị vận tải: <b>{carrier}</b></span><span>Số xe: <b>{plate}</b></span>
           <span>Tên tài xế: <b>{driver}{idCard ? ` CCCD: ${idCard}` : ''}</b></span>
         </div>
@@ -138,7 +157,7 @@ function OutBody({ m, co, lines, ctx, whName, myName }) {
         </tbody>
       </table>
       <div className="req-signs">
-        {[['KẾ TOÁN', co.reqSignName || myName, co.reqSign], ['THỦ KHO XUẤT'], ['ĐƠN VỊ VẬN CHUYỂN'], ['KHÁCH HÀNG NHẬN']].map(([t, who, img]) => (
+        {[['KẾ TOÁN', co.reqSignName || DEFAULT_SIGN_NAME, co.reqSign || DEFAULT_SIGN], ['THỦ KHO XUẤT'], ['ĐƠN VỊ VẬN CHUYỂN'], ['KHÁCH HÀNG NHẬN']].map(([t, who, img]) => (
           <div key={t}><b>{t}</b><div className="small"><i>(Ký và ghi rõ họ tên)</i></div>
             <div className="req-sign-space">{img ? <img src={img} alt="" /> : null}</div><b>{who ? String(who).toUpperCase() : ''}</b></div>
         ))}
