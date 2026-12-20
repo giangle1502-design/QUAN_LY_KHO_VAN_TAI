@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { collection, doc, getDoc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../firebase';
@@ -6,9 +6,12 @@ import { useApp } from '../../context/AppContext';
 import { useCollection, useMyWarehouses, useOpCompany, useStock } from '../../lib/hooks';
 import { postWaitingOut } from '../../lib/stock';
 import { createRelease, createReleaseFromSlips, editRelease, groupLines, postRelease, releaseStatusOf, releaseStatusOfWh } from '../../lib/release';
-import { usePendingRelease, useShortfall } from '../../lib/shortfall';
+import { usePendingRelease } from '../../lib/shortfall';
+import { setPlanLineWh, useReleasePlan } from '../../lib/releasePlan';
+import { ReportTable, toSheet } from '../reports/Reports';
+import { usePref } from '../../lib/prefs';
 import { exportSheets } from '../../lib/excel';
-import { fmtDate, fmtNum, today } from '../../lib/utils';
+import { fmtDate, fmtNum, norm, today } from '../../lib/utils';
 import { CompanyPicker } from '../../components/TripBits';
 import { Empty, ErrorBox, Field, Modal, noSel } from '../../components/ui';
 import { loadReleaseData } from '../../lib/printData';
@@ -118,7 +121,7 @@ export default function Release() {
       <div className="seg wrap" style={{ marginBottom: 10 }}>
         <button type="button" className={tab === 'cho' ? 'on' : ''} onClick={() => setSp({})}>⏳ Chờ giải chấp{waitN ? ` (${waitN})` : ''}</button>
         <button type="button" className={tab === 'de-nghi' ? 'on' : ''} onClick={() => setSp({ tab: 'de-nghi' })}>Đề nghị giải chấp</button>
-        <button type="button" className={tab === 'thieu' ? 'on' : ''} onClick={() => setSp({ tab: 'thieu' })}>⚠ Hàng thiếu cho đơn bán</button>
+        <button type="button" className={tab === 'thieu' ? 'on' : ''} onClick={() => setSp({ tab: 'thieu' })}>📅 Dự kiến giải chấp (theo DO)</button>
       </div>
       {msg && <div className={msg.startsWith('Lỗi') ? 'error-box' : 'ok-box'}>{msg}</div>}
       {tab === 'cho' ? <Waiting co={co} setCo={setCo} canEdit={canFix} slips={waiting} onDone={(m) => { setMsg(m); }} />
@@ -301,82 +304,93 @@ function Waiting({ co, setCo, canEdit, slips, onDone }) {
 
 // Hàng thiếu cho đơn bán: SO còn phải giao > tồn KTC + DGC → tổng hợp phần thiếu theo công ty, kho, mã hàng
 // và gợi ý đề nghị giải chấp (gom theo công ty + kho + ngân hàng) từ hàng HTC nhập trước
+// Dự kiến hàng giải chấp theo DO (LE 20/12/2026; thay "Hàng thiếu cho đơn bán" tính theo SO)
+const RANGES = [['', 'Mọi ngày giao'], ['0', 'Giao hôm nay / đã qua'], ['3', 'Trong 3 ngày tới'], ['7', 'Trong 7 ngày tới'], ['30', 'Trong 30 ngày tới']];
+const addDay = (ymd, d) => { const x = new Date(`${ymd}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + d); return x.toISOString().slice(0, 10); };
 function Shortfall({ co, setCo, canEdit, onPlan }) {
-  const { inMyWarehouses } = useApp();
-  const { rows: all, loading } = useShortfall('');
+  const { inMyWarehouses, email, name } = useApp();
+  const warehouses = useCollection('warehouses').rows;
+  const whName = useCallback((c) => warehouses.find((w) => w.code === c)?.name || c, [warehouses]);
+  const { rows: all, loading } = useReleasePlan(whName);
   const pledgees = useCollection('pledgees').rows;
   const bankName = (c) => pledgees.find((p) => p.code === c)?.shortName || c || '(chưa ghi ngân hàng)';
-  const rows = all.filter((r) => (!r.warehouse || inMyWarehouses(r.warehouse)) && (!co || r.company === co));
+  const [range, setRange] = usePref('release-plan-range', '7');
+  const [onlyNeed, setOnlyNeed] = usePref('release-plan-need', true);
+  const [q, setQ] = useState('');
+  const [sel, setSel] = useState(() => new Set());
+  const [err, setErr] = useState('');
+  const t0 = today();
+  const rows = all.filter((r) => (!r.warehouse || inMyWarehouses(r.warehouse)) && (!co || r.company === co)
+    && (!range || !r.date || r.date <= addDay(t0, Number(range)))
+    && (!onlyNeed || !r.exact || r.short > 0.001)
+    && (!q || norm([r.planId, r.orderId, r.partyCode, r.partyName, r.item, r.itemName, r.warehouse, r.note].join(' ')).includes(norm(q))));
+  const pickable = rows.filter((r) => r.plan.length);
+  const chosen = pickable.filter((r) => sel.has(r.key));
+  const toggle = (k) => setSel((s0) => { const x = new Set(s0); if (x.has(k)) x.delete(k); else x.add(k); return x; });
+  // Gom phần cần giải chấp của các dòng đã tick (chưa tick dòng nào: mọi dòng đang hiện) theo công ty + kho + ngân hàng
   const groups = useMemo(() => {
     const m = new Map();
-    for (const r of rows) {
+    for (const r of chosen.length ? chosen : pickable) {
       for (const p of r.plan) {
         const k = `${r.company}|${r.warehouse}|${p.pledgee}`;
-        if (!m.has(k)) m.set(k, { company: r.company, warehouse: r.warehouse, pledgee: p.pledgee, kg: 0, picks: {}, items: new Map() });
+        if (!m.has(k)) m.set(k, { company: r.company, warehouse: r.warehouse, pledgee: p.pledgee, kg: 0, picks: {}, items: new Map(), dos: new Set() });
         const g = m.get(k);
         g.kg += p.kg; g.picks[p.stockId] = (g.picks[p.stockId] || 0) + p.kg;
-        g.items.set(r.item, (g.items.get(r.item) || 0) + p.kg);
+        g.items.set(r.item, (g.items.get(r.item) || 0) + p.kg); g.dos.add(r.planId);
       }
     }
     return [...m.values()];
-  }, [rows]);
-  const tot = (k) => rows.reduce((s, r) => s + r[k], 0);
-
-  const exportExcel = () => exportSheets(`Hang_thieu_don_ban_${today()}`, {
-    'Hàng thiếu': rows.map((r) => ({
-      'Công ty': r.company, Kho: r.warehouse || '(chưa ghi kho)', 'Mã hàng': r.item, 'Tên hàng': r.itemName,
-      'SO còn phải giao (kg)': r.so, 'Tồn KTC + DGC (kg)': r.usable, 'Thiếu (kg)': r.short,
-      'Tồn HTC (kg)': r.htc, 'Đang đề nghị giải chấp (kg)': r.held, 'Còn cần giải chấp (kg)': r.need,
-      'HTC không đủ bù (kg)': r.uncovered, 'Đơn bán': r.orders.join(', '),
-    })),
-  });
-
+  }, [chosen, pickable]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickWh = async (r, wh) => {
+    setErr('');
+    try { await setPlanLineWh(r.planId, r.idx, wh, { email, name }); } catch (e) { setErr(e.code === 'permission-denied' ? 'Không có quyền sửa DO.' : e.message); }
+  };
+  const cols = [
+    { key: 'pick', label: '☑', noSort: true, noFilter: true, noExcel: true, render: (r) => (r.plan.length ? <input type="checkbox" checked={sel.has(r.key)} onChange={() => toggle(r.key)} title="Chọn để lập đề nghị giải chấp" /> : null) },
+    { key: 'date', label: 'Ngày giao (DO)', nowrap: true, render: (r) => (r.date ? <span style={r.date <= t0 ? { color: 'var(--red)', fontWeight: 600 } : undefined}>{fmtDate(r.date)}</span> : ''), excel: (r) => fmtDate(r.date) },
+    { key: 'planId', label: 'DO', nowrap: true }, { key: 'orderId', label: 'SO', nowrap: true }, { key: 'partyName', label: 'Khách hàng' },
+    { key: 'company', label: 'Công ty', nowrap: true }, { key: 'item', label: 'Mã hàng', nowrap: true }, { key: 'itemName', label: 'Tên hàng', hideDefault: true },
+    { key: 'left', label: 'DO còn xuất (kg)', num: true, sum: true },
+    { key: 'warehouse', label: 'Kho xuất', nowrap: true, render: (r) => (r.warehouse ? whName(r.warehouse) : canEdit ? (
+      <select value="" onChange={(e) => e.target.value && pickWh(r, e.target.value)} style={{ minWidth: 150 }}>
+        <option value="">⚠ Chọn kho xuất…</option>
+        {r.whOpts.map((w) => <option key={w} value={w}>{whName(w)}</option>)}
+      </select>) : <span className="badge amber">Chưa chỉ định kho</span>), excel: (r) => r.warehouse || '(chưa chỉ định kho)' },
+    { key: 'usable', label: 'Lấy từ KTC + DGC (kg)', num: true, sum: true, render: (r) => (r.exact ? fmtNum(r.usable) : '') },
+    { key: 'short', label: 'Cần giải chấp (kg)', num: true, sum: true, style: (r) => (r.short > 0.001 ? { color: 'var(--red)', fontWeight: 700 } : undefined),
+      render: (r) => (!r.exact ? '' : r.short > 0.001 ? <>{fmtNum(r.short)}{r.uncovered > 0.001 ? <div className="small" style={{ color: 'var(--amber)' }}>HTC thiếu {fmtNum(r.uncovered)}</div> : null}</> : '✓ đủ hàng') },
+    { key: 'banks', label: 'Ngân hàng (HTC)', render: (r) => [...new Set(r.plan.map((p) => bankName(p.pledgee)))].join(', '), excel: (r) => [...new Set(r.plan.map((p) => bankName(p.pledgee)))].join(', ') },
+    { key: 'note', label: 'Ghi chú (tồn theo kho / TTHH)', render: (r) => <span className="small">{r.note || 'Không có tồn'}</span> },
+  ];
   return (
     <div>
       <p className="hint">
-        Đơn bán chỉ xuất được hàng <b>KTC</b> và <b>DGC</b>. Khi SO còn phải giao nhiều hơn tồn KTC + DGC (cùng công ty, cùng kho, cùng mã hàng),
-        phần <b>thiếu</b> được tổng hợp ở đây. <b>Còn cần giải chấp</b> = thiếu − phần nằm trong đề nghị chưa đổi DGC. Lập đề nghị là hàng chuyển DGC ngay, dòng thiếu tự mất.
-        Bấm <b>Lập đề nghị</b> ở phần gợi ý để tích sẵn hàng HTC (nhập trước giải chấp trước) đủ bù phần thiếu.
+        Mỗi dòng <b>DO</b> chưa xuất được so với tồn <b>KTC + DGC</b> của kho xuất (ngày giao sớm được cấp tồn trước). Phần còn thiếu là <b>Cần giải chấp</b>,
+        hệ thống gợi ý hàng HTC (nhập trước giải chấp trước) theo ngân hàng. DO <b>chưa chỉ định kho</b>: xem cột Ghi chú (tồn từng kho theo TTHH) rồi chọn kho xuất ngay trên dòng.
+        Tick dòng → <b>+ Lập đề nghị</b> ở bảng gợi ý bên dưới (lưu đề nghị là hàng chuyển DGC ngay).
       </p>
       <div className="toolbar">
         <CompanyPicker value={co} onChange={setCo} />
-        <span className="small">{rows.length ? <b style={{ color: 'var(--red)' }}>{rows.length} mã hàng thiếu · {ton3(tot('short'))} kg · còn cần giải chấp {ton3(tot('need'))} kg</b> : ''}</span>
-        <button className="btn" style={{ marginLeft: 'auto' }} onClick={exportExcel}>⬇ Excel</button>
+        <select value={range} onChange={(e) => setRange(e.target.value)}>{RANGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        <label className="small"><input type="checkbox" checked={onlyNeed} onChange={(e) => setOnlyNeed(e.target.checked)} /> Chỉ dòng cần giải chấp / chưa có kho</label>
+        <input type="search" placeholder="🔎 DO, SO, khách, mã hàng, kho…" value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 220 }} />
+        <span className="small">{rows.length} dòng · cần giải chấp <b style={{ color: 'var(--red)' }}>{ton3(rows.reduce((t, r) => t + r.short, 0))} kg</b>{rows.some((r) => !r.exact) ? ` · ${rows.filter((r) => !r.exact).length} dòng chưa có kho` : ''}</span>
+        <button className="btn" style={{ marginLeft: 'auto' }} onClick={() => exportSheets(`Du_kien_giai_chap_${today()}`, { 'Dự kiến giải chấp': toSheet(cols, rows) })}>⬇ Excel</button>
       </div>
-      <div className="table-wrap">
-        {loading ? <Empty text="Đang tải…" /> : !rows.length ? <Empty text="Không đơn bán nào thiếu hàng KTC + DGC." /> : (
-          <table>
-            <thead><tr><th>Công ty</th><th>Kho</th><th>Mã hàng</th><th>Tên hàng</th><th className="num">SO còn giao</th><th className="num">Tồn KTC + DGC</th>
-              <th className="num">Thiếu</th><th className="num">Tồn HTC</th><th className="num">Đang đề nghị</th><th className="num">Còn cần giải chấp</th><th>Đơn bán</th></tr></thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.key}>
-                  <td>{r.company}</td><td>{r.warehouse || <span className="small">(chưa ghi kho)</span>}</td><td className="nowrap">{r.item}</td><td>{r.itemName}</td>
-                  <td className="num">{ton3(r.so)}</td><td className="num">{ton3(r.usable)}</td>
-                  <td className="num" style={{ color: 'var(--red)', fontWeight: 700 }}>{ton3(r.short)}</td>
-                  <td className="num">{r.htc ? ton3(r.htc) : ''}</td><td className="num small">{r.held ? ton3(r.held) : ''}</td>
-                  <td className="num" style={{ fontWeight: 600 }}>{r.need ? ton3(r.need) : '✓'}{r.uncovered > 0.001 ? <div className="small" style={{ color: 'var(--amber)' }}>HTC thiếu {ton3(r.uncovered)}</div> : null}</td>
-                  <td className="small">{r.orders.join(', ')}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot><tr><td colSpan={4}><b>Tổng</b></td><td className="num">{ton3(tot('so'))}</td><td className="num">{ton3(tot('usable'))}</td><td className="num"><b>{ton3(tot('short'))}</b></td>
-              <td className="num">{ton3(tot('htc'))}</td><td className="num">{ton3(tot('held'))}</td><td className="num"><b>{ton3(tot('need'))}</b></td><td /></tr></tfoot>
-          </table>
-        )}
-      </div>
+      <ErrorBox error={err} />
+      {loading ? <Empty text="Đang tải…" /> : <ReportTable id="du-kien-giai-chap" cols={cols} rows={rows.map((r) => ({ ...r, _k: r.key }))} empty="Không có DO nào cần giải chấp trong khoảng ngày này." />}
       {!!groups.length && <>
-        <h3 style={{ margin: '16px 0 6px' }}>Gợi ý đề nghị giải chấp</h3>
+        <h3 style={{ margin: '16px 0 6px' }}>Gợi ý đề nghị giải chấp {chosen.length ? `(${chosen.length} dòng đã tick)` : '(mọi dòng đang hiện)'}</h3>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Công ty</th><th>Kho</th><th>Ngân hàng</th><th>Mặt hàng (kg)</th><th className="num">Tổng giải chấp (kg)</th><th></th></tr></thead>
+            <thead><tr><th>Công ty</th><th>Kho</th><th>Ngân hàng</th><th>Mặt hàng (kg)</th><th>DO</th><th className="num">Tổng giải chấp (kg)</th><th></th></tr></thead>
             <tbody>
               {groups.map((g) => {
                 const note = [...g.items].map(([it, kg]) => `${it} ${ton3(kg)} kg`).join(', ');
                 return (
                   <tr key={`${g.company}|${g.warehouse}|${g.pledgee}`}>
-                    <td>{g.company}</td><td>{g.warehouse}</td><td>{bankName(g.pledgee)}</td><td className="small">{note}</td><td className="num"><b>{ton3(g.kg)}</b></td>
-                    <td>{canEdit && g.pledgee && <button className="btn sm primary" onClick={() => onPlan({ company: g.company, warehouse: g.warehouse, pledgee: g.pledgee, picks: g.picks, note: `bù thiếu cho đơn bán: ${note}` })}>+ Lập đề nghị</button>}</td>
+                    <td>{g.company}</td><td>{whName(g.warehouse)}</td><td>{bankName(g.pledgee)}</td><td className="small">{note}</td><td className="small">{[...g.dos].join(', ')}</td><td className="num"><b>{ton3(g.kg)}</b></td>
+                    <td>{canEdit && g.pledgee && <button className="btn sm primary" onClick={() => onPlan({ company: g.company, warehouse: g.warehouse, pledgee: g.pledgee, picks: g.picks, note: `giải chấp cho DO ${[...g.dos].join(', ')}: ${note}` })}>+ Lập đề nghị</button>}</td>
                   </tr>
                 );
               })}
@@ -384,7 +398,6 @@ function Shortfall({ co, setCo, canEdit, onPlan }) {
           </table>
         </div>
       </>}
-      <p className="small" style={{ marginTop: 6 }}>Đơn vị: kg. Đơn chưa ghi kho được so với tồn của công ty ở mọi kho, cần ghi kho vào đơn để lập đề nghị.</p>
     </div>
   );
 }
