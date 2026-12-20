@@ -249,8 +249,8 @@ export default function PrintMovement({ pick = false, preset = null, presetTrip 
   const copies = summary ? COPIES.slice(0, nCopies) : [null];
   const palRows = (copy) => (!copy || m.palletMode !== 'pallet' || !managed ? [] : m.pallets || []);
   const Body = ({ copy }) => (m.type === 'in' && !pick ? (
-    <GhaInSlip m={m} carrier={carrierText(m, trip, carrierDoc)} co={co} wh={wh} trip={trip} multi={multi} byOrder={byOrder} tot={tot} settings={settings}
-      pallets={<PalletTable m={m} rows={m.palletMode === 'pallet' && managed ? m.pallets || [] : []} />} />
+    <GhaInSlip m={m} co={co} wh={wh} trip={trip} multi={multi} byOrder={byOrder} tot={tot} settings={settings}
+      pallets={m.palletMode === 'pallet' && managed && (m.pallets || []).length ? <PalletTable m={m} rows={m.pallets} /> : null} />
   ) : summary ? <DeliveryNote m={m} carrier={carrierText(m, trip, carrierDoc)} co={co} wh={wh} buyer={buyer} trip={trip} groups={groups} multi={multi} tot={tot} palRows={palRows(copy)} settings={settings} /> : (
     <>
       <div className="print-head">
@@ -370,8 +370,8 @@ function DeliveryNote({ m, carrier, co, wh, buyer, trip, groups, multi, tot, pal
   const phone = m.driverPhone || trip?.driverPhone || '';
   // Phiếu xuất kho giao khách / chuyển kho: bố cục phiếu giao hàng GHA (LE 20/12/2026)
   if (!legal) {
-    return <GhaOutSlip m={m} carrier={carrier} co={co} wh={wh} buyer={buyer} trip={trip} groups={groups} multi={multi} tot={tot} settings={settings}
-      title={sto ? 'PHIẾU XUẤT KHO KIÊM VẬN CHUYỂN NỘI BỘ' : deliveryTitle(c, m.partyName)} pallets={<PalletTable m={m} rows={palRows} />} />;
+    return <GhaOutSlip m={m} co={co} buyer={buyer} trip={trip} groups={groups} multi={multi} tot={tot} settings={settings}
+      title={sto ? 'PHIẾU XUẤT KHO KIÊM VẬN CHUYỂN NỘI BỘ' : deliveryTitle(c, m.partyName)} pallets={palRows.length ? <PalletTable m={m} rows={palRows} /> : null} />;
   }
   const Row = ({ label, children, big, plain }) => (children ? <div className={big ? 'dn-big' : ''}>{label}: {plain ? children : <b>{children}</b>}</div> : null);
   return (
