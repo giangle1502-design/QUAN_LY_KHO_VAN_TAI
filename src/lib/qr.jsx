@@ -5,19 +5,22 @@ import { useEffect, useState } from 'react';
 // Nội dung: KVT-<số phiếu>-<số chuyến> (chỉ chữ, số, gạch nối để máy quét gõ đúng ở mọi bàn phím)
 export const slipQrText = (id, tripId = '') => ['KVT', id, tripId].filter(Boolean).join('-');
 export const qrDataUrl = (text) => QRCode.toDataURL(text, { margin: 1, width: 240, errorCorrectionLevel: 'M' });
+// QR dạng vector (SVG), nền trong suốt: in nét ở mọi độ phân giải, dùng cho nhãn pallet in trên giấy màu
+export const qrSvgUrl = (text) => QRCode.toString(String(text), { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#0000' } })
+  .then((svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
 // Tách các mã trong chuỗi quét (KVT-PX000123-GRP00011, link, hay gõ tay số phiếu / số chuyến)
 export function parseScan(raw) {
   return [...new Set(String(raw || '').toUpperCase().split(/[^A-Z0-9]+/).filter((x) => x && x !== 'KVT' && /\d/.test(x)))];
 }
 
-export function useQr(text) {
+export function useQr(text, { svg = false } = {}) {
   const [url, setUrl] = useState('');
   useEffect(() => {
     let live = true;
     if (!text) { setUrl(''); return undefined; }
-    qrDataUrl(text).then((u) => live && setUrl(u)).catch(() => {});
+    (svg ? qrSvgUrl : qrDataUrl)(text).then((u) => live && setUrl(u)).catch(() => {});
     return () => { live = false; };
-  }, [text]);
+  }, [text, svg]);
   return url;
 }
 

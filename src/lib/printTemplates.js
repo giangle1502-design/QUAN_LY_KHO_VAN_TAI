@@ -574,17 +574,18 @@ ${VEHICLE}
       ? [{ title: 'Người lập phiếu', note: signNote, name: '{{Người lập}}' }, { title: 'Thủ kho', note: signNote }, { title: 'Người giao hàng', note: signNote }, { title: 'Bảo vệ', note: signNote }]
       : [{ title: 'Người lập phiếu', note: signNote, name: '{{Người lập}}' }, { title: 'Thủ kho', note: signNote }, { title: 'Kế toán', note: signNote }, { title: 'Người duyệt', note: signNote }],
   };
-  if (docType === 'nhan') return { ...base, paper: 'Nhãn 10,2×15', margin: 4, fontFamily: FONTS[4][0], fontSize: 12,
-    body: `<div style="background:#16222e;color:#fff;text-align:center;font-weight:700;padding:6px;border-radius:4px">NHÃN NHẬP KHO</div>
+  // Nhãn in trên giấy màu (giấy đỏ): chỉ mực đen đặc, không nền tô, không chữ xám/màu
+  if (docType === 'nhan') return { ...base, paper: 'Nhãn 10,2×15', margin: 4, fontFamily: FONTS[1][0], fontSize: 13,
+    body: `<div style="color:#000;border:3px solid #000;text-align:center;font-weight:900;font-size:20px;padding:5px;border-radius:4px">NHÃN NHẬP KHO</div>
 <table style="width:100%;margin-top:6px"><tbody><tr><td><span class="tpl-small">NGÀY NHẬP</span><br><b>{{Ngày phiếu}}</b></td><td style="text-align:right"><span class="tpl-small">CÔNG TY</span><br><b>{{Công ty trên nhãn}}</b></td></tr></tbody></table>
 <p><span class="tpl-small">MÃ HÀNG</span><br><b style="font-size:16px">{{Mã hàng}}</b></p>
 <p><span class="tpl-small">TÊN HÀNG</span><br><b style="font-size:16px">{{Tên hàng}}</b></p>
 <hr>
 <table style="width:100%"><tbody><tr><td><span class="tpl-small">SỐ LOT</span><br><b>{{Lot}}</b></td><td style="text-align:right"><span class="tpl-small">TTHH</span><br><b>{{Tình trạng}} {{Bên nhận thế chấp}}</b></td></tr></tbody></table>
 <table class="tpl-grid" style="width:100%;text-align:center;margin:6px 0"><tbody><tr><td><span class="tpl-small">SL/PALLET (KG)</span><br><b>{{Số kg}}</b></td><td><span class="tpl-small">SỐ BAO</span><br><b>{{Số bao}}</b></td><td><span class="tpl-small">LỚP/PALLET</span><br><b>{{Số lớp/pallet}}</b></td></tr></tbody></table>
-<div style="background:#c77e00;color:#fff;text-align:center;font-weight:700;padding:4px">VỊ TRÍ NHẬP</div>
-<div style="border:3px solid #c77e00;border-top:none;text-align:center;font-size:44px;font-weight:800;color:#c77e00;padding:16px 4px">{{Vị trí}}</div>
-<p style="text-align:center;font-size:9px;color:#888;margin-top:4px">{{Số phiếu}} · Pallet {{Pallet số}}/{{Số pallet của dòng}} {{Pallet lẻ}} · In lúc {{Giờ in}} {{Ngày in}}</p>`,
+<div style="border:3px solid #000;border-bottom:2px solid #000;color:#000;text-align:center;font-weight:900;padding:4px">VỊ TRÍ NHẬP</div>
+<div style="border:3px solid #000;border-top:none;text-align:center;font-size:60px;font-weight:900;color:#000;padding:16px 4px">{{Vị trí}}</div>
+<p style="text-align:center;font-size:9px;font-weight:700;color:#000;margin-top:4px">{{Số phiếu}} · Pallet {{Pallet số}}/{{Số pallet của dòng}} {{Pallet lẻ}} · In lúc {{Giờ in}} {{Ngày in}}</p>`,
     table: { columns: [] }, signs: [],
   };
   if (docType === 'giaichap') return { ...base, fontSize: 15, lineHeight: 1.45,
