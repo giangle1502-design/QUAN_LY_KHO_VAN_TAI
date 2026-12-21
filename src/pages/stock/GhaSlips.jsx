@@ -12,7 +12,7 @@ import { SlipQr } from '../../lib/qr';
 //  tiêu đề giãn chữ + ngày nghiêng; 2 khung BÊN GIAO HÀNG / BÊN NHẬN HÀNG (Công ty·Khách hàng + Địa chỉ);
 //  khung THÔNG TIN VẬN CHUYỂN (Số xe, Tài xế | Số cont, SĐT); bảng STT · Mã hàng · Tên hàng · ĐVT · Số lượng · Số bao · Ghi chú,
 //  dòng TỔNG CỘNG; 2 chữ ký BÊN GIAO HÀNG / BÊN NHẬN HÀNG. Tiêu đề khung / bảng nền xám xanh nhạt như mẫu.
-//  QR nhỏ cạnh số phiếu giữ lại cho bảo vệ quét khi xe ra cổng. Mẫu in tự thiết kế (/mau-in) vẫn chọn được như trước.
+//  QR nhỏ ở đầu phiếu, cạnh số phiếu (LE 21/12/2026: để dưới chữ ký không đẹp), cho bảo vệ quét khi xe ra cổng. Mẫu in tự thiết kế (/mau-in) vẫn chọn được như trước.
 // ============================================================================
 
 const longDate = (s) => { const [y, mo, d] = String(s || '').split('-'); return y ? `Ngày ${d} tháng ${mo} năm ${y}` : ''; };
@@ -31,6 +31,7 @@ function Head({ m, co, settings, sub }) {
         <div className="gha-so">Số: <b>{m.id}</b></div>
         {sub && <div>{sub}</div>}
       </div>
+      <SlipQr id={m.id} tripId={m.tripId} size={18} />
     </div>
   );
 }
@@ -60,7 +61,6 @@ function Transport({ m, trip }) {
 }
 
 // Khung chữ ký (LE 20/12/2026): phiếu xuất 4 ô; phiếu nhập 3 ô + Đại diện NCC khi NCC tự giao hàng tại kho.
-// QR (bảo vệ quét khi xe ra cổng) đặt nhỏ ở góc dưới phải, không chen vào đầu phiếu như mẫu GHA
 export const OUT_SIGNS = ['NGƯỜI LẬP PHIẾU', 'THỦ KHO XUẤT', 'ĐẠI DIỆN VẬN TẢI', 'ĐẠI DIỆN KHÁCH HÀNG'];
 export const IN_SIGNS = ['NGƯỜI LẬP PHIẾU', 'THỦ KHO NHẬN', 'ĐẠI DIỆN VẬN TẢI', 'ĐẠI DIỆN NCC'];
 function Signs({ m, labels, wh }) {
@@ -72,7 +72,6 @@ function Signs({ m, labels, wh }) {
           <div key={t} className="gha-sign"><b>{t}</b><i>(Ký, ghi rõ họ tên)</i><div className="gha-sp" /><div className="gha-maker">{names[i] ? String(names[i]).toUpperCase() : ' '}</div></div>
         ))}
       </div>
-      <div className="gha-qr-row"><SlipQr id={m.id} tripId={m.tripId} size={16} /></div>
     </>
   );
 }
