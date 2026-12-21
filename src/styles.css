@@ -1473,8 +1473,6 @@ table.isp-table tr.isp-sum td { border-top: 1px dashed var(--line); }
 .gha-slip .gha-lines tr.gha-sub td { font-style: italic; }
 .gha-slip .gha-lines tr.gha-total td { vertical-align: middle; }
 .gha-slip .gha-signs { position: relative; display: grid; grid-template-columns: 1fr 1fr; text-align: center; margin-top: 18px; align-items: start; }
-.gha-slip .gha-qr { position: absolute; right: 0; bottom: 0; }
-.gha-slip .gha-qr-row { display: flex; justify-content: flex-end; margin-top: 6px; }
 .gha-slip .gha-sign { display: flex; flex-direction: column; align-items: center; padding: 0 4px; }
 .gha-slip .gha-sign .gha-sp { height: 80px; }
 .gha-slip .gha-maker { min-height: 18px; font-weight: 700; }
