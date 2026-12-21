@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import JsBarcode from 'jsbarcode';
-import { qrDataUrl, useQr } from '../lib/qr';
+import { qrSvgUrl, useQr } from '../lib/qr';
 import { fmtDate, fmtNum } from '../lib/utils';
 
-// Mã vạch Code 128 (ảnh SVG dạng data URL) của mã pallet hàng hóa: máy quét cầm tay đọc như gõ bàn phím
+// Mã vạch Code 128 (ảnh SVG dạng data URL) của mã pallet hàng hóa: máy quét cầm tay đọc như gõ bàn phím.
+// Nền trong suốt để in lên giấy màu (giấy đỏ) không bị khối trắng/xám quanh mã.
 export function barcodeDataUrl(text, { height = 46, width = 1.6 } = {}) {
   if (!text || typeof document === 'undefined') return '';
   try {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    JsBarcode(svg, String(text), { format: 'CODE128', displayValue: false, margin: 0, height, width, background: '#ffffff' });
+    JsBarcode(svg, String(text), { format: 'CODE128', displayValue: false, margin: 0, height, width, background: 'transparent', lineColor: '#000000' });
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
   } catch { return ''; }
 }
@@ -20,7 +21,7 @@ export function usePalletImgs(ids) {
   useEffect(() => {
     let live = true;
     const list = key ? key.split(',') : [];
-    Promise.all(list.map((id) => qrDataUrl(id).catch(() => ''))).then((qrs) => {
+    Promise.all(list.map((id) => qrSvgUrl(id).catch(() => ''))).then((qrs) => {
       if (!live) return;
       setMap(new Map(list.map((id, i) => [id, { qr: qrs[i], bar: barcodeDataUrl(id) }])));
     });
@@ -31,7 +32,7 @@ export function usePalletImgs(ids) {
 
 // Khối mã pallet trên nhãn: QR bên trái, mã chữ to + mã vạch bên phải
 export function PalletCodeBlock({ id }) {
-  const qr = useQr(id || '');
+  const qr = useQr(id || '', { svg: true });
   const bar = useMemo(() => barcodeDataUrl(id), [id]);
   if (!id) return null;
   return (
